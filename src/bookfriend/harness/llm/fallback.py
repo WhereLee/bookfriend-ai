@@ -1,0 +1,183 @@
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Callable, Iterator, Union
+
+from .attempts import AttemptChunk, AttemptEnd, AttemptRun, CallFrame, SuccessOutcome, AbortedOutcome, FailureOutcome
+from .cancel import CancelToken
+from .retry import RetryExecutor, RetryPolicy, RetrySchedule, RetryStarted, RetryState
+from .types import (
+    BlockEnd,
+    ReasoningDelta,
+    StreamChunk,
+    TextDelta,
+    ToolCallDelta,
+    LlmFailure,
+)
+
+DEFAULT_FALLBACK_CODES = frozenset(
+    {
+        "AUTH",
+        "QUOTA",
+        "RATE_LIMIT",
+        "SERVER",
+        "TIMEOUT",
+        "TRANSPORT",
+        "NO_ADAPTER",
+        "EMPTY_RESPONSE",
+    }
+)
+
+
+@dataclass(frozen=True)
+class Route:
+    provider: str
+    model: str
+    retry_policy: RetryPolicy | None = None
+
+    def __post_init__(self) -> None:
+        if not self.provider:
+            raise ValueError("route provider must not be empty")
+        if not self.model:
+            raise ValueError("route model must not be empty")
+
+
+@dataclass(frozen=True)
+class RoutePlan:
+    routes: tuple[Route, ...]
+    allow_fallback_codes: frozenset[str] = field(
+        default_factory=lambda: frozenset(DEFAULT_FALLBACK_CODES)
+    )
+
+    def __post_init__(self) -> None:
+        routes = tuple(self.routes)
+        if not routes:
+            raise ValueError("route plan must contain at least one route")
+        keys = [(route.provider, route.model) for route in routes]
+        if len(set(keys)) != len(keys):
+            raise ValueError("route plan must not contain duplicate routes")
+        object.__setattr__(self, "routes", routes)
+        object.__setattr__(
+            self,
+            "allow_fallback_codes",
+            frozenset(str(code) for code in self.allow_fallback_codes),
+        )
+
+
+@dataclass(frozen=True)
+class FallbackSchedule:
+    from_provider: str
+    from_model: str
+    to_provider: str
+    to_model: str
+    failure: LlmFailure
+    type: str = "fallback-schedule"
+
+
+FallbackFrame = Union[
+    CallFrame,
+    RetrySchedule,
+    RetryStarted,
+    FallbackSchedule,
+]
+
+
+def _chunk_has_content(chunk: StreamChunk) -> bool:
+    if isinstance(chunk, TextDelta | ReasoningDelta):
+        return chunk.text != ""
+    if isinstance(chunk, ToolCallDelta):
+        return True
+    if isinstance(chunk, BlockEnd):
+        block = chunk.block
+        if block.type == "text" or block.type == "reasoning":
+            return block.text.strip() != ""
+        if block.type == "tool-call":
+            return True
+    return False
+
+
+class FallbackExecutor:
+
+    def stream(
+        self,
+        plan: RoutePlan,
+        attempt_factory: Callable[[Route], Callable[[RetryState], AttemptRun]],
+        default_policy: RetryPolicy,
+        state_for_route: Callable[[Route, RetryPolicy], RetryState],
+        cancel: CancelToken,
+        on_scheduled: Callable[[RetrySchedule], None] | None = None,
+        on_started: Callable[[RetryStarted], None] | None = None,
+        random: Callable[[], float] | None = None,
+        clock: Callable[[], int] | None = None,
+    ) -> Iterator[FallbackFrame]:
+        if not isinstance(plan, RoutePlan):
+            raise TypeError("plan must be a RoutePlan")
+        retry = RetryExecutor()
+        for index, route in enumerate(plan.routes):
+            if cancel.cancelled:
+                return
+            policy = route.retry_policy or default_policy
+            state = state_for_route(route, policy)
+            route_content = False
+            last_outcome: SuccessOutcome | AbortedOutcome | FailureOutcome | None = None
+            def bound_factory(state: RetryState, route: Route = route):
+                return attempt_factory(route)(state)
+
+            frames = retry.stream(
+                bound_factory,
+                policy,
+                state,
+                cancel,
+                on_scheduled=on_scheduled,
+                on_started=on_started,
+                random=random,
+                clock=clock,
+                provider=route.provider,
+                model=route.model,
+            )
+            try:
+                for frame in frames:
+                    if isinstance(frame, AttemptChunk) and _chunk_has_content(frame.chunk):
+                        route_content = True
+                    if isinstance(frame, AttemptEnd):
+                        last_outcome = frame.outcome
+                    yield frame
+            finally:
+                close = getattr(frames, "close", None)
+                if callable(close):
+                    try:
+                        close()
+                    except Exception:
+                        pass
+            if cancel.cancelled:
+                return
+            if isinstance(last_outcome, SuccessOutcome | AbortedOutcome):
+                return
+            if last_outcome is None:
+                return
+            assert isinstance(last_outcome, FailureOutcome)
+            if route_content:
+                return
+            if last_outcome.failure.code not in plan.allow_fallback_codes:
+                return
+            if index + 1 >= len(plan.routes):
+                return
+            next_route = plan.routes[index + 1]
+            yield FallbackSchedule(
+                from_provider=route.provider,
+                from_model=route.model,
+                to_provider=next_route.provider,
+                to_model=next_route.model,
+                failure=last_outcome.failure,
+            )
+
+
+__all__ = [
+    "DEFAULT_FALLBACK_CODES",
+    "FallbackExecutor",
+    "FallbackFrame",
+    "FallbackSchedule",
+    "Route",
+    "RoutePlan",
+]

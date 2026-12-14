@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+logs/
+runs/
+tmp_*
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.venv/
+data/library/
+data/backups/
+data/harness/
+data/settings.json
+*.egg-info/
+*.tsbuildinfo

@@ -1,0 +1,17 @@
+{
+  "title": "Notes on the Analytical Engine",
+  "paragraphs": [
+    {
+      "id": "p1",
+      "text": "The Analytical Engine was designed by Charles Babbage to evaluate arbitrary mathematical operations."
+    },
+    {
+      "id": "p2",
+      "text": "Ada Lovelace described how the Engine could manipulate symbols, not only numbers, and wrote the first published algorithm for it."
+    },
+    {
+      "id": "p3",
+      "text": "The Engine was never completed, but its design anticipated stored programs and conditional branching."
+    }
+  ]
+}

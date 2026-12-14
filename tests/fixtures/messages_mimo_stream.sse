@@ -1,0 +1,20 @@
+data: {"type":"message_start","message":{"id":"msg_fixture_mimo","type":"message","role":"assistant","model":"mimo-v2.6-flash","content":[],"usage":{"input_tokens":25,"output_tokens":0,"cache_read_input_tokens":64}}}
+
+data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Thinking."}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"fixture-signature"}}
+
+data: {"type":"content_block_stop","index":0}
+
+data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"call_fixture","name":"echo","input":{}}}
+
+data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"text\": \"ok\"}"}}
+
+data: {"type":"content_block_stop","index":1}
+
+data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"input_tokens":25,"output_tokens":37,"cache_read_input_tokens":64}}
+
+data: {"type":"message_stop"}
+

@@ -1,0 +1,466 @@
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import threading
+import uuid
+from pathlib import Path
+from typing import Sequence
+
+from .events import parse_event_record
+from .persistence import SessionAccess, SessionHandle, SessionLease, SessionPersistence
+from .repair import open_turn_closers
+from .session import Session
+from .types import (
+    SESSION_FORMAT_VERSION,
+    CorruptSessionError,
+    SessionAlreadyExistsError,
+    SessionAlreadyOwnedError,
+    SessionClosedError,
+    SessionEvent,
+    SessionHeader,
+    SessionNotFoundError,
+    SessionReadOnlyError,
+    SessionStat,
+    SessionValidationError,
+    UnsupportedSessionVersionError,
+)
+
+HEADER_TYPE = "session/header"
+_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+
+log = logging.getLogger(__name__)
+
+
+def _validate_session_id(session_id: str) -> str:
+    if not _SESSION_ID_RE.fullmatch(session_id):
+        raise SessionValidationError(
+            "session id must be 1-128 chars of A-Z, a-z, 0-9, '_' or '-'"
+        )
+    return session_id
+
+
+class _HeldLease:
+    def __init__(self, manager: "InProcessLeaseManager", session_id: str):
+        self._manager = manager
+        self._session_id = session_id
+        self._released = False
+
+    @property
+    def session_id(self) -> str:
+        return self._session_id
+
+    def release(self) -> None:
+        if self._released:
+            return
+        self._released = True
+        self._manager._release(self._session_id)
+
+
+class InProcessLeaseManager:
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._held: set[str] = set()
+
+    def acquire(self, session_id: str) -> SessionLease:
+        with self._lock:
+            if session_id in self._held:
+                raise SessionAlreadyOwnedError(
+                    f"session {session_id!r} already has a write owner"
+                )
+            self._held.add(session_id)
+        return _HeldLease(self, session_id)
+
+    def _release(self, session_id: str) -> None:
+        with self._lock:
+            self._held.discard(session_id)
+
+
+class _JsonlSink:
+    def __init__(self, path: Path):
+        self.path = path
+
+    def append(self, events: Sequence[SessionEvent]) -> None:
+        if not events:
+            return
+        lines = "".join(
+            json.dumps(
+                event.to_record(),
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            + "\n"
+            for event in events
+        )
+        with self.path.open("a", encoding="utf-8", newline="\n") as handle:
+            handle.write(lines)
+            handle.flush()
+
+    def flush(self) -> None:
+        if not self.path.is_file():
+            return
+        with self.path.open("rb+") as handle:
+            os.fsync(handle.fileno())
+
+    def close(self) -> None:
+        return None
+
+
+class JsonlSessionHandle:
+    def __init__(
+        self,
+        session: Session,
+        access: SessionAccess,
+        *,
+        lease: SessionLease | None = None,
+    ):
+        self._session = session
+        self._access = access
+        self._lease = lease
+        self._closed = False
+
+    @property
+    def session(self) -> Session:
+        return self._session
+
+    @property
+    def access(self) -> SessionAccess:
+        return self._access
+
+    @property
+    def id(self) -> str:
+        return self._session.id
+
+    @property
+    def header(self) -> SessionHeader:
+        return self._session.header
+
+    @property
+    def inherited_event_count(self) -> int:
+        return self._session.inherited_event_count
+
+    @property
+    def persisted_event_count(self) -> int:
+        self._assert_open()
+        return self._session.persisted_event_count
+
+    def _assert_open(self) -> None:
+        if self._closed:
+            raise SessionClosedError(f"session handle {self.id!r} is closed")
+
+    def read(self, offset: int = 0, length: int | None = None) -> list[SessionEvent]:
+        self._assert_open()
+        if offset < 0:
+            raise SessionValidationError("offset must be non-negative")
+        if length is not None and length < 0:
+            raise SessionValidationError("length must be non-negative")
+        events = self._session.persisted_events
+        end = len(events) if length is None else offset + length
+        return list(events[offset:end])
+
+    def append(self, events: Sequence[SessionEvent]) -> None:
+        self._assert_open()
+        if self._access != "write":
+            raise SessionReadOnlyError(f"session {self.id!r} is open read-only")
+        self._session.append_committed(events)
+
+    def flush(self) -> None:
+        self._assert_open()
+        self._session.flush()
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._session.close()
+        self._closed = True
+        if self._lease is not None:
+            self._lease.release()
+            self._lease = None
+
+
+class JsonlSessionPersistence(SessionPersistence):
+
+    def __init__(
+        self,
+        root: Path,
+        *,
+        leases: InProcessLeaseManager | None = None,
+    ):
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+        self._leases = leases or InProcessLeaseManager()
+
+    def path(self, session_id: str) -> Path:
+        return self.root / f"{_validate_session_id(session_id)}.jsonl"
+
+    def create(
+        self,
+        header: SessionHeader,
+        *,
+        inherited_event_count: int | None = None,
+        seed_events: Sequence[SessionEvent] = (),
+    ) -> SessionHandle:
+        path = self.path(header.id)
+        if path.exists():
+            raise SessionAlreadyExistsError(f"session {header.id!r} already exists")
+        seed = list(seed_events)
+        inherited = len(seed) if inherited_event_count is None else inherited_event_count
+        if inherited < 0 or inherited > len(seed):
+            raise SessionValidationError(
+                "inherited_event_count must be between 0 and the seed length"
+            )
+        lease = self._leases.acquire(header.id)
+        tmp = path.with_name(f"{path.name}.tmp")
+        replaced = False
+        try:
+            self._write_header(tmp, header, inherited)
+            if seed:
+                _JsonlSink(tmp).append(seed)
+            if path.exists():
+                raise SessionAlreadyExistsError(
+                    f"session {header.id!r} already exists"
+                )
+            os.replace(tmp, path)
+            replaced = True
+            session = Session(
+                header,
+                seed,
+                inherited_event_count=inherited,
+                sink=_JsonlSink(path),
+            )
+            return JsonlSessionHandle(session, "write", lease=lease)
+        except Exception:
+            lease.release()
+            tmp.unlink(missing_ok=True)
+            if replaced:
+                self._quarantine_failed_create(path)
+            raise
+
+    def _quarantine_failed_create(self, path: Path) -> None:
+        quarantine = path.with_name(
+            f"{path.name}.rejected-{uuid.uuid4().hex[:8]}"
+        )
+        try:
+            os.replace(path, quarantine)
+        except OSError:
+            log.error(
+                "session create failed after writing %s and the log could "
+                "not be quarantined; left in place",
+                path,
+                exc_info=True,
+            )
+            return
+        log.error(
+            "session create failed after writing %s; preserved as %s",
+            path,
+            quarantine,
+        )
+
+    def open(
+        self,
+        session_id: str,
+        *,
+        access: SessionAccess = "read",
+    ) -> SessionHandle:
+        _validate_session_id(session_id)
+        if access not in ("read", "write"):
+            raise SessionValidationError(f"unsupported session access: {access!r}")
+        path = self.path(session_id)
+        if not path.is_file():
+            raise SessionNotFoundError(session_id)
+        lease: SessionLease | None = None
+        if access == "write":
+            lease = self._leases.acquire(session_id)
+        try:
+            header, inherited, events, torn = self._read_file(path, session_id)
+            if torn and access == "write":
+                self._trim_torn_tail(path, header, inherited, events)
+            if access == "read":
+                closers = open_turn_closers(events)
+                session = Session(
+                    header,
+                    [*events, *closers],
+                    inherited_event_count=inherited,
+                    persisted_event_count=len(events),
+                    read_only=True,
+                )
+            else:
+                session = Session(
+                    header,
+                    events,
+                    inherited_event_count=inherited,
+                    sink=_JsonlSink(path),
+                    persisted_event_count=len(events),
+                )
+                closers = open_turn_closers(session.events)
+                for closer in closers:
+                    session.append(
+                        closer.type,
+                        closer.data,
+                        surface_op=closer.surface_op,
+                        source_event_seqs=closer.source_event_seqs,
+                        time=closer.time,
+                    )
+                if closers:
+                    session.flush()
+            return JsonlSessionHandle(session, access, lease=lease)
+        except Exception:
+            if lease is not None:
+                lease.release()
+            raise
+
+    def stat(self, session_id: str) -> SessionStat | None:
+        path = self.path(session_id)
+        if not path.is_file():
+            return None
+        header, inherited, events, _torn = self._read_file(path, session_id)
+        updated = events[-1].time if events else header.created_at
+        return SessionStat(
+            id=header.id,
+            header=header,
+            event_count=len(events),
+            updated_at=updated,
+        )
+
+    def list(self) -> list[SessionStat]:
+        out: list[SessionStat] = []
+        for path in sorted(self.root.glob("*.jsonl")):
+            try:
+                stat = self.stat(path.stem)
+            except CorruptSessionError:
+                if path.is_file():
+                    raise
+                continue
+            if stat is not None:
+                out.append(stat)
+        return out
+
+    def _write_header(
+        self,
+        path: Path,
+        header: SessionHeader,
+        inherited_event_count: int,
+    ) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        record = {
+            "type": HEADER_TYPE,
+            "header": header.to_record(),
+            "inheritedEventCount": inherited_event_count,
+        }
+        with path.open("w", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+
+    def _read_file(
+        self,
+        path: Path,
+        expected_id: str,
+    ) -> tuple[SessionHeader, int, list[SessionEvent], bool]:
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError as exc:
+            raise CorruptSessionError(f"cannot read session {expected_id!r}: {exc}") from exc
+        if not lines:
+            raise CorruptSessionError(f"session {expected_id!r} is empty")
+        try:
+            header_record = json.loads(lines[0])
+        except json.JSONDecodeError as exc:
+            raise CorruptSessionError(
+                f"invalid session header for {expected_id!r}"
+            ) from exc
+        if not isinstance(header_record, dict) or header_record.get("type") != HEADER_TYPE:
+            raise CorruptSessionError(f"not a session file: {path}")
+        try:
+            header = SessionHeader.from_record(header_record["header"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise CorruptSessionError(
+                f"invalid session header for {expected_id!r}: {exc}"
+            ) from exc
+        if header.version != SESSION_FORMAT_VERSION:
+            raise UnsupportedSessionVersionError(
+                f"session {expected_id!r} format version {header.version}"
+            )
+        if header.id != expected_id:
+            raise CorruptSessionError(
+                f"session id mismatch: header {header.id!r}, file {expected_id!r}"
+            )
+        inherited = int(header_record.get("inheritedEventCount", 0))
+        if inherited < 0:
+            raise CorruptSessionError("inheritedEventCount must be non-negative")
+
+        events: list[SessionEvent] = []
+        torn = False
+        for index, line in enumerate(lines[1:], start=0):
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError as exc:
+                if index == len(lines[1:]) - 1:
+                    torn = True
+                    break
+                raise CorruptSessionError(
+                    f"corrupt session event at line {index + 2}: {exc}"
+                ) from exc
+            try:
+                event = parse_event_record(record)
+            except (TypeError, ValueError, KeyError) as exc:
+                raise CorruptSessionError(
+                    f"invalid session event at line {index + 2}: {exc}"
+                ) from exc
+            if event.seq != len(events):
+                raise CorruptSessionError(
+                    f"session {expected_id!r} gap: expected seq {len(events)}, got {event.seq}"
+                )
+            events.append(event)
+        return header, inherited, events, torn
+
+    def _trim_torn_tail(
+        self,
+        path: Path,
+        header: SessionHeader,
+        inherited: int,
+        events: list[SessionEvent],
+    ) -> None:
+        temp = path.with_name(path.name + ".tmp")
+        try:
+            with temp.open("w", encoding="utf-8", newline="\n") as handle:
+                handle.write(
+                    json.dumps(
+                        {
+                            "type": HEADER_TYPE,
+                            "header": header.to_record(),
+                            "inheritedEventCount": inherited,
+                        },
+                        ensure_ascii=False,
+                    )
+                    + "\n"
+                )
+                for event in events:
+                    handle.write(
+                        json.dumps(
+                            event.to_record(),
+                            ensure_ascii=False,
+                            separators=(",", ":"),
+                        )
+                        + "\n"
+                    )
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp, path)
+        finally:
+            if temp.exists():
+                temp.unlink(missing_ok=True)
+
+
+__all__ = [
+    "HEADER_TYPE",
+    "InProcessLeaseManager",
+    "JsonlSessionHandle",
+    "JsonlSessionPersistence",
+]
