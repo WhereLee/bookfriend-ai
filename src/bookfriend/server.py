@@ -28,6 +28,7 @@ from .app.probe import HarnessProbeRunner
 from .app.routes import create_production_router
 from .app.settings import load_settings
 from .harness.api.fastapi import create_router as create_harness_router
+from .harness.api.jobs import JobControlService
 from .harness.jobs import JobError
 from .harness.knowledge import KnowledgeJobError
 from .harness.llm.compat import make_client
@@ -142,7 +143,13 @@ _components = compose_app(LIBRARY_ROOT)
 library = _components.library
 production_harness = _components.harness
 _knowledge_jobs = _components.knowledge_jobs
-app.include_router(create_harness_router(production_harness.service))
+app.include_router(
+    create_harness_router(
+        production_harness.service,
+        jobs=JobControlService(production_harness.jobs, production_harness.service),
+        subagents=production_harness.subagent_control,
+    )
+)
 app.include_router(create_production_router(production_harness))
 _metrics = _components.metrics
 _active_knowledge: set[str] = set()

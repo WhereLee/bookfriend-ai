@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 import uuid
@@ -81,7 +82,7 @@ from .types import (
 PreStepHook = Callable[[Sequence[dict], int, int, Session], PreStepDecision]
 TurnStoppingHook = Callable[[Session, int], None]
 
-STREAM_PROGRESS_MIN_MS = 150
+STREAM_PROGRESS_MIN_MS = 250
 
 log = logging.getLogger(__name__)
 
@@ -118,6 +119,8 @@ class AgentLoop:
         status_listener: Callable[[AgentStatus], None] | None = None,
         error_listener: Callable[[BaseException], None] | None = None,
         stream_listener: Callable[[dict], None] | None = None,
+        live_stream_listener: Callable[[str, dict[str, Any]], None] | None = None,
+        persist_stream_events: bool = True,
     ) -> None:
         self.llm = llm
         self.tool_registry = tool_registry
@@ -136,6 +139,8 @@ class AgentLoop:
         self.status_listener = status_listener
         self.error_listener = error_listener
         self.stream_listener = stream_listener
+        self.live_stream_listener = live_stream_listener
+        self.persist_stream_events = persist_stream_events
 
     def create(
         self,
@@ -189,6 +194,17 @@ class Agent:
         self._stream_text_buf: list[str] = []
         self._stream_reasoning_buf: list[str] = []
         self._stream_progress_at = 0
+        try:
+            self._stream_progress_ms = max(
+                50.0,
+                float(
+                    os.environ.get(
+                        "BOOKFRIEND_STREAM_PROGRESS_MS", str(STREAM_PROGRESS_MIN_MS)
+                    )
+                ),
+            )
+        except ValueError:
+            self._stream_progress_ms = float(STREAM_PROGRESS_MIN_MS)
 
     @property
     def status(self) -> AgentStatus:
@@ -245,10 +261,18 @@ class Agent:
         try:
             return job(maintenance.token)
         finally:
+            transition = None
+            wake = False
             with self._lock:
-                self._set_phase(IdlePhase(maintenance.last_turn))
+                transition = self._set_phase(
+                    IdlePhase(maintenance.last_turn), notify=False
+                )
                 if maintenance.wake_requested and self.inbox.has_pending:
-                    self._wake_driver()
+                    wake = True
+            if transition is not None:
+                self._notify_status(*transition)
+            if wake:
+                self._wake_driver()
 
     def compact_now(self) -> Any:
         engine = self.loop.compaction
@@ -278,10 +302,18 @@ class Agent:
         self.cancel(AgentCancelCause("disposed"))
         self.when_idle()
 
-    def _set_phase(self, phase: Phase) -> None:
+    def _set_phase(
+        self, phase: Phase, *, notify: bool = True
+    ) -> tuple[AgentStatus, AgentStatus] | None:
         previous = phase_status(self._phase)
         self._phase = phase
         status = phase_status(phase)
+        transition = (previous, status) if status != previous else None
+        if notify and transition is not None:
+            self._notify_status(*transition)
+        return transition
+
+    def _notify_status(self, previous: AgentStatus, status: AgentStatus) -> None:
         if status != previous and self.loop.status_listener is not None:
             run_callback(
                 self.loop.status_listener,
@@ -330,10 +362,15 @@ class Agent:
                 )
         finally:
             wake = False
+            transition = None
             with self._lock:
                 if isinstance(self._phase, RunningPhase):
                     wake = self._phase.wake_requested
-                    self._set_phase(IdlePhase(self._phase.turn))
+                    transition = self._set_phase(
+                        IdlePhase(self._phase.turn), notify=False
+                    )
+            if transition is not None:
+                self._notify_status(*transition)
             with self._lock:
                 if self._activity is threading.current_thread():
                     self._activity = None
@@ -704,7 +741,7 @@ class Agent:
             self._stream_reasoning_buf.append(chunk.text)
         else:
             return
-        if time_ms - self._stream_progress_at >= STREAM_PROGRESS_MIN_MS:
+        if time_ms - self._stream_progress_at >= self._stream_progress_ms:
             self._flush_stream_progress(turn, step, time_ms)
 
     def _flush_stream_progress(
@@ -722,10 +759,29 @@ class Agent:
             delta = "".join(buffer)
             buffer.clear()
             if delta:
-                self.session.append(
-                    "assistant/stream",
-                    {"turn": turn, "step": step, "kind": kind, "delta": delta},
-                )
+                if self.loop.persist_stream_events:
+                    self.session.append(
+                        "assistant/stream",
+                        {
+                            "turn": turn,
+                            "step": step,
+                            "kind": kind,
+                            "delta": delta,
+                        },
+                    )
+                if self.loop.live_stream_listener is not None:
+                    run_callback(
+                        self.loop.live_stream_listener,
+                        self.session.id,
+                        {
+                            "turn": turn,
+                            "step": step,
+                            "kind": kind,
+                            "delta": delta,
+                        },
+                        label="agent live stream listener",
+                        logger=log,
+                    )
         if time_ms is not None:
             self._stream_progress_at = time_ms
 
@@ -1167,4 +1223,3 @@ _END = 2**62
 
 
 __all__ = ["Agent", "AgentHandle", "AgentLoop", "PreStepHook", "TurnStoppingHook"]
-

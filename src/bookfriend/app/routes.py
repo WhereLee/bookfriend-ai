@@ -6,7 +6,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from bookfriend.app.runtime import ProductionHarness, SessionBusy
+from bookfriend.app.runtime import AdmissionBusy, ProductionHarness, SessionBusy
 from bookfriend.internal_auth import (
     HEADER_CONTEXT,
     HEADER_CONTEXT_SIGNATURE,
@@ -131,6 +131,12 @@ def create_production_router(harness: ProductionHarness) -> APIRouter:
             ) from None
         except SessionBusy as error:
             raise HTTPException(status_code=409, detail=str(error)) from None
+        except AdmissionBusy as error:
+            raise HTTPException(
+                status_code=429,
+                detail=str(error),
+                headers={"Retry-After": "2"},
+            ) from None
         except KeyError:
             raise HTTPException(status_code=404, detail="unknown session") from None
         except SessionNotFoundError:
@@ -185,15 +191,22 @@ def create_production_router(harness: ProductionHarness) -> APIRouter:
         return JSONResponse({"deleted": True, "sessionId": session_id})
 
     @router.get("/api/models")
-    def list_models() -> JSONResponse:
-        return JSONResponse(harness.models_overview())
+    def list_models(sessionId: str | None = None) -> JSONResponse:
+        return JSONResponse(harness.models_overview(sessionId))
 
     @router.post("/api/models/select")
     def select_model(body: dict) -> JSONResponse:
         alias = str(body.get("alias") or "").strip()
         if not alias:
             raise HTTPException(status_code=400, detail="alias must not be empty")
+        session_id = body.get("sessionId")
+        if session_id is not None and not isinstance(session_id, str):
+            raise HTTPException(status_code=400, detail="sessionId must be a string")
         try:
+            if session_id:
+                return JSONResponse(
+                    harness.set_model(alias, session_id=session_id)
+                )
             return JSONResponse(harness.set_model(alias))
         except SessionBusy as error:
             raise HTTPException(status_code=409, detail=str(error)) from None

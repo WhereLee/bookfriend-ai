@@ -29,6 +29,7 @@
 
 - 会话事件只追加、seq 单调；投影是事件的纯 fold，不能依赖可变外部状态。
 - `api/protocol.py` 的帧格式、错误码、projection key/stateVersion 是对外契约；共享 fixture 位于 `tests/fixtures/V1-06-contract.json`。独立前端仓库 `bookfriend-web` 维护同版本合物；变更契约时同步更新并跑两端测试。
+- 生产路径 `assistant/stream` 不落盘：`AgentLoop(persist_stream_events=False)` 通过 `live_stream_listener` 发瞬态 delta，mux 仅对 open 时声明 `live: true` 的 stream 发送 `live` 帧；旧客户端未声明时只收最终 `assistant/message`，不会收到未知帧。
 - 修改 projection key、状态版本或错误码时，同时更新 Python contract/fixture 与集成方契约，并跑契约测试。
 - 生产路径的提交/取消/模型切换/删除会话有锁和状态约束（见 `app/runtime.py`），改 harness 时不要破坏上层 `ProductionHarness` 的并发假设。
 - 该目录代码已清除注释/docstring；靠命名、类型和测试理解行为，不要重新堆叠解释性注释。

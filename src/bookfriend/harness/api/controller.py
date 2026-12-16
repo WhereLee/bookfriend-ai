@@ -8,6 +8,7 @@ from typing import Any, Callable
 from ..callbacks import run_callback
 from ..projection.registry import ProjectionRegistry, default_registry
 from ..session.session import Session
+from .principal import Principal, principal_is_owner, principal_subject
 from .contract import (
     patch_entries,
     projection_entries,
@@ -33,17 +34,48 @@ class HarnessSessionService:
         self,
         registry: ProjectionRegistry | None = None,
         authorizer: Authorizer | None = None,
+        loader: Callable[[str], Session | None] | None = None,
     ) -> None:
         self.registry = registry or default_registry()
         self.authorizer = authorizer
+        self._loader = loader
         self._sessions: dict[str, Session] = {}
         self._generation = 0
         self._lock = threading.RLock()
         self._listeners: list[Callable[[str], None]] = []
+        self._live_listeners: list[Callable[[str, dict[str, Any]], None]] = []
         self._session_listeners: dict[str, Callable[[], None]] = {}
         self._cache_lock = threading.Lock()
         self._fold_cache: dict[str, tuple[int, dict[str, Any]]] = {}
         self._cache_epochs: dict[str, int] = {}
+        self._interests: dict[str, int] = {}
+
+    def set_loader(self, loader: Callable[[str], Session | None] | None) -> None:
+        with self._lock:
+            self._loader = loader
+
+    def retain_session(self, session_id: str) -> Callable[[], None]:
+        with self._lock:
+            self._interests[session_id] = self._interests.get(session_id, 0) + 1
+        released = False
+
+        def release() -> None:
+            nonlocal released
+            if released:
+                return
+            released = True
+            with self._lock:
+                remaining = self._interests.get(session_id, 0) - 1
+                if remaining > 0:
+                    self._interests[session_id] = remaining
+                else:
+                    self._interests.pop(session_id, None)
+
+        return release
+
+    def is_retained(self, session_id: str) -> bool:
+        with self._lock:
+            return self._interests.get(session_id, 0) > 0
 
     def register(self, session: Session) -> None:
         with self._cache_lock:
@@ -101,18 +133,61 @@ class HarnessSessionService:
                 logger=log,
             )
 
+    def subscribe_live(
+        self, listener: Callable[[str, dict[str, Any]], None]
+    ) -> Callable[[], None]:
+        with self._lock:
+            self._live_listeners.append(listener)
+
+        def remove() -> None:
+            with self._lock:
+                try:
+                    self._live_listeners.remove(listener)
+                except ValueError:
+                    return
+
+        return remove
+
+    def publish_live(self, session_id: str, payload: dict[str, Any]) -> None:
+        with self._lock:
+            listeners = tuple(self._live_listeners)
+        for listener in listeners:
+            run_callback(
+                listener,
+                session_id,
+                dict(payload),
+                label=f"session live listener ({session_id})",
+                logger=log,
+            )
+
     def session(self, session_id: str) -> Session:
         with self._lock:
             session = self._sessions.get(session_id)
+            loader = self._loader
+        if session is None and loader is not None:
+            loaded = loader(session_id)
+            with self._lock:
+                session = self._sessions.get(session_id) or loaded
+                should_register = (
+                    session is not None and session_id not in self._sessions
+                )
+            if should_register:
+                self.register(session)
+            with self._lock:
+                session = self._sessions.get(session_id) or session
         if session is None:
             raise ServiceError("NOT_FOUND", f"unknown session: {session_id}")
         return session
 
-    def authorize(self, principal: str, session_id: str, action: str) -> bool:
+    def authorize(
+        self, principal: str | Principal, session_id: str, action: str
+    ) -> bool:
         if self.authorizer is None:
-            return principal == "owner"
+            return principal_is_owner(principal)
         return bool(
-            self.authorizer(principal, f"session:{session_id}", action)
+            self.authorizer(
+                principal_subject(principal), f"session:{session_id}", action
+            )
         )
 
     def next_generation(self) -> int:
@@ -121,9 +196,37 @@ class HarnessSessionService:
             return self._generation
 
     def _views(self, session: Session) -> tuple[int, dict[str, Any]]:
+        with self._cache_lock:
+            cached = self._fold_cache.get(session.id)
+            epoch = self._cache_epochs.get(session.id, 0)
+            current_keys = {projection.key for projection in self.registry.projections}
+            if cached is not None and set(cached[1]) != current_keys:
+                cached = None
+        cached_seq = cached[0] if cached is not None else -1
+        cached_states = cached[1] if cached is not None else None
+        new_cache: tuple[int, dict[str, Any]] | None = None
         with session.lock:
             seq = session.seq
-            views = self.registry.snapshot(session)
+            if cached_states is not None and cached_seq == seq:
+                try:
+                    views = {
+                        projection.key: projection.view(
+                            cached_states[projection.key]
+                        )
+                        for projection in self.registry.projections
+                    }
+                except Exception:
+                    views = None
+            else:
+                views = None
+            if views is None:
+                states, views, ok = self.registry.snapshot_with_states(session)
+                if ok:
+                    new_cache = (seq, states)
+        if new_cache is not None:
+            with self._cache_lock:
+                if self._cache_epochs.get(session.id, 0) == epoch:
+                    self._fold_cache[session.id] = new_cache
         return seq, views
 
     def snapshot(self, session_id: str) -> dict[str, Any]:
@@ -165,14 +268,6 @@ class HarnessSessionService:
             cached = self._fold_cache.get(session_id)
             epoch = self._cache_epochs.get(session_id, 0)
         session = self.session(session_id)
-        with session.lock:
-            events = tuple(session.events)
-        total = len(events)
-        if after_seq > total:
-            raise ServiceError(
-                "STALE_CURSOR",
-                f"after_seq {after_seq} is ahead of session seq {total}",
-            )
         projections = self.registry.projections
         current_keys = {projection.key for projection in projections}
         with self._cache_lock:
@@ -180,22 +275,31 @@ class HarnessSessionService:
                 cached = None
         states: dict[str, Any]
         start = 0
-        if (
-            cached is not None
-            and cached[0] <= min(after_seq, total)
-            and set(cached[1]) == current_keys
-        ):
-            start, cached_states = cached
-            states = dict(cached_states)
-        else:
-            states = {
-                projection.key: projection.init(
-                    session.header, session.inherited_event_count
+        with session.lock:
+            total = session.seq
+            if after_seq > total:
+                raise ServiceError(
+                    "STALE_CURSOR",
+                    f"after_seq {after_seq} is ahead of session seq {total}",
                 )
-                for projection in projections
-            }
+            use_cache = (
+                cached is not None
+                and cached[0] <= min(after_seq, total)
+                and set(cached[1]) == current_keys
+            )
+            if use_cache:
+                start, cached_states = cached
+                states = dict(cached_states)
+            else:
+                states = {
+                    projection.key: projection.init(
+                        session.header, session.inherited_event_count
+                    )
+                    for projection in projections
+                }
+            events = session.read_events(start, total - start)
         for cut in range(start + 1, after_seq + 1):
-            event = events[cut - 1]
+            event = events[cut - 1 - start]
             for projection in projections:
                 states[projection.key] = projection.apply(
                     states[projection.key], event
@@ -208,7 +312,7 @@ class HarnessSessionService:
         emitted = dict(previous)
         frames: list[tuple[int, list[dict[str, Any]]]] = []
         for cut in range(after_seq + 1, total + 1):
-            event = events[cut - 1]
+            event = events[cut - 1 - start]
             for projection in projections:
                 states[projection.key] = projection.apply(
                     states[projection.key], event
@@ -279,4 +383,9 @@ class HarnessSessionService:
         }
 
 
-__all__ = ["Authorizer", "HarnessSessionService", "ServiceError"]
+__all__ = [
+    "Authorizer",
+    "HarnessSessionService",
+    "Principal",
+    "ServiceError",
+]

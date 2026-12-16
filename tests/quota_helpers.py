@@ -446,13 +446,18 @@ def make_runtime(
     tmp_path: Path,
     scripts: list[Any],
     quota: Any | None,
+    *,
+    turn_hooks: Any | None = None,
 ) -> tuple[ProductionHarness, BookRecord, Any]:
     from v1_04_helpers import ScriptedAdapter
 
     record = write_book_fixture(tmp_path)
     library = StubLibrary(record, tmp_path / "library")
     harness = ProductionHarness(
-        library, data_root=tmp_path / "data", quota=quota
+        library,
+        data_root=tmp_path / "data",
+        quota=quota,
+        turn_hooks=turn_hooks,
     )
     adapter = ScriptedAdapter(scripts)
     harness.llm = LlmRuntime()

@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from ..agent.loop import Agent
 from ..subagent import SubagentError, SubagentRuntime
 from .controller import HarnessSessionService, ServiceError
+from .principal import Principal, principal_is_owner
 
 Authorizer = Callable[[str, str, str], bool]
 _log = logging.getLogger(__name__)
@@ -38,8 +39,10 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 
 def tree_authorizer(parent_of: Callable[[str], str | None]) -> Authorizer:
 
-    def authorize(principal: str, resource: str, _action: str) -> bool:
-        if principal != "owner":
+    def authorize(
+        principal: str | Principal, resource: str, _action: str
+    ) -> bool:
+        if not principal_is_owner(principal):
             return False
         prefix = "session:"
         if not resource.startswith(prefix):
@@ -180,6 +183,53 @@ class SubagentControlService:
         return {"accepted": True}
 
 
+class SubagentControlHub:
+
+    def __init__(self, service: HarnessSessionService) -> None:
+        self.service = service
+        self._lock = threading.RLock()
+        self._controls: dict[str, SubagentControlService] = {}
+
+    def register(
+        self, session_id: str, runtime: SubagentRuntime, root: Agent
+    ) -> None:
+        control = SubagentControlService(runtime, self.service)
+        control.bind_root(session_id, root)
+        with self._lock:
+            previous = self._controls.get(session_id)
+            self._controls[session_id] = control
+        if previous is not None:
+            previous.close()
+
+    def unregister(self, session_id: str) -> None:
+        with self._lock:
+            control = self._controls.pop(session_id, None)
+        if control is not None:
+            control.close()
+
+    def _control(self, session_id: str) -> SubagentControlService:
+        with self._lock:
+            control = self._controls.get(session_id)
+        if control is None:
+            raise ServiceError(
+                "NOT_FOUND", f"unknown subagent root session: {session_id}"
+            )
+        return control
+
+    def list_view(self, session_id: str) -> dict[str, Any]:
+        return self._control(session_id).list_view(session_id)
+
+    def prompt(
+        self, session_id: str, agent: str, message: str, delivery: str
+    ) -> dict[str, Any]:
+        return self._control(session_id).prompt(
+            session_id, agent, message, delivery
+        )
+
+    def interrupt(self, session_id: str, agent: str) -> dict[str, Any]:
+        return self._control(session_id).interrupt(session_id, agent)
+
+
 def register_subagent_routes(
     router: APIRouter,
     control: SubagentControlService | None,
@@ -253,6 +303,7 @@ def register_subagent_routes(
 
 
 __all__ = [
+    "SubagentControlHub",
     "SubagentControlService",
     "register_subagent_routes",
     "tree_authorizer",

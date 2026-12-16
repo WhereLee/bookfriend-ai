@@ -12,6 +12,7 @@ from .contract import (
 from .controller import HarnessSessionService, ServiceError
 from .jobs import JobControlService, register_job_routes
 from .mux import MuxConnection, StreamHandle
+from .principal import Principal, principal_is_owner, principal_subject
 from .protocol import (
     BASE_PROJECTION_KEYS,
     CLIENT_FRAME_TYPES,
@@ -45,6 +46,7 @@ __all__ = [
     "JobControlService",
     "MuxConnection",
     "PROJECTION_KEYS",
+    "Principal",
     "ProjectionStream",
     "ProtocolError",
     "SERVER_FRAME_TYPES",
@@ -61,6 +63,8 @@ __all__ = [
     "open_frame",
     "patch_entries",
     "projection_entries",
+    "principal_is_owner",
+    "principal_subject",
     "register_job_routes",
     "register_subagent_routes",
     "snapshot_contract",

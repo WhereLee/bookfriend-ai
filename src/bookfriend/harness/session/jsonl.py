@@ -197,6 +197,63 @@ class JsonlSessionPersistence(SessionPersistence):
     def path(self, session_id: str) -> Path:
         return self.root / f"{_validate_session_id(session_id)}.jsonl"
 
+    def list_ids(self) -> list[str]:
+        if not self.root.is_dir():
+            return []
+        out: list[str] = []
+        for path in sorted(self.root.glob("*.jsonl")):
+            session_id = path.stem
+            try:
+                _validate_session_id(session_id)
+            except SessionValidationError:
+                continue
+            out.append(session_id)
+        return out
+
+    def file_signature(self, session_id: str) -> tuple[int, int] | None:
+        path = self.path(session_id)
+        try:
+            stat = path.stat()
+        except OSError:
+            return None
+        return stat.st_mtime_ns, stat.st_size
+
+    def read_header(self, session_id: str) -> SessionHeader:
+        _validate_session_id(session_id)
+        path = self.path(session_id)
+        try:
+            with path.open("r", encoding="utf-8", errors="replace") as handle:
+                line = handle.readline()
+        except OSError as exc:
+            raise CorruptSessionError(
+                f"cannot read session {session_id!r}: {exc}"
+            ) from exc
+        if not line:
+            raise CorruptSessionError(f"session {session_id!r} is empty")
+        try:
+            header_record = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise CorruptSessionError(
+                f"invalid session header for {session_id!r}"
+            ) from exc
+        if not isinstance(header_record, dict) or header_record.get("type") != HEADER_TYPE:
+            raise CorruptSessionError(f"not a session file: {path}")
+        try:
+            header = SessionHeader.from_record(header_record["header"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise CorruptSessionError(
+                f"invalid session header for {session_id!r}: {exc}"
+            ) from exc
+        if header.version != SESSION_FORMAT_VERSION:
+            raise UnsupportedSessionVersionError(
+                f"session {session_id!r} format version {header.version}"
+            )
+        if header.id != session_id:
+            raise CorruptSessionError(
+                f"session id mismatch: header {header.id!r}, file {session_id!r}"
+            )
+        return header
+
     def create(
         self,
         header: SessionHeader,

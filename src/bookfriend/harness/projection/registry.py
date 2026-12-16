@@ -41,6 +41,54 @@ class ProjectionRegistry:
             values[projection.key] = self._snapshot_one(projection, session)
         return values
 
+    def snapshot_with_states(
+        self, session: Session
+    ) -> tuple[dict[str, Any], dict[str, Any], bool]:
+        events = tuple(session.events)
+        states: dict[str, Any] = {}
+        views: dict[str, Any] = {}
+        ok = True
+        for projection in self._projections:
+            try:
+                state = projection.init(
+                    session.header,
+                    session.inherited_event_count,
+                )
+                for event in events:
+                    try:
+                        state = projection.apply(state, event)
+                    except Exception:
+                        log.warning(
+                            "projection %r failed to apply event seq %s; "
+                            "view falls back to the last good state",
+                            projection.key,
+                            event.seq,
+                            exc_info=True,
+                        )
+                        ok = False
+                        break
+                states[projection.key] = state
+                try:
+                    views[projection.key] = projection.view(state)
+                except Exception:
+                    log.warning(
+                        "projection %r failed to produce a view; emitting null",
+                        projection.key,
+                        exc_info=True,
+                    )
+                    views[projection.key] = None
+                    ok = False
+            except Exception:
+                log.warning(
+                    "projection %r failed to initialize; emitting null",
+                    projection.key,
+                    exc_info=True,
+                )
+                states[projection.key] = None
+                views[projection.key] = None
+                ok = False
+        return states, views, ok
+
     def _snapshot_one(
         self,
         projection: ProjectionDefinition,

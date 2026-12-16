@@ -11,7 +11,7 @@ EXTENSION_PROJECTION_KEYS = frozenset(
     {"subagentCatalog", "subagentRun", "jobCatalog"}
 )
 PROJECTION_KEYS = BASE_PROJECTION_KEYS | EXTENSION_PROJECTION_KEYS
-SERVER_FRAME_TYPES = frozenset({"open", "item", "end", "error"})
+SERVER_FRAME_TYPES = frozenset({"open", "item", "end", "error", "live"})
 ERROR_CODES = frozenset(
     {
         "PROTOCOL_ERROR",
@@ -77,12 +77,16 @@ def decode_client_frame(frame: Any) -> dict[str, Any]:
                     "PROTOCOL_ERROR", "open.keys must be projection keys"
                 )
             keys = list(dict.fromkeys(keys))
+        live = data.get("live", False)
+        if not isinstance(live, bool):
+            raise ProtocolError("PROTOCOL_ERROR", "open.live must be a boolean")
         return {
             "type": "open",
             "streamId": stream_id,
             "sessionId": session_id,
             "afterSeq": after_seq,
             "keys": keys,
+            "live": live,
         }
     if kind == "accept":
         return {
@@ -99,6 +103,27 @@ def decode_server_frame(frame: Any) -> dict[str, Any]:
     kind = _require_str(data, "type")
     if kind not in SERVER_FRAME_TYPES:
         raise ProtocolError("PROTOCOL_ERROR", f"unknown server frame: {kind!r}")
+    if kind == "live":
+        delta_kind = _require_str(data, "kind")
+        if delta_kind not in {"text", "reasoning"}:
+            raise ProtocolError(
+                "PROTOCOL_ERROR", "live.kind must be text or reasoning"
+            )
+        delta = data.get("delta")
+        if not isinstance(delta, str) or not delta:
+            raise ProtocolError(
+                "PROTOCOL_ERROR", "live.delta must be a non-empty string"
+            )
+        return {
+            "type": "live",
+            "streamId": _require_str(data, "streamId"),
+            "generation": _require_int(data, "generation"),
+            "sessionId": _require_str(data, "sessionId"),
+            "turn": _require_int(data, "turn"),
+            "step": _require_int(data, "step"),
+            "kind": delta_kind,
+            "delta": delta,
+        }
     if kind in {"open", "item", "end"}:
         base = {
             "type": kind,

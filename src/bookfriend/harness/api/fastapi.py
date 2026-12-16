@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from typing import Callable
 
 from fastapi import (
@@ -17,13 +18,14 @@ from fastapi.responses import JSONResponse
 from ..callbacks import note_failure, run_callback
 from .controller import HarnessSessionService, ServiceError
 from .mux import MuxConnection
+from .principal import Principal
 from .protocol import PROJECTION_KEYS, item_frame
 from .jobs import JobControlService, register_job_routes
 from .subagent import SubagentControlService, register_subagent_routes
 
 log = logging.getLogger(__name__)
 
-PrincipalResolver = Callable[[WebSocket], str]
+PrincipalResolver = Callable[[WebSocket], "str | Principal"]
 TraceHook = Callable[[str, dict], None]
 
 
@@ -34,7 +36,7 @@ def _default_principal(_websocket: WebSocket) -> str:
 def create_router(
     service: HarnessSessionService,
     principal_resolver: PrincipalResolver | None = None,
-    http_principal: str = "owner",
+    http_principal: str | Principal = "owner",
     trace: TraceHook | None = None,
     subagents: SubagentControlService | None = None,
     jobs: JobControlService | None = None,
@@ -115,18 +117,53 @@ def create_router(
     @router.websocket("/api/remote.mux")
     async def remote_mux(websocket: WebSocket) -> None:
         await websocket.accept()
-        connection = MuxConnection(service, principal=resolve(websocket))
+        connection = MuxConnection(
+            service,
+            principal=resolve(websocket),
+            max_streams=int(os.environ.get("BOOKFRIEND_MUX_MAX_STREAMS", "64")),
+        )
         loop = asyncio.get_running_loop()
-        outbox: asyncio.Queue[dict | None] = asyncio.Queue()
+        outbox_limit = max(
+            1, int(os.environ.get("BOOKFRIEND_MUX_OUTBOX_MAX", "256"))
+        )
+        outbox: asyncio.Queue[dict | None] = asyncio.Queue(
+            maxsize=outbox_limit
+        )
 
-        def push_emit(_session_id: str | None = None) -> None:
-            for item in connection.emit_all():
-                outbox.put_nowait(item)
+        def enqueue(item: dict | None) -> None:
+            while True:
+                try:
+                    outbox.put_nowait(item)
+                    return
+                except asyncio.QueueFull:
+                    try:
+                        outbox.get_nowait()
+                    except asyncio.QueueEmpty:
+                        pass
+                    if item is None:
+                        continue
+                    try:
+                        outbox.put_nowait(item)
+                        return
+                    except asyncio.QueueFull:
+                        return
 
-        def on_session_event(_session_id: str) -> None:
-            loop.call_soon_threadsafe(push_emit)
+        def push_emit(session_id: str) -> None:
+            for item in connection.emit(session_id):
+                enqueue(item)
+
+        def on_session_event(session_id: str) -> None:
+            loop.call_soon_threadsafe(push_emit, session_id)
+
+        def push_live(session_id: str, payload: dict) -> None:
+            for item in connection.live(session_id, payload):
+                enqueue(item)
+
+        def on_live_event(session_id: str, payload: dict) -> None:
+            loop.call_soon_threadsafe(push_live, session_id, payload)
 
         unsubscribe = service.subscribe(on_session_event)
+        unsubscribe_live = service.subscribe_live(on_live_event)
 
         async def sender() -> None:
             try:
@@ -156,17 +193,19 @@ def create_router(
                 except Exception as error:
                     note_failure("mux receive loop", error, logger=log)
                     for item in connection.handle({"type": "__invalid__"}):
-                        outbox.put_nowait(item)
+                        enqueue(item)
                     break
                 record("in", frame)
                 for item in connection.handle(frame):
-                    outbox.put_nowait(item)
-                push_emit()
+                    enqueue(item)
+                for item in connection.emit_all():
+                    enqueue(item)
         finally:
             unsubscribe()
+            unsubscribe_live()
             for item in connection.close():
-                outbox.put_nowait(item)
-            outbox.put_nowait(None)
+                enqueue(item)
+            enqueue(None)
             try:
                 await asyncio.wait_for(sender_task, timeout=5)
             except asyncio.TimeoutError:
@@ -188,7 +227,7 @@ def create_router(
 def create_app(
     service: HarnessSessionService,
     principal_resolver: PrincipalResolver | None = None,
-    http_principal: str = "owner",
+    http_principal: str | Principal = "owner",
     trace: TraceHook | None = None,
     subagents: SubagentControlService | None = None,
     jobs: JobControlService | None = None,

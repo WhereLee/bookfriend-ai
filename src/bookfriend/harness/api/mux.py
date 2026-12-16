@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 from .controller import HarnessSessionService, ServiceError
 from .protocol import (
@@ -25,6 +25,8 @@ class StreamHandle:
     baseline_seq: int = 0
     last_seq: int = 0
     accepted: bool = False
+    release: Callable[[], None] | None = None
+    live: bool = False
 
 
 class MuxConnection:
@@ -33,9 +35,12 @@ class MuxConnection:
         self,
         service: HarnessSessionService,
         principal: str = "owner",
+        *,
+        max_streams: int = 64,
     ) -> None:
         self.service = service
         self.principal = principal
+        self.max_streams = max(1, int(max_streams))
         self.generation = service.next_generation()
         self._streams: dict[str, StreamHandle] = {}
 
@@ -77,6 +82,12 @@ class MuxConnection:
                     stream_id, "PROTOCOL_ERROR", "stream already open"
                 )
             ]
+        if len(self._streams) >= self.max_streams:
+            return [
+                self._fail(
+                    stream_id, "PROTOCOL_ERROR", "too many open streams"
+                )
+            ]
         try:
             snapshot = self.service.snapshot(session_id)
         except ServiceError as error:
@@ -112,7 +123,9 @@ class MuxConnection:
             },
             baseline_seq=snapshot["seq"],
             last_seq=snapshot["seq"],
+            live=bool(frame.get("live", False)),
         )
+        handle.release = self.service.retain_session(session_id)
         self._streams[stream_id] = handle
         return [
             open_frame(
@@ -127,6 +140,8 @@ class MuxConnection:
             return [
                 self._fail(stream_id, "NOT_FOUND", "unknown stream")
             ]
+        if handle.release is not None:
+            handle.release()
         return [end_frame(stream_id, self.generation, "cancelled")]
 
     def _accept(self, frame: dict[str, Any]) -> list[dict[str, Any]]:
@@ -168,7 +183,9 @@ class MuxConnection:
             for handle in self._streams.values()
             if handle.session_id == session_id
         ]:
-            self._streams.pop(stream_id)
+            handle = self._streams.pop(stream_id)
+            if handle.release is not None:
+                handle.release()
             frames.append(end_frame(stream_id, self.generation, reason))
         return frames
 
@@ -197,6 +214,8 @@ class MuxConnection:
                 if error.code == "STALE_CURSOR":
                     handle.accepted = False
                     self._streams.pop(handle.stream_id, None)
+                    if handle.release is not None:
+                        handle.release()
                     frames.append(
                         end_frame(
                             handle.stream_id, self.generation, "resync"
@@ -230,6 +249,46 @@ class MuxConnection:
             frames.extend(self._end_session(session_id, "session-ended"))
         return frames
 
+    def live(
+        self, session_id: str, payload: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        kind = payload.get("kind")
+        delta = payload.get("delta")
+        if kind not in {"text", "reasoning"}:
+            return []
+        if not isinstance(delta, str) or not delta:
+            return []
+        turn = payload.get("turn")
+        step = payload.get("step")
+        if (
+            not isinstance(turn, int)
+            or isinstance(turn, bool)
+            or not isinstance(step, int)
+            or isinstance(step, bool)
+        ):
+            return []
+        frames: list[dict[str, Any]] = []
+        for handle in self._streams.values():
+            if handle.session_id != session_id or not handle.accepted:
+                continue
+            if not handle.live:
+                continue
+            if handle.keys is not None and "activeTurn" not in handle.keys:
+                continue
+            frames.append(
+                {
+                    "type": "live",
+                    "streamId": handle.stream_id,
+                    "generation": self.generation,
+                    "sessionId": session_id,
+                    "turn": turn,
+                    "step": step,
+                    "kind": kind,
+                    "delta": delta,
+                }
+            )
+        return frames
+
     def read_page(
         self, stream_id: str, after_seq: int
     ) -> list[dict[str, Any]]:
@@ -258,6 +317,9 @@ class MuxConnection:
             end_frame(handle.stream_id, self.generation, reason)
             for handle in self._streams.values()
         ]
+        for handle in self._streams.values():
+            if handle.release is not None:
+                handle.release()
         self._streams.clear()
         return frames
 

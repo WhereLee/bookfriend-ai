@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,13 +14,13 @@ from typing import Any, Callable
 from novel_harness.book import Book
 from novel_harness.config import MODELS, get_model, get_provider_config
 
-from bookfriend.app.citations import TurnCitationsPolicy
 from bookfriend.app.legacy import (
     LegacySession,
     _read_json,
     import_session,
     read_legacy_sessions,
 )
+from bookfriend.app.turn_hooks import BookfriendTurnHooks, TurnHooks
 from bookfriend.book_map import BookMap
 from bookfriend.domains.novel.pack import build_novel_pack
 from bookfriend.domains.web import WebSearcher
@@ -30,6 +31,7 @@ from bookfriend.harness.agent import (
     new_user_message,
 )
 from bookfriend.harness.api.controller import HarnessSessionService
+from bookfriend.harness.api.subagent import SubagentControlHub
 from bookfriend.harness.compaction import (
     BasicCompactionEngine,
     CompactSpec,
@@ -50,6 +52,7 @@ from bookfriend.harness.llm.adapters import (
 )
 from bookfriend.harness.meter import TokenMeter
 from bookfriend.harness.session import Session, SessionHeader
+from bookfriend.harness.session.catalog import SessionCatalog
 from bookfriend.harness.session.jsonl import JsonlSessionPersistence
 from bookfriend.harness.session.types import (
     CorruptSessionError,
@@ -63,20 +66,13 @@ from bookfriend.harness.tools import ToolRegistry
 from bookfriend.knowledge import KnowledgeStore
 from bookfriend.library import BookRecord, Library
 from bookfriend.memory import BookMemory
+from bookfriend.metrics import MetricsStore, TurnMetrics
 from bookfriend.profile import load_profile
-from bookfriend.quota import (
-    QuotaConflictError,
-    QuotaContextError,
-    QuotaError,
-    QuotaInsufficientCreditsError,
-    QuotaTurn,
-    QuotaUnavailableError,
-    QuotaValidationError,
-)
+from bookfriend.quota import QuotaTurn, extract_turn_usage
 from bookfriend.reader import apply_reader_note, load_reader, save_reader
 from bookfriend.state import chat_state
 from bookfriend.tools import BookTools
-from bookfriend.usage import Usage, snapshot_to_quota_usage
+from bookfriend.usage import Usage
 
 log = logging.getLogger("bookfriend.app.runtime")
 
@@ -152,19 +148,28 @@ class ProductionHarness:
         data_root: Path | None = None,
         service: HarnessSessionService | None = None,
         quota: Any | None = None,
+        metrics: MetricsStore | None = None,
+        turn_hooks: TurnHooks | None = None,
     ) -> None:
         self.library = library
         self.quota = quota
+        self.metrics = metrics or MetricsStore()
+        self.turn_hooks = turn_hooks or BookfriendTurnHooks()
         root = Path(data_root) if data_root is not None else library.root.parent
         self._root = root
         self.backup_root = root / "backups" / f"legacy-sessions-{datetime.now().strftime('%Y%m%d')}"
         self.persistence = JsonlSessionPersistence(root / "harness" / "sessions")
+        self.catalog = SessionCatalog(root / "harness" / "session-catalog.json")
         self.service = service or HarnessSessionService()
+        if hasattr(self.service, "set_loader"):
+            self.service.set_loader(self._load_service_session)
+        self.subagent_control = SubagentControlHub(self.service)
         self.model_alias = self._resolve_alias()
         self.model = get_model(self.model_alias)
         self.provider = get_provider_config(self.model.provider)
         if not self.provider.api_key:
             self.provider = None
+        self._session_models = self._saved_session_models()
         self.llm = LlmRuntime()
         self.route_plan = self._register_routes()
         self.jobs = JobRegistry(
@@ -182,30 +187,352 @@ class ProductionHarness:
         self._books: dict[str, BookRecord] = {}
         self._session_books: dict[str, str] = {}
         self._read_handles: dict[str, Any] = {}
+        self._runtime_last_used: dict[str, float] = {}
+        self._read_last_used: dict[str, float] = {}
+        self._max_cached_runtimes = max(
+            1, _env_int("BOOKFRIEND_MAX_CACHED_RUNTIMES", 64)
+        )
+        self._max_cached_reads = max(
+            1, _env_int("BOOKFRIEND_MAX_CACHED_READS", 128)
+        )
+        self._max_active_turns = max(
+            1, _env_int("BOOKFRIEND_MAX_ACTIVE_TURNS", 32)
+        )
+        self._max_active_turns_per_user = max(
+            1, _env_int("BOOKFRIEND_MAX_ACTIVE_TURNS_PER_USER", 4)
+        )
+        self._cache_ttl_s = max(
+            1.0, _env_float("BOOKFRIEND_SESSION_CACHE_TTL_S", 1800.0)
+        )
         self._replacing: set[str] = set()
         self._deleting: set[str] = set()
+        self._session_users: dict[str, int] = {}
+        self._session_locks: dict[str, threading.RLock] = {}
         self._closed = False
+        for session_id, entry in self.catalog.snapshot().items():
+            book_id = str(entry.get("bookId") or "")
+            if book_id:
+                self._session_books[session_id] = book_id
 
+
+    def _touch_runtime(self, session_id: str) -> None:
+        self._runtime_last_used[session_id] = time.monotonic()
+
+    def _touch_read(self, session_id: str) -> None:
+        self._read_last_used[session_id] = time.monotonic()
+
+    def _session_lock(self, session_id: str) -> threading.RLock:
+        with self._lock:
+            lock = self._session_locks.get(session_id)
+            if lock is None:
+                lock = threading.RLock()
+                self._session_locks[session_id] = lock
+            return lock
+
+    def _service_retained(self, session_id: str) -> bool:
+        checker = getattr(self.service, "is_retained", None)
+        return bool(checker(session_id)) if checker is not None else False
+
+    def _admit_submit(self, session_id: str, user_id: int | None) -> None:
+        active = 0
+        user_active = 0
+        for runtime_session_id, runtime in self._runtimes.items():
+            if not getattr(runtime, "busy", False):
+                continue
+            active += 1
+            if (
+                user_id is not None
+                and self._session_users.get(runtime_session_id) == user_id
+            ):
+                user_active += 1
+        if active >= self._max_active_turns:
+            raise AdmissionBusy("当前并发对话已达上限，请稍后再试")
+        if (
+            user_id is not None
+            and user_active >= self._max_active_turns_per_user
+        ):
+            raise AdmissionBusy("你的并发对话已达上限，请稍后再试")
+
+    def _runtime_evictable(self, session_id: str, runtime: Any) -> bool:
+        if getattr(runtime, "busy", False):
+            return False
+        if self._service_retained(session_id):
+            return False
+        if session_id in self._deleting:
+            return False
+        book_id = str(
+            getattr(getattr(runtime, "record", None), "id", "")
+            or self._session_books.get(session_id, "")
+        )
+        if book_id and book_id in self._replacing:
+            return False
+        return True
+
+    def _evict_caches(self) -> None:
+        now = time.monotonic()
+        runtime_victims: list[tuple[str, Any]] = []
+        read_victims: list[tuple[str, Any]] = []
+        with self._lock:
+            runtime_candidates: list[tuple[float, str, Any]] = []
+            for session_id, runtime in self._runtimes.items():
+                if self._runtime_evictable(session_id, runtime):
+                    runtime_candidates.append(
+                        (
+                            self._runtime_last_used.get(session_id, 0.0),
+                            session_id,
+                            runtime,
+                        )
+                    )
+            runtime_candidates.sort(key=lambda item: item[0])
+            chosen_runtime: set[str] = set()
+            for used_at, session_id, runtime in runtime_candidates:
+                over_capacity = (
+                    len(self._runtimes) - len(chosen_runtime)
+                    > self._max_cached_runtimes
+                )
+                expired = used_at > 0 and now - used_at > self._cache_ttl_s
+                if not over_capacity and not expired:
+                    continue
+                chosen_runtime.add(session_id)
+                self._runtimes.pop(session_id, None)
+                self._runtime_last_used.pop(session_id, None)
+                runtime_victims.append((session_id, runtime))
+
+            read_candidates: list[tuple[float, str, Any]] = []
+            for session_id, handle in self._read_handles.items():
+                if session_id in self._runtimes:
+                    continue
+                if self._service_retained(session_id):
+                    continue
+                if session_id in self._deleting:
+                    continue
+                read_candidates.append(
+                    (
+                        self._read_last_used.get(session_id, 0.0),
+                        session_id,
+                        handle,
+                    )
+                )
+            read_candidates.sort(key=lambda item: item[0])
+            chosen_read: set[str] = set()
+            for used_at, session_id, handle in read_candidates:
+                over_capacity = (
+                    len(self._read_handles) - len(chosen_read)
+                    > self._max_cached_reads
+                )
+                expired = used_at > 0 and now - used_at > self._cache_ttl_s
+                if not over_capacity and not expired:
+                    continue
+                chosen_read.add(session_id)
+                self._read_handles.pop(session_id, None)
+                self._read_last_used.pop(session_id, None)
+                read_victims.append((session_id, handle))
+
+        for session_id, runtime in runtime_victims:
+            try:
+                runtime.close()
+            except Exception:
+                log.warning(
+                    "failed to close evicted runtime %s", session_id, exc_info=True
+                )
+            try:
+                self.service.unregister(session_id)
+            except Exception:
+                log.warning(
+                    "failed to unregister evicted session %s",
+                    session_id,
+                    exc_info=True,
+                )
+        for session_id, handle in read_victims:
+            try:
+                handle.close()
+            except Exception:
+                log.warning(
+                    "failed to close evicted read handle %s",
+                    session_id,
+                    exc_info=True,
+                )
+            try:
+                self.service.unregister(session_id)
+            except Exception:
+                log.warning(
+                    "failed to unregister evicted session %s",
+                    session_id,
+                    exc_info=True,
+                )
+
+    def _load_service_session(self, session_id: str) -> Session | None:
+        with self._session_lock(session_id):
+            with self._lock:
+                if session_id in self._deleting or self._is_deleted(session_id):
+                    return None
+                runtime = self._runtimes.get(session_id)
+                if runtime is not None:
+                    self._touch_runtime(session_id)
+                    return getattr(runtime, "session", None)
+                handle = self._read_handles.get(session_id)
+                if handle is not None:
+                    self._touch_read(session_id)
+                    return handle.session
+            if not self.persistence.path(session_id).is_file():
+                return None
+            try:
+                handle = self.persistence.open(session_id, access="read")
+            except (SessionNotFoundError, KeyError):
+                return None
+            with self._lock:
+                existing = self._read_handles.get(session_id)
+                if existing is not None:
+                    self._touch_read(session_id)
+                    handle.close()
+                    return existing.session
+                self._read_handles[session_id] = handle
+                self._touch_read(session_id)
+            self.service.register(handle.session)
+        return handle.session
+
+    def _summary_from_events(
+        self,
+        session_id: str,
+        header: SessionHeader,
+        inherited_event_count: int,
+        events: list[Any],
+        record: BookRecord,
+    ) -> dict[str, Any]:
+        from bookfriend.harness.projection.definitions import SessionListProjection
+
+        projection = SessionListProjection()
+        state = projection.init(header, inherited_event_count)
+        for event in events:
+            state = projection.apply(state, event)
+        view = projection.view(state)
+        view["title"] = view.get("title") or "新对话"
+        view["bookId"] = record.id
+        view["created_at"] = _iso(header.created_at)
+        view["updated_at"] = _iso(
+            int(view.get("updated_at") or header.created_at)
+        )
+        baseline = _legacy_answered_count(header, record, session_id)
+        import_at: int | None = None
+        if baseline is not None:
+            for index, event in enumerate(events):
+                if event.type == "legacy/import":
+                    import_at = index + 1
+        if baseline is not None and import_at is None:
+            answered = baseline
+        else:
+            counted = events if import_at is None else events[import_at:]
+            answered = (baseline or 0) + sum(
+                1
+                for event in counted
+                if event.type == "turn/end"
+                and str(
+                    (event.data.get("reason") or {}).get("kind") or "completed"
+                )
+                not in {"aborted", "error"}
+            )
+        view["answered_count"] = answered
+        view["turn_count"] = sum(
+            1 for event in events if event.type == "turn/start"
+        )
+        return view
+
+    def _live_summary(
+        self, session_id: str, runtime: Any, record: BookRecord
+    ) -> dict[str, Any] | None:
+        handle = getattr(runtime, "handle", None)
+        session = getattr(runtime, "session", None)
+        if handle is None or session is None:
+            return None
+        header = getattr(handle, "header", None) or getattr(
+            session, "header", None
+        )
+        if header is None or str(header.metadata.get("bookId") or "") != record.id:
+            return None
+        inherited = int(getattr(handle, "inherited_event_count", 0) or 0)
+        return self._summary_from_events(
+            session_id,
+            header,
+            inherited,
+            list(session.events),
+            record,
+        )
+
+    def _cold_summary(
+        self, session_id: str, record: BookRecord
+    ) -> dict[str, Any] | None:
+        if self._is_deleted(session_id):
+            return None
+        try:
+            handle = self.persistence.open(session_id, access="read")
+        except SessionNotFoundError:
+            return None
+        try:
+            header = handle.header
+            if str(header.metadata.get("bookId") or "") != record.id:
+                return None
+            events = list(handle.session.events)
+            inherited = handle.inherited_event_count
+        finally:
+            handle.close()
+        return self._summary_from_events(
+            session_id, header, inherited, events, record
+        )
+
+    def _remember_summary(self, session_id: str, row: dict[str, Any]) -> None:
+        signature = self.persistence.file_signature(session_id)
+        if signature is None:
+            return
+        self.catalog.put(
+            session_id,
+            {
+                "bookId": str(row.get("bookId") or ""),
+                "summary": row,
+                "signature": list(signature),
+            },
+        )
 
     def _settings_path(self) -> Path:
         return self._root / "settings.json"
 
-    def _saved_model_alias(self) -> str:
+    def _read_settings(self) -> dict[str, Any]:
         try:
             data = json.loads(self._settings_path().read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            return ""
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _saved_model_alias(self) -> str:
+        data = self._read_settings()
         alias = data.get("modelAlias") if isinstance(data, dict) else ""
         return alias.strip() if isinstance(alias, str) else ""
 
+    def _saved_session_models(self) -> dict[str, str]:
+        data = self._read_settings()
+        raw = data.get("sessionModels")
+        if not isinstance(raw, dict):
+            return {}
+        out: dict[str, str] = {}
+        for session_id, alias in raw.items():
+            if (
+                isinstance(session_id, str)
+                and session_id
+                and isinstance(alias, str)
+                and alias.strip()
+            ):
+                out[session_id] = alias.strip()
+        return out
+
     def _save_model_alias(self, alias: str) -> None:
+        payload: dict[str, Any] = {"modelAlias": alias}
+        if self._session_models:
+            payload["sessionModels"] = dict(self._session_models)
         path = self._settings_path()
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(".json.tmp")
             tmp.write_text(
-                json.dumps({"modelAlias": alias}, ensure_ascii=False, indent=2)
-                + "\n",
+                json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
                 encoding="utf-8",
             )
             os.replace(tmp, path)
@@ -271,15 +598,15 @@ class ProductionHarness:
             )
         return self._build_route_plan()
 
-    def _build_route_plan(self) -> RoutePlan:
+    def _build_route_plan_for(self, model: Any) -> RoutePlan:
         routes: list[Route] = []
 
-        def add(model: Any) -> None:
-            for provider_id in self._protocol_order(model.provider):
-                routes.append(Route(provider=provider_id, model=model.model))
+        def add(target: Any) -> None:
+            for provider_id in self._protocol_order(target.provider):
+                routes.append(Route(provider=provider_id, model=target.model))
 
-        if self.model.provider in self._providers:
-            add(self.model)
+        if model.provider in self._providers:
+            add(model)
         fallback_alias = os.environ.get("BOOKFRIEND_FALLBACK_MODEL", "").strip()
         if fallback_alias:
             try:
@@ -288,7 +615,7 @@ class ProductionHarness:
                 fallback = None
             if (
                 fallback is not None
-                and fallback.alias != self.model.alias
+                and fallback.alias != model.alias
                 and fallback.provider in self._providers
             ):
                 add(fallback)
@@ -296,9 +623,39 @@ class ProductionHarness:
             routes.append(Route(provider="missing", model="missing"))
         return RoutePlan(routes=tuple(dict.fromkeys(routes)))
 
-    def models_overview(self) -> dict[str, Any]:
+    def _build_route_plan(self) -> RoutePlan:
+        return self._build_route_plan_for(self.model)
+
+    def _session_model_alias(self, session_id: str | None) -> str:
+        if session_id:
+            selected = self._session_models.get(session_id)
+            if selected:
+                try:
+                    model = get_model(selected)
+                except ValueError:
+                    return self.model_alias
+                if model.provider in self._providers:
+                    return model.alias
+        return self.model_alias
+
+    def _runtime_model(self, session_id: str | None) -> tuple[Any, Any, RoutePlan]:
+        selected = self._session_models.get(session_id) if session_id else None
+        if selected:
+            try:
+                model = get_model(selected)
+            except ValueError:
+                model = None
+            if model is not None:
+                provider = self._providers.get(model.provider)
+                if provider is not None:
+                    return model, provider, self._build_route_plan_for(model)
+        if self.provider is None:
+            raise RuntimeError("未配置模型 API key")
+        return self.model, self.provider, self.route_plan
+
+    def models_overview(self, session_id: str | None = None) -> dict[str, Any]:
         return {
-            "current": self.model_alias,
+            "current": self._session_model_alias(session_id),
             "models": [
                 {
                     "alias": spec.alias,
@@ -311,7 +668,11 @@ class ProductionHarness:
             ],
         }
 
-    def set_model(self, alias: str) -> dict[str, Any]:
+    def set_model(
+        self, alias: str, session_id: str | None = None
+    ) -> dict[str, Any]:
+        if session_id:
+            return self._set_session_model(alias, session_id)
         with self._lock:
             try:
                 model = get_model(alias)
@@ -342,6 +703,48 @@ class ProductionHarness:
                     self.service.unregister(session_id)
             self._save_model_alias(model.alias)
             return self.models_overview()
+
+    def _set_session_model(self, alias: str, session_id: str) -> dict[str, Any]:
+        try:
+            model = get_model(alias)
+        except ValueError as exc:
+            raise ValueError(str(exc)) from None
+        if model.provider not in self._providers:
+            raise ValueError("这个模型还没有配置 API key")
+        try:
+            record, legacy = self._locate(session_id)
+        except KeyError:
+            raise ValueError("unknown session") from None
+        del record, legacy
+        with self._lock:
+            runtime = self._runtimes.get(session_id)
+            if runtime is not None and getattr(runtime, "busy", False):
+                raise SessionBusy("有对话正在进行，结束后再切换模型")
+            self._session_models[session_id] = model.alias
+            idle_runtime = self._runtimes.pop(session_id, None)
+            read_handle = self._read_handles.pop(session_id, None)
+            self._runtime_last_used.pop(session_id, None)
+            self._read_last_used.pop(session_id, None)
+        try:
+            if idle_runtime is not None:
+                idle_runtime.close()
+            if read_handle is not None:
+                read_handle.close()
+        except Exception:
+            log.warning(
+                "failed to close session %s while switching model",
+                session_id,
+                exc_info=True,
+            )
+        if self.persistence.path(session_id).is_file():
+            try:
+                self._register_read(session_id)
+            except SessionNotFoundError:
+                self.service.unregister(session_id)
+        else:
+            self.service.unregister(session_id)
+        self._save_model_alias(self.model_alias)
+        return self.models_overview(session_id)
 
 
     def _records(self) -> list[BookRecord]:
@@ -393,6 +796,11 @@ class ProductionHarness:
                 for session_id, runtime in self._runtimes.items()
                 if runtime.record.id == book_id
             )
+            live_sessions = {
+                session_id
+                for session_id in self.service.session_ids()
+                if session_id in session_ids
+            }
             runtimes: list[BookSessionRuntime] = []
             handles: list[tuple[str, Any]] = []
             for session_id in session_ids:
@@ -411,17 +819,21 @@ class ProductionHarness:
                 handle.close()
             with self._lock:
                 self._replacing.discard(book_id)
-                for stat in self.persistence.list():
-                    if str(stat.header.metadata.get("bookId") or "") != book_id:
+                for session_id in live_sessions:
+                    if (
+                        self._is_deleted(session_id)
+                        or session_id in self._deleting
+                    ):
+                        self.service.unregister(session_id)
                         continue
-                    if self._is_deleted(stat.id) or stat.id in self._deleting:
-                        self.service.unregister(stat.id)
+                    if not self.persistence.path(session_id).is_file():
+                        self.service.unregister(session_id)
                         continue
-                    self._session_books.setdefault(stat.id, book_id)
+                    self._session_books.setdefault(session_id, book_id)
                     try:
-                        self._register_read(stat.id)
+                        self._register_read(session_id)
                     except SessionNotFoundError:
-                        self.service.unregister(stat.id)
+                        self.service.unregister(session_id)
                         continue
         finally:
             with self._lock:
@@ -477,8 +889,12 @@ class ProductionHarness:
     ) -> None:
         if legacy is None or self.persistence.path(session_id).is_file():
             return
-        with self._import_lock:
-            with self._lock:
+        with self._lock:
+            if session_id in self._deleting or self._is_deleted(session_id):
+                raise KeyError(f"unknown session: {session_id}")
+            if self.persistence.path(session_id).is_file():
+                return
+            with self._import_lock:
                 if session_id in self._deleting or self._is_deleted(session_id):
                     raise KeyError(f"unknown session: {session_id}")
                 if not self.persistence.path(session_id).is_file():
@@ -490,75 +906,78 @@ class ProductionHarness:
                     )
 
     def book_sessions(self, book_id: str) -> list[dict[str, Any]]:
-        from bookfriend.harness.projection.definitions import SessionListProjection
-
         record = self.record(book_id)
         if record is None:
             raise KeyError(f"unknown book: {book_id}")
-        if not self.persistence.path("placeholder").parent.is_dir():
-            return []
         out: list[dict[str, Any]] = []
-        for stat in self.persistence.list():
-            if str(stat.header.metadata.get("bookId") or "") != book_id:
+        seen: set[str] = set()
+        with self._lock:
+            runtimes = list(self._runtimes.items())
+        for session_id, runtime in runtimes:
+            self._touch_runtime(session_id)
+            row = self._live_summary(session_id, runtime, record)
+            if row is not None:
+                out.append(row)
+                seen.add(session_id)
+
+        entries = self.catalog.snapshot()
+        to_compute: list[str] = []
+        for session_id, entry in entries.items():
+            if session_id in seen:
                 continue
-            if self._is_deleted(stat.id):
+            if str(entry.get("bookId") or "") != book_id:
+                continue
+            if self._is_deleted(session_id):
+                self.catalog.delete(session_id)
+                continue
+            signature = self.persistence.file_signature(session_id)
+            if signature is None:
+                self.catalog.delete(session_id)
+                continue
+            summary = entry.get("summary")
+            if isinstance(summary, dict) and entry.get("signature") == list(signature):
+                out.append(dict(summary))
+                seen.add(session_id)
+                continue
+            to_compute.append(session_id)
+            seen.add(session_id)
+
+        known = set(entries) | {session_id for session_id, _ in runtimes}
+        for session_id in self.persistence.list_ids():
+            if session_id in known or session_id in seen or self._is_deleted(session_id):
+                continue
+            header = self.persistence.read_header(session_id)
+            entry_book = str(header.metadata.get("bookId") or "")
+            if not entry_book:
+                continue
+            self._session_books.setdefault(session_id, entry_book)
+            if entry_book == book_id:
+                to_compute.append(session_id)
+                seen.add(session_id)
+            else:
+                self.catalog.put(
+                    session_id, {"bookId": entry_book, "summary": None}
+                )
+
+        for session_id in to_compute:
+            if self._is_deleted(session_id):
+                self.catalog.delete(session_id)
                 continue
             with self._lock:
-                runtime = self._runtimes.get(stat.id)
+                runtime = self._runtimes.get(session_id)
             if runtime is not None:
-                projection = SessionListProjection()
-                state = projection.init(
-                    stat.header, runtime.handle.inherited_event_count
-                )
-                events = list(runtime.session.events)
-                for event in events:
-                    state = projection.apply(state, event)
-                view = projection.view(state)
+                row = self._live_summary(session_id, runtime, record)
             else:
-                try:
-                    handle = self.persistence.open(stat.id, access="read")
-                except (SessionNotFoundError, CorruptSessionError):
-                    if self.persistence.path(stat.id).is_file():
-                        raise
-                    continue
-                try:
-                    projection = SessionListProjection()
-                    state = projection.init(stat.header, handle.inherited_event_count)
-                    events = list(handle.session.events)
-                    for event in events:
-                        state = projection.apply(state, event)
-                    view = projection.view(state)
-                finally:
-                    handle.close()
-            view["title"] = view.get("title") or "新对话"
-            view["bookId"] = book_id
-            view["created_at"] = _iso(stat.header.created_at)
-            view["updated_at"] = _iso(int(view.get("updated_at") or stat.header.created_at))
-            baseline = _legacy_answered_count(stat.header, record, stat.id)
-            import_at: int | None = None
-            if baseline is not None:
-                for index, event in enumerate(events):
-                    if event.type == "legacy/import":
-                        import_at = index + 1
-            if baseline is not None and import_at is None:
-                answered = baseline
-            else:
-                counted = events if import_at is None else events[import_at:]
-                answered = (baseline or 0) + sum(
-                    1
-                    for event in counted
-                    if event.type == "turn/end"
-                    and str(
-                        (event.data.get("reason") or {}).get("kind") or "completed"
-                    )
-                    not in {"aborted", "error"}
-                )
-            view["answered_count"] = answered
-            view["turn_count"] = sum(
-                1 for event in events if event.type == "turn/start"
-            )
-            out.append(view)
+                row = self._cold_summary(session_id, record)
+            if row is None:
+                self.catalog.delete(session_id)
+                continue
+            self._session_books.setdefault(session_id, book_id)
+            if runtime is None:
+                self._remember_summary(session_id, row)
+            out.append(row)
         out.sort(key=lambda item: item["updated_at"], reverse=True)
+        self.catalog.flush()
         return out
 
     def create_session(self, book_id: str, title: str = "") -> dict[str, Any]:
@@ -586,6 +1005,7 @@ class ProductionHarness:
         with self._lock:
             self._session_books[session_id] = record.id
         self._register_read(session_id)
+        self._evict_caches()
         return {
             "id": session_id,
             "bookId": book_id,
@@ -605,6 +1025,7 @@ class ProductionHarness:
             previous.close()
         with self._lock:
             self._read_handles[session_id] = handle
+            self._touch_read(session_id)
         self.service.register(handle.session)
         handle.session.flush()
 
@@ -623,6 +1044,8 @@ class ProductionHarness:
             self._deleting.add(session_id)
             runtime = self._runtimes.pop(session_id, None)
             handle = self._read_handles.pop(session_id, None)
+            self._runtime_last_used.pop(session_id, None)
+            self._read_last_used.pop(session_id, None)
         try:
             if runtime is not None:
                 runtime.close()
@@ -649,6 +1072,8 @@ class ProductionHarness:
                 self.persistence.path(session_id).unlink(missing_ok=True)
                 self.service.unregister(session_id)
                 self._session_books.pop(session_id, None)
+                self.catalog.delete(session_id)
+                self.catalog.flush()
             return existed
         finally:
             with self._lock:
@@ -889,20 +1314,9 @@ class ProductionHarness:
                     imported += 1
                 with self._lock:
                     self._session_books[legacy.session_id] = record.id
-                self._register_read(legacy.session_id)
-        for stat in self.persistence.list():
-            if stat.id in self._runtimes:
-                continue
-            if self._is_deleted(stat.id):
-                self.service.unregister(stat.id)
-                continue
-            with self._lock:
-                known = stat.id in self._read_handles
-                book_id = str(stat.header.metadata.get("bookId") or "")
-                if book_id:
-                    self._session_books.setdefault(stat.id, book_id)
-            if not known:
-                self._register_read(stat.id)
+        for session_id in self.service.session_ids():
+            if self._is_deleted(session_id) and session_id not in self._runtimes:
+                self.service.unregister(session_id)
         return {"sessions": sessions, "imported": imported}
 
     def open_runtime(self, session_id: str) -> "BookSessionRuntime":
@@ -911,9 +1325,20 @@ class ProductionHarness:
                 raise SessionBusy("会话正在删除")
             runtime = self._runtimes.get(session_id)
             if runtime is not None:
+                self._touch_runtime(session_id)
                 if runtime.record.id in self._replacing:
                     raise SessionBusy("这本书正在替换正文")
                 return runtime
+        with self._session_lock(session_id):
+            with self._lock:
+                if session_id in self._deleting:
+                    raise SessionBusy("会话正在删除")
+                runtime = self._runtimes.get(session_id)
+                if runtime is not None:
+                    self._touch_runtime(session_id)
+                    if runtime.record.id in self._replacing:
+                        raise SessionBusy("这本书正在替换正文")
+                    return runtime
             record, legacy = self._locate(session_id)
             with self._lock:
                 replacing = record.id in self._replacing
@@ -923,25 +1348,55 @@ class ProductionHarness:
             if not self.persistence.path(session_id).is_file():
                 raise KeyError(f"unknown session: {session_id}")
             handle = self.persistence.open(session_id, access="write")
-            with self._lock:
-                read_handle = self._read_handles.pop(session_id, None)
-            if read_handle is not None:
-                read_handle.close()
-            runtime = BookSessionRuntime(self, record, handle)
-            self._runtimes[session_id] = runtime
-            self.service.register(handle.session)
-            self._session_books[session_id] = record.id
+            model, provider, route_plan = self._runtime_model(session_id)
+            runtime = BookSessionRuntime(
+                self,
+                record,
+                handle,
+                model=model,
+                provider=provider,
+                route_plan=route_plan,
+            )
             try:
                 runtime.start(record)
             except Exception:
-                with self._lock:
-                    self._runtimes.pop(session_id, None)
                 try:
-                    self.service.unregister(session_id)
+                    handle.close()
                 except Exception:
                     pass
-                runtime.close()
                 raise
+            abort = False
+            conflict: Any = None
+            read_handle: Any = None
+            with self._lock:
+                if (
+                    session_id in self._deleting
+                    or record.id in self._replacing
+                ):
+                    abort = True
+                else:
+                    existing = self._runtimes.get(session_id)
+                    if existing is not None:
+                        conflict = existing
+                    else:
+                        read_handle = self._read_handles.pop(
+                            session_id, None
+                        )
+                        self._read_last_used.pop(session_id, None)
+                        self._runtimes[session_id] = runtime
+                        self._touch_runtime(session_id)
+                        self._session_books[session_id] = record.id
+                        self.service.register(handle.session)
+            if abort:
+                runtime.close()
+                raise SessionBusy("会话正在删除或替换正文")
+            if conflict is not None:
+                runtime.close()
+                if read_handle is not None:
+                    read_handle.close()
+                return conflict
+            if read_handle is not None:
+                read_handle.close()
             return runtime
 
     def submit(
@@ -953,23 +1408,68 @@ class ProductionHarness:
         user_id: int | None = None,
         context_error: str = "",
     ) -> None:
+        runtime: Any = None
+        claimed = False
         with self._lock:
             if session_id in self._deleting:
                 raise SessionBusy("会话正在删除")
             runtime = self._runtimes.get(session_id)
             if runtime is None:
-                runtime = self.open_runtime(session_id)
+                self._admit_submit(session_id, user_id)
+            elif runtime.record.id in self._replacing:
+                raise SessionBusy("这本书正在替换正文")
+        if runtime is None:
+            runtime = self.open_runtime(session_id)
+        with self._lock:
+            if session_id in self._deleting:
+                raise SessionBusy("会话正在删除")
+            current = self._runtimes.get(session_id)
+            if current is None:
+                raise SessionBusy("会话状态已变化，请重试")
+            runtime = current
             if runtime.record.id in self._replacing:
                 raise SessionBusy("这本书正在替换正文")
+            if not getattr(runtime, "busy", False):
+                self._admit_submit(session_id, user_id)
+            claim = getattr(runtime, "claim_submit", None)
+            if callable(claim):
+                claim()
+                claimed = True
+            if user_id is not None:
+                self._session_users[session_id] = user_id
+        try:
             if self.quota is None:
-                runtime.submit(text, client_message_id=client_message_id)
+                if claimed:
+                    runtime.submit(
+                        text,
+                        client_message_id=client_message_id,
+                        claimed=True,
+                    )
+                else:
+                    runtime.submit(text, client_message_id=client_message_id)
             else:
-                runtime.submit(
-                    text,
-                    client_message_id=client_message_id,
-                    user_id=user_id,
-                    context_error=context_error,
-                )
+                if claimed:
+                    runtime.submit(
+                        text,
+                        client_message_id=client_message_id,
+                        user_id=user_id,
+                        context_error=context_error,
+                        claimed=True,
+                    )
+                else:
+                    runtime.submit(
+                        text,
+                        client_message_id=client_message_id,
+                        user_id=user_id,
+                        context_error=context_error,
+                    )
+            self._touch_runtime(session_id)
+        finally:
+            if claimed:
+                end_claim = getattr(runtime, "end_submit", None)
+                if callable(end_claim):
+                    end_claim()
+        self._evict_caches()
 
     def cancel(self, session_id: str) -> bool:
         with self._lock:
@@ -1035,8 +1535,8 @@ class ProductionHarness:
                     isinstance(pending, dict) and pending.get("question")
                 ):
                     continue
-                with self._import_lock:
-                    with self._lock:
+                with self._lock:
+                    with self._import_lock:
                         if (
                             session_id in self._deleting
                             or self._is_deleted(session_id)
@@ -1075,6 +1575,14 @@ class ProductionHarness:
             runtime.close()
         for handle in handles:
             handle.close()
+        with self._lock:
+            self._runtime_last_used.clear()
+            self._read_last_used.clear()
+        self.catalog.flush()
+
+
+class AdmissionBusy(RuntimeError):
+    pass
 
 
 class SessionBusy(RuntimeError):
@@ -1147,16 +1655,29 @@ class BookSessionRuntime:
         harness: ProductionHarness,
         record: BookRecord,
         handle: Any,
+        *,
+        model: Any | None = None,
+        provider: Any | None = None,
+        route_plan: RoutePlan | None = None,
     ) -> None:
         self.harness = harness
         self.record = record
         self.handle = handle
         self.session: Session = handle.session
+        self.model = model or harness.model
+        self.provider = provider if provider is not None else harness.provider
+        self.route_plan = route_plan or harness.route_plan
         self._lock = threading.RLock()
         self._quota_lock = threading.Lock()
         self._quota_turn: QuotaTurn | None = None
+        self._submitting = False
+        self._settling = False
+        self._settle_done = threading.Event()
+        self._settle_done.set()
+        self._last_metrics_turn = 0
+        self._seen_message_ids: set[str] = set()
         self.usage = Usage()
-        self.policy = TurnCitationsPolicy(self.session)
+        self.policy = harness.turn_hooks.create_policy(self.session)
         self._turn_state = ""
         self._section_dispose: Callable[[], None] | None = None
         self._subagents: SubagentRuntime | None = None
@@ -1172,11 +1693,11 @@ class BookSessionRuntime:
 
     def start(self, record: BookRecord) -> None:
         harness = self.harness
-        if harness.provider is None:
+        if self.provider is None:
             raise RuntimeError("未配置模型 API key")
         self.book = record.book(harness.library.root)
         knowledge = KnowledgeStore(record.knowledge_root)
-        web = WebSearcher(harness.provider, harness.model, self.usage)
+        web = WebSearcher(self.provider, self.model, self.usage)
         host = BookTools(
             self.book,
             web,
@@ -1205,8 +1726,8 @@ class BookSessionRuntime:
         meter = TokenMeter()
         summarizer = LlmSummarizer(
             harness.llm,
-            provider=harness.route_plan.routes[0].provider,
-            model=harness.route_plan.routes[0].model,
+            provider=self.route_plan.routes[0].provider,
+            model=self.route_plan.routes[0].model,
             max_tokens=2048,
         )
         compaction = BasicCompactionEngine(
@@ -1230,6 +1751,10 @@ class BookSessionRuntime:
             turn_stopping_hook=self.policy.on_turn_stopping,
             error_listener=self._on_error,
             status_listener=self._on_status,
+            persist_stream_events=False,
+            live_stream_listener=lambda session_id, payload: (
+                harness.service.publish_live(session_id, payload)
+            ),
         )
         self._subagents = SubagentRuntime(
             loop=self._loop,
@@ -1242,6 +1767,20 @@ class BookSessionRuntime:
         )
         options = self._options()
         self._agent = self._loop.create(self.session, options).agent
+        if self._subagents is not None and self._agent is not None:
+            self._subagents.register(self._agent)
+            self.harness.subagent_control.register(
+                self.session.id, self._subagents, self._agent
+            )
+        self._last_metrics_turn = sum(
+            1 for event in self.session.events if event.type == "turn/start"
+        )
+        self._seen_message_ids = {
+            str(event.data.get("id"))
+            for event in self.session.events
+            if event.type == "user/message"
+            and event.data.get("id") is not None
+        }
 
     def _on_error(self, error: BaseException | None) -> None:
         import logging
@@ -1251,8 +1790,12 @@ class BookSessionRuntime:
         )
 
     def _on_status(self, status: str) -> None:
-        if status == "idle" and self.harness.quota is not None:
-            self._finish_quota_turn()
+        if status != "idle":
+            return
+        if self._agent is None or self._agent.status != "idle":
+            return
+        self._finish_quota_turn()
+        self._record_turn_metrics()
 
     def _reserve_quota(
         self,
@@ -1261,90 +1804,12 @@ class BookSessionRuntime:
         context_error: str,
         turn_number: int,
     ) -> QuotaTurn | None:
-        quota = self.harness.quota
-        if quota is None:
-            return None
-        config = quota.config
-        if user_id is None:
-            if getattr(config, "require_context", False):
-                raise QuotaContextError(context_error or "missing")
-            if context_error:
-                log.warning(
-                    "session %s: gateway context %s; running turn without quota",
-                    self.session.id,
-                    context_error,
-                )
-            return None
-        reserve_key = (
-            client_message_id
-            if client_message_id and len(client_message_id) <= 128
-            else f"srv-{uuid.uuid4().hex}"
-        )
-        try:
-            reservation = quota.reserve(
-                user_id=user_id,
-                session_id=self.session.id,
-                client_message_id=reserve_key,
-            )
-        except (
-            QuotaInsufficientCreditsError,
-            QuotaConflictError,
-            QuotaValidationError,
-            QuotaContextError,
-        ):
-            raise
-        except QuotaError as error:
-            if not getattr(config, "fail_open", False):
-                log.warning(
-                    "session %s: quota reserve unavailable for user %s: %s; "
-                    "failing closed",
-                    self.session.id,
-                    user_id,
-                    error,
-                )
-                raise
-            log.warning(
-                "session %s: quota reserve failed for user %s: %s; "
-                "running turn without quota (fail-open enabled)",
-                self.session.id,
-                user_id,
-                error,
-            )
-            return None
-        except Exception as error:
-            wrapped = QuotaUnavailableError(
-                f"quota reserve error: {type(error).__name__}: {error}",
-                status=0,
-                code="QUOTA_CLIENT_ERROR",
-                detail=str(error),
-            )
-            if not getattr(config, "fail_open", False):
-                log.warning(
-                    "session %s: quota reserve error for user %s: %r; "
-                    "failing closed",
-                    self.session.id,
-                    user_id,
-                    error,
-                )
-                raise wrapped from error
-            log.warning(
-                "session %s: quota reserve error for user %s: %r; "
-                "running turn without quota (fail-open enabled)",
-                self.session.id,
-                user_id,
-                error,
-            )
-            return None
-        return QuotaTurn(
-            quota,
+        return self.harness.turn_hooks.reserve(
+            self,
+            client_message_id=client_message_id,
             user_id=user_id,
-            session_id=self.session.id,
+            context_error=context_error,
             turn_number=turn_number,
-            client_message_id=reserve_key,
-            reservation=reservation,
-            provider=getattr(self.harness.model, "provider", None),
-            model=getattr(self.harness.model, "model", None),
-            usage_base=self.usage.snapshot(),
         )
 
     def _finish_quota_turn(
@@ -1353,28 +1818,102 @@ class BookSessionRuntime:
         fallback_outcome: str = "ERROR",
         fallback_reason: str = "turn_not_started",
     ) -> None:
-        if self.harness.quota is None:
-            return
-        with self._quota_lock:
-            turn = self._quota_turn
-            self._quota_turn = None
-        if turn is None:
-            return
-        web_usage: dict[str, int] | None = None
-        try:
-            web_usage = snapshot_to_quota_usage(self.usage.delta(turn.usage_base))
-        except Exception:
-            web_usage = None
-        try:
-            events = list(self.session.events)
-        except Exception:
-            events = []
-        turn.finish(
-            events,
-            web_usage,
+        self.harness.turn_hooks.finish(
+            self,
             fallback_outcome=fallback_outcome,
             fallback_reason=fallback_reason,
         )
+
+    def _record_turn_metrics(self) -> None:
+        try:
+            events = list(self.session.events)
+            turn = 0
+            turn_start = None
+            turn_end = None
+            for event in events:
+                if event.type == "turn/start":
+                    value = int(event.data.get("turn") or 0)
+                    if value:
+                        turn = value
+                        turn_start = event
+                elif (
+                    event.type == "turn/end"
+                    and int(event.data.get("turn") or 0) == turn
+                ):
+                    turn_end = event
+            if (
+                turn <= 0
+                or turn <= self._last_metrics_turn
+                or turn_start is None
+                or turn_end is None
+            ):
+                return
+            self._last_metrics_turn = turn
+            usage = extract_turn_usage(events, turn)
+            chars = 0
+            quoted = 0
+            retries = 0
+            ttft_ms = 0
+            for event in events:
+                event_turn = int(event.data.get("turn") or 0)
+                if event_turn != turn:
+                    continue
+                if event.type == "assistant/message":
+                    message = event.data.get("message")
+                    content = (
+                        message.get("content")
+                        if isinstance(message, dict)
+                        else None
+                    )
+                    if isinstance(content, list):
+                        chars += sum(
+                            len(str(block.get("text") or ""))
+                            for block in content
+                            if isinstance(block, dict)
+                            and block.get("type") == "text"
+                        )
+                    if ttft_ms == 0:
+                        ttft_ms = max(0, event.time - turn_start.time)
+                elif event.type == "assistant/stream" and ttft_ms == 0:
+                    ttft_ms = max(0, event.time - turn_start.time)
+                elif event.type == "citation/attached":
+                    quoted += len(event.data.get("citations") or [])
+                elif event.type == "llm/retry":
+                    retries += 1
+            reason = turn_end.data.get("reason") or {}
+            kind = str(reason.get("kind") or "completed")
+            status = {"aborted": "cancelled"}.get(kind, kind)
+            error_kind = ""
+            if kind == "error":
+                error = reason.get("error")
+                if isinstance(error, dict):
+                    error_kind = str(error.get("code") or "error")
+                else:
+                    error_kind = "error"
+            self.harness.metrics.record(
+                TurnMetrics(
+                    ts=_iso(int(turn_end.time)),
+                    session_id=self.session.id,
+                    turn_id=str(turn_start.data.get("turn_id") or turn),
+                    status=status,
+                    elapsed_ms=max(0, int(turn_end.time - turn_start.time)),
+                    ttft_ms=ttft_ms,
+                    llm_calls=usage.llm_calls,
+                    tool_calls=usage.tool_calls,
+                    quoted=quoted,
+                    chars=chars,
+                    prompt_tokens=usage.prompt_tokens,
+                    completion_tokens=usage.completion_tokens,
+                    retries=retries,
+                    error_kind=error_kind,
+                )
+            )
+        except Exception:
+            log.warning(
+                "failed to record turn metrics for %s",
+                self.session.id,
+                exc_info=True,
+            )
 
     def _options(self) -> AgentOptions:
         names = tuple(tool.name for tool in self.tools.get_all())
@@ -1382,12 +1921,12 @@ class BookSessionRuntime:
         if not self.harness.research_enabled and "research" in names:
             tool_filter = tuple(name for name in names if name != "research")
         return AgentOptions(
-            provider=self.harness.route_plan.routes[0].provider,
-            model=self.harness.route_plan.routes[0].model,
+            provider=self.route_plan.routes[0].provider,
+            model=self.route_plan.routes[0].model,
             temperature=self.harness.temperature,
             max_tokens=self.harness.max_tokens,
             turn_time_budget_s=self.harness.time_budget_s,
-            route_plan=self.harness.route_plan,
+            route_plan=self.route_plan,
             tool_filter=tool_filter,
         )
 
@@ -1396,8 +1935,11 @@ class BookSessionRuntime:
             if self._closed:
                 return
             self._closed = True
+        self.harness.subagent_control.unregister(self.session.id)
         try:
             if self._subagents is not None:
+                if self._agent is not None:
+                    self._subagents.unregister(self._agent)
                 self._subagents.shutdown()
         except Exception:
             pass
@@ -1406,6 +1948,8 @@ class BookSessionRuntime:
                 self._agent.dispose()
         except Exception:
             pass
+        if self._settling:
+            self._settle_done.wait(timeout=10.0)
         self._finish_quota_turn(
             fallback_outcome="CANCELLED",
             fallback_reason="runtime_closed_without_usage",
@@ -1585,7 +2129,28 @@ class BookSessionRuntime:
 
     @property
     def busy(self) -> bool:
+        if self._submitting or self._settling:
+            return True
         return self._agent is not None and self._agent.status != "idle"
+
+    def claim_submit(self) -> None:
+        with self._lock:
+            if self._closed or self._agent is None:
+                raise SessionBusy("session is closed")
+            if (
+                self._submitting
+                or self._settling
+                or self._agent.status != "idle"
+            ):
+                raise SessionBusy("this session is already running a turn")
+            with self._quota_lock:
+                if self._quota_turn is not None:
+                    raise SessionBusy("this session is already running a turn")
+            self._submitting = True
+
+    def end_submit(self) -> None:
+        with self._lock:
+            self._submitting = False
 
     def submit(
         self,
@@ -1594,61 +2159,76 @@ class BookSessionRuntime:
         client_message_id: str | None = None,
         user_id: int | None = None,
         context_error: str = "",
+        claimed: bool = False,
     ) -> None:
         clean = text.strip()
         if not clean:
             raise ValueError("text must not be empty")
-        with self._lock:
-            if self._closed or self._agent is None:
-                raise SessionBusy("session is closed")
-            if self._agent.status != "idle":
-                raise SessionBusy("this session is already running a turn")
-            turn_number = (
-                sum(
-                    1
-                    for event in self.session.events
-                    if event.type == "turn/start"
+        if not claimed:
+            self.claim_submit()
+        try:
+            with self._lock:
+                if self._closed or self._agent is None:
+                    raise SessionBusy("session is closed")
+                if self._agent.status != "idle":
+                    raise SessionBusy("this session is already running a turn")
+                if (
+                    client_message_id
+                    and client_message_id in self._seen_message_ids
+                ):
+                    raise SessionBusy("该消息已经提交过")
+                turn_number = (
+                    sum(
+                        1
+                        for event in self.session.events
+                        if event.type == "turn/start"
+                    )
+                    + 1
                 )
-                + 1
-            )
-            quota_turn = self._reserve_quota(
-                client_message_id, user_id, context_error, turn_number
-            )
-            try:
-                if self._pending_ask():
-                    self.session.append("ask/resolved", {"reason": "answered"})
-                self._update_prompt()
-                self._turn_state = self._fresh_state(clean)
-                self.session.append(
-                    "legacy/turn-meta",
-                    {
-                        "turn": turn_number,
-                        "corpus_fingerprint": self.record.corpus_fingerprint,
-                    },
-                    ignorable=True,
+                quota_turn = self._reserve_quota(
+                    client_message_id, user_id, context_error, turn_number
                 )
-                if quota_turn is not None:
-                    with self._quota_lock:
-                        self._quota_turn = quota_turn
-                    quota_turn.start_renewals()
-                self._agent.followup(
-                    new_user_message(clean, message_id=client_message_id)
-                )
-            except BaseException:
-                if quota_turn is not None:
-                    with self._quota_lock:
-                        if self._quota_turn is quota_turn:
-                            self._quota_turn = None
-                    try:
-                        quota_turn.finish(
-                            list(self.session.events),
-                            None,
-                            fallback_outcome="CANCELLED",
-                            fallback_reason="submit_failed_without_usage",
+                try:
+                    if self._pending_ask():
+                        self.session.append(
+                            "ask/resolved", {"reason": "answered"}
                         )
-                    except Exception:
-                        pass
-                raise
+                    self._update_prompt()
+                    self._turn_state = self._fresh_state(clean)
+                    self.session.append(
+                        "legacy/turn-meta",
+                        {
+                            "turn": turn_number,
+                            "corpus_fingerprint": self.record.corpus_fingerprint,
+                        },
+                        ignorable=True,
+                    )
+                    if quota_turn is not None:
+                        with self._quota_lock:
+                            self._quota_turn = quota_turn
+                        quota_turn.start_renewals()
+                    self._agent.followup(
+                        new_user_message(clean, message_id=client_message_id)
+                    )
+                    if client_message_id:
+                        self._seen_message_ids.add(client_message_id)
+                except BaseException:
+                    if quota_turn is not None:
+                        with self._quota_lock:
+                            if self._quota_turn is quota_turn:
+                                self._quota_turn = None
+                        try:
+                            self.harness.turn_hooks.abort(
+                                self,
+                                quota_turn,
+                                fallback_outcome="CANCELLED",
+                                fallback_reason="submit_failed_without_usage",
+                            )
+                        except Exception:
+                            pass
+                    raise
+        finally:
+            self.end_submit()
 
     def cancel(self) -> bool:
         with self._lock:
@@ -1663,6 +2243,7 @@ class BookSessionRuntime:
 
 
 __all__ = [
+    "AdmissionBusy",
     "BookSessionRuntime",
     "ProductionHarness",
     "RESEARCH_TOOLS",

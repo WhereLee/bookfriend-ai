@@ -147,6 +147,60 @@ def test_saved_alias_with_missing_key_falls_back(tmp_path: Path, monkeypatch) ->
     assert fallback.model_alias == "mimo-flash"
 
 
+def test_session_model_is_isolated_and_persisted(
+    tmp_path: Path, monkeypatch
+) -> None:
+    harness, _record = make_harness(tmp_path, monkeypatch)
+    first = harness.create_session("book-1")["id"]
+    second = harness.create_session("book-1")["id"]
+
+    overview = harness.set_model("deepseek-flash", session_id=first)
+    assert overview["current"] == "deepseek-flash"
+    assert harness.model_alias == "mimo-flash"
+    assert harness.models_overview(first)["current"] == "deepseek-flash"
+    assert harness.models_overview(second)["current"] == "mimo-flash"
+
+    model, _provider, plan = harness._runtime_model(first)
+    assert model.alias == "deepseek-flash"
+    assert [(route.provider, route.model) for route in plan.routes] == [
+        ("deepseek-chat", "deepseek-flash"),
+        ("deepseek", "deepseek-flash"),
+    ]
+    saved = json.loads(
+        (tmp_path / "data" / "settings.json").read_text(encoding="utf-8")
+    )
+    assert saved["modelAlias"] == "mimo-flash"
+    assert saved["sessionModels"][first] == "deepseek-flash"
+
+    reloaded, _record = make_harness(tmp_path, monkeypatch)
+    assert reloaded.models_overview(first)["current"] == "deepseek-flash"
+    assert reloaded.models_overview(second)["current"] == "mimo-flash"
+
+
+def test_session_model_route(tmp_path: Path, monkeypatch) -> None:
+    harness, _record = make_harness(tmp_path, monkeypatch)
+    session_id = harness.create_session("book-1")["id"]
+    app = FastAPI()
+    app.include_router(create_production_router(harness))
+    client = TestClient(app)
+
+    selected = client.post(
+        "/api/models/select",
+        json={"alias": "deepseek-flash", "sessionId": session_id},
+    )
+    assert selected.status_code == 200
+    assert selected.json()["current"] == "deepseek-flash"
+    listed = client.get("/api/models", params={"sessionId": session_id})
+    assert listed.json()["current"] == "deepseek-flash"
+    global_listed = client.get("/api/models")
+    assert global_listed.json()["current"] == "mimo-flash"
+    unknown = client.post(
+        "/api/models/select",
+        json={"alias": "deepseek-flash", "sessionId": "missing"},
+    )
+    assert unknown.status_code == 400
+
+
 def test_routes_expose_models_and_map_errors(
     tmp_path: Path, monkeypatch
 ) -> None:

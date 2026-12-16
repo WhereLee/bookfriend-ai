@@ -56,3 +56,13 @@ PYTHONPATH=src python -m bookfriend --host 127.0.0.1 --port 8000
 2. 修改后至少运行受影响的 pytest；高风险区域跑完整 `python -m pytest -q` 和 ruff。
 3. 跨语言/前端契约变化通过独立集成流程验证，不在本仓库测试里启动 Java 或前端。
 4. 除用户明确要求外不要执行 `git commit` / `git push`。
+
+## 通用 harness 边界与性能设置
+
+- `harness/` 是通用 Agent harness：会话事件/持久化、投影、mux 协议、AgentLoop、LLM 适配、工具管线、压缩、jobs/subagent。`app/`、`domains/`、`library`/`knowledge`/`evidence`/`legacy`/`quota` 是 Bookfriend 适配层。
+- 通用能力只放在 `harness/`；业务耦合放适配层。不要把 Java 平台的登录、JWT、账号、会话归属、配额规则复制进 Python；认证边界仍是网关，Python 只消费网关注入的签名上下文。
+- 新会话默认从轻量目录/摘要冷加载，冷会话按需激活；`_runtimes`、`_read_handles` 有 LRU 上限，活跃 turn 与 WS 订阅不会被淘汰。
+- 配额网络调用不持全局 harness 锁；Agent 回到 idle 的状态回调不持 Agent 锁做网络收口；提交容量默认全局 32、每用户 4（`BOOKFRIEND_MAX_ACTIVE_TURNS*`）。
+- 事件推送按会话订阅、outbox 有界、单连接 stream 有上限。生产路径中间流以 `live` 瞬态帧推送（open 时 `live: true` 协商）并合并到前端 `activeTurn` overlay，不再写入 `assistant/stream` 持久事件；`BOOKFRIEND_STREAM_PROGRESS_MS` 控制采样间隔。
+- `app/turn_hooks.py` 的 `TurnHooks` 注入 quota/evidence policy；`harness.api.principal.Principal` 可作为授权主体，默认仍由网关/owner 约束，不引入登录。
+- 相关配置见 `.env.example`；单 Python 进程仍依赖进程内会话/租约/nonce，未做多 worker 共享状态。
