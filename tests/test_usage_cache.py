@@ -63,3 +63,38 @@ def test_usage_add_is_thread_safe() -> None:
     assert snapshot["completion_tokens"] == 48_000
     assert snapshot["reasoning_tokens"] == 16_000
     assert snapshot["cached_tokens"] == 16_000
+
+
+def test_usage_snapshot_and_delta_isolate_one_turn() -> None:
+    usage = Usage()
+    base = usage.snapshot()
+    assert base.prompt_tokens == 0
+    assert base.web_calls == 0
+
+    response = LLMResponse(
+        content="",
+        tool_calls=[],
+        annotations=[],
+        prompt_tokens=10,
+        completion_tokens=3,
+        finish_reason="stop",
+        reasoning_tokens=1,
+        cached_tokens=4,
+    )
+    usage.add(response)
+    usage.web_calls += 1
+    delta = usage.delta(base)
+    assert delta.prompt_tokens == 10
+    assert delta.completion_tokens == 3
+    assert delta.reasoning_tokens == 1
+    assert delta.cached_tokens == 4
+    assert delta.llm_calls == 1
+    assert delta.web_calls == 1
+
+    next_base = usage.snapshot()
+    usage.add(response)
+    second = usage.delta(next_base)
+    assert second.prompt_tokens == 10
+    assert second.llm_calls == 1
+    assert second.web_calls == 0
+    assert usage.delta(usage.snapshot()).prompt_tokens == 0

@@ -3,13 +3,17 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import base64
 import threading
 import time
+from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, MutableMapping
 
 HEADER_TIMESTAMP = "X-Bookfriend-Timestamp"
 HEADER_NONCE = "X-Bookfriend-Nonce"
 HEADER_SIGNATURE = "X-Bookfriend-Signature"
+HEADER_CONTEXT = "X-Bookfriend-Context"
+HEADER_CONTEXT_SIGNATURE = "X-Bookfriend-Context-Signature"
 
 MAX_SKEW_SECONDS = 300
 _NONCE_TTL_SECONDS = MAX_SKEW_SECONDS * 2
@@ -60,6 +64,65 @@ def sign_payload(secret: str, payload: bytes) -> str:
         payload,
         hashlib.sha256,
     ).hexdigest()
+
+
+@dataclass(frozen=True)
+class GatewayIdentity:
+    user_id: int | None = None
+    reason: str = ""
+
+    @property
+    def valid(self) -> bool:
+        return self.user_id is not None
+
+
+def verify_gateway_context(
+    secret: str,
+    encoded: str,
+    signature: str,
+    *,
+    now: float | None = None,
+) -> GatewayIdentity:
+    if not secret:
+        return GatewayIdentity(None, "not_configured")
+    encoded = (encoded or "").strip()
+    signature = (signature or "").strip().lower()
+    if not encoded or not signature:
+        return GatewayIdentity(None, "missing")
+    try:
+        encoded_bytes = encoded.encode("ascii")
+    except UnicodeEncodeError:
+        return GatewayIdentity(None, "invalid_payload")
+    expected = sign_payload(secret, encoded_bytes)
+    if not hmac.compare_digest(expected, signature):
+        return GatewayIdentity(None, "bad_signature")
+    try:
+        padding = "=" * (-len(encoded) % 4)
+        payload_bytes = base64.urlsafe_b64decode(
+            (encoded + padding).encode("ascii")
+        )
+        payload = json.loads(payload_bytes.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+        return GatewayIdentity(None, "invalid_payload")
+    if not isinstance(payload, dict):
+        return GatewayIdentity(None, "invalid_payload")
+    expires_at = payload.get("exp")
+    if isinstance(expires_at, bool) or not isinstance(expires_at, (int, float)):
+        return GatewayIdentity(None, "invalid_payload")
+    if expires_at <= (time.time() if now is None else now):
+        return GatewayIdentity(None, "expired")
+    subject = payload.get("sub")
+    if isinstance(subject, bool):
+        return GatewayIdentity(None, "invalid_subject")
+    if isinstance(subject, int):
+        user_id = subject
+    elif isinstance(subject, str) and subject.strip().isdigit():
+        user_id = int(subject.strip())
+    else:
+        return GatewayIdentity(None, "invalid_subject")
+    if user_id <= 0:
+        return GatewayIdentity(None, "invalid_subject")
+    return GatewayIdentity(user_id, "")
 
 
 def _prune_nonces(now: float) -> None:
