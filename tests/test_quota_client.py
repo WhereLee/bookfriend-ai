@@ -58,6 +58,8 @@ def test_from_env_disabled_by_default_quietly(monkeypatch) -> None:
     assert config.enabled is False
     assert config.configured is False
     assert config.active is False
+    assert config.require_context is True
+    assert config.fail_open is False
 
 
 def test_from_env_warns_once_when_enabled_without_config(
@@ -99,6 +101,30 @@ def test_from_env_reads_settings_and_clamps_values(monkeypatch) -> None:
     client = QuotaClient.from_env()
     assert client is not None
     assert client.config.secret == "shared-secret"
+
+
+def test_require_context_defaults_on_and_can_be_disabled(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("BOOKFRIEND_QUOTA_ENABLED", "on")
+    monkeypatch.setenv("BOOKFRIEND_CORE_BASE_URL", "http://core:8081")
+    monkeypatch.setenv("BOOKFRIEND_INTERNAL_AUTH_SECRET", "shared-secret")
+    monkeypatch.delenv("BOOKFRIEND_QUOTA_REQUIRE_CONTEXT", raising=False)
+    assert QuotaConfig.from_env().require_context is True
+
+    monkeypatch.setenv("BOOKFRIEND_QUOTA_REQUIRE_CONTEXT", "off")
+    assert QuotaConfig.from_env().require_context is False
+
+
+def test_fail_open_defaults_off_and_can_be_enabled(monkeypatch) -> None:
+    monkeypatch.setenv("BOOKFRIEND_QUOTA_ENABLED", "on")
+    monkeypatch.setenv("BOOKFRIEND_CORE_BASE_URL", "http://core:8081")
+    monkeypatch.setenv("BOOKFRIEND_INTERNAL_AUTH_SECRET", "shared-secret")
+    monkeypatch.delenv("BOOKFRIEND_QUOTA_FAIL_OPEN", raising=False)
+    assert QuotaConfig.from_env().fail_open is False
+
+    monkeypatch.setenv("BOOKFRIEND_QUOTA_FAIL_OPEN", "on")
+    assert QuotaConfig.from_env().fail_open is True
 
 
 def test_reserve_signature_and_payload_match_contract() -> None:

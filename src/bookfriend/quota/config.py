@@ -91,7 +91,8 @@ class QuotaConfig:
     renew_interval_s: float = 0.0
     min_renew_interval_s: float = 1.0
     default_ttl_s: float = 1800.0
-    require_context: bool = False
+    require_context: bool = True
+    fail_open: bool = False
 
     @property
     def configured(self) -> bool:
@@ -157,8 +158,9 @@ class QuotaConfig:
                 maximum=86_400.0,
             ),
             require_context=_flag(
-                source, "BOOKFRIEND_QUOTA_REQUIRE_CONTEXT", False
+                source, "BOOKFRIEND_QUOTA_REQUIRE_CONTEXT", True
             ),
+            fail_open=_flag(source, "BOOKFRIEND_QUOTA_FAIL_OPEN", False),
         )
 
 

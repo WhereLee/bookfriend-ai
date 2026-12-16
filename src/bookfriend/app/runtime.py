@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import uuid
@@ -63,10 +64,21 @@ from bookfriend.knowledge import KnowledgeStore
 from bookfriend.library import BookRecord, Library
 from bookfriend.memory import BookMemory
 from bookfriend.profile import load_profile
+from bookfriend.quota import (
+    QuotaConflictError,
+    QuotaContextError,
+    QuotaError,
+    QuotaInsufficientCreditsError,
+    QuotaTurn,
+    QuotaUnavailableError,
+    QuotaValidationError,
+)
 from bookfriend.reader import apply_reader_note, load_reader, save_reader
 from bookfriend.state import chat_state
 from bookfriend.tools import BookTools
-from bookfriend.usage import Usage
+from bookfriend.usage import Usage, snapshot_to_quota_usage
+
+log = logging.getLogger("bookfriend.app.runtime")
 
 RESEARCH_TOOLS = (
     "list_chapters",
@@ -139,8 +151,10 @@ class ProductionHarness:
         *,
         data_root: Path | None = None,
         service: HarnessSessionService | None = None,
+        quota: Any | None = None,
     ) -> None:
         self.library = library
+        self.quota = quota
         root = Path(data_root) if data_root is not None else library.root.parent
         self._root = root
         self.backup_root = root / "backups" / f"legacy-sessions-{datetime.now().strftime('%Y%m%d')}"
@@ -936,6 +950,8 @@ class ProductionHarness:
         text: str,
         *,
         client_message_id: str | None = None,
+        user_id: int | None = None,
+        context_error: str = "",
     ) -> None:
         with self._lock:
             if session_id in self._deleting:
@@ -945,7 +961,15 @@ class ProductionHarness:
                 runtime = self.open_runtime(session_id)
             if runtime.record.id in self._replacing:
                 raise SessionBusy("这本书正在替换正文")
-            runtime.submit(text, client_message_id=client_message_id)
+            if self.quota is None:
+                runtime.submit(text, client_message_id=client_message_id)
+            else:
+                runtime.submit(
+                    text,
+                    client_message_id=client_message_id,
+                    user_id=user_id,
+                    context_error=context_error,
+                )
 
     def cancel(self, session_id: str) -> bool:
         with self._lock:
@@ -1129,6 +1153,8 @@ class BookSessionRuntime:
         self.handle = handle
         self.session: Session = handle.session
         self._lock = threading.RLock()
+        self._quota_lock = threading.Lock()
+        self._quota_turn: QuotaTurn | None = None
         self.usage = Usage()
         self.policy = TurnCitationsPolicy(self.session)
         self._turn_state = ""
@@ -1203,6 +1229,7 @@ class BookSessionRuntime:
             post_execute=self.policy.post_execute,
             turn_stopping_hook=self.policy.on_turn_stopping,
             error_listener=self._on_error,
+            status_listener=self._on_status,
         )
         self._subagents = SubagentRuntime(
             loop=self._loop,
@@ -1221,6 +1248,132 @@ class BookSessionRuntime:
 
         logging.getLogger("bookfriend.harness").warning(
             "session %s background error: %r", self.session.id, error
+        )
+
+    def _on_status(self, status: str) -> None:
+        if status == "idle" and self.harness.quota is not None:
+            self._finish_quota_turn()
+
+    def _reserve_quota(
+        self,
+        client_message_id: str | None,
+        user_id: int | None,
+        context_error: str,
+        turn_number: int,
+    ) -> QuotaTurn | None:
+        quota = self.harness.quota
+        if quota is None:
+            return None
+        config = quota.config
+        if user_id is None:
+            if getattr(config, "require_context", False):
+                raise QuotaContextError(context_error or "missing")
+            if context_error:
+                log.warning(
+                    "session %s: gateway context %s; running turn without quota",
+                    self.session.id,
+                    context_error,
+                )
+            return None
+        reserve_key = (
+            client_message_id
+            if client_message_id and len(client_message_id) <= 128
+            else f"srv-{uuid.uuid4().hex}"
+        )
+        try:
+            reservation = quota.reserve(
+                user_id=user_id,
+                session_id=self.session.id,
+                client_message_id=reserve_key,
+            )
+        except (
+            QuotaInsufficientCreditsError,
+            QuotaConflictError,
+            QuotaValidationError,
+            QuotaContextError,
+        ):
+            raise
+        except QuotaError as error:
+            if not getattr(config, "fail_open", False):
+                log.warning(
+                    "session %s: quota reserve unavailable for user %s: %s; "
+                    "failing closed",
+                    self.session.id,
+                    user_id,
+                    error,
+                )
+                raise
+            log.warning(
+                "session %s: quota reserve failed for user %s: %s; "
+                "running turn without quota (fail-open enabled)",
+                self.session.id,
+                user_id,
+                error,
+            )
+            return None
+        except Exception as error:
+            wrapped = QuotaUnavailableError(
+                f"quota reserve error: {type(error).__name__}: {error}",
+                status=0,
+                code="QUOTA_CLIENT_ERROR",
+                detail=str(error),
+            )
+            if not getattr(config, "fail_open", False):
+                log.warning(
+                    "session %s: quota reserve error for user %s: %r; "
+                    "failing closed",
+                    self.session.id,
+                    user_id,
+                    error,
+                )
+                raise wrapped from error
+            log.warning(
+                "session %s: quota reserve error for user %s: %r; "
+                "running turn without quota (fail-open enabled)",
+                self.session.id,
+                user_id,
+                error,
+            )
+            return None
+        return QuotaTurn(
+            quota,
+            user_id=user_id,
+            session_id=self.session.id,
+            turn_number=turn_number,
+            client_message_id=reserve_key,
+            reservation=reservation,
+            provider=getattr(self.harness.model, "provider", None),
+            model=getattr(self.harness.model, "model", None),
+            usage_base=self.usage.snapshot(),
+        )
+
+    def _finish_quota_turn(
+        self,
+        *,
+        fallback_outcome: str = "ERROR",
+        fallback_reason: str = "turn_not_started",
+    ) -> None:
+        if self.harness.quota is None:
+            return
+        with self._quota_lock:
+            turn = self._quota_turn
+            self._quota_turn = None
+        if turn is None:
+            return
+        web_usage: dict[str, int] | None = None
+        try:
+            web_usage = snapshot_to_quota_usage(self.usage.delta(turn.usage_base))
+        except Exception:
+            web_usage = None
+        try:
+            events = list(self.session.events)
+        except Exception:
+            events = []
+        turn.finish(
+            events,
+            web_usage,
+            fallback_outcome=fallback_outcome,
+            fallback_reason=fallback_reason,
         )
 
     def _options(self) -> AgentOptions:
@@ -1253,6 +1406,10 @@ class BookSessionRuntime:
                 self._agent.dispose()
         except Exception:
             pass
+        self._finish_quota_turn(
+            fallback_outcome="CANCELLED",
+            fallback_reason="runtime_closed_without_usage",
+        )
         if self._unmount is not None:
             try:
                 self._unmount()
@@ -1431,7 +1588,12 @@ class BookSessionRuntime:
         return self._agent is not None and self._agent.status != "idle"
 
     def submit(
-        self, text: str, *, client_message_id: str | None = None
+        self,
+        text: str,
+        *,
+        client_message_id: str | None = None,
+        user_id: int | None = None,
+        context_error: str = "",
     ) -> None:
         clean = text.strip()
         if not clean:
@@ -1441,10 +1603,6 @@ class BookSessionRuntime:
                 raise SessionBusy("session is closed")
             if self._agent.status != "idle":
                 raise SessionBusy("this session is already running a turn")
-            if self._pending_ask():
-                self.session.append("ask/resolved", {"reason": "answered"})
-            self._update_prompt()
-            self._turn_state = self._fresh_state(clean)
             turn_number = (
                 sum(
                     1
@@ -1453,17 +1611,44 @@ class BookSessionRuntime:
                 )
                 + 1
             )
-            self.session.append(
-                "legacy/turn-meta",
-                {
-                    "turn": turn_number,
-                    "corpus_fingerprint": self.record.corpus_fingerprint,
-                },
-                ignorable=True,
+            quota_turn = self._reserve_quota(
+                client_message_id, user_id, context_error, turn_number
             )
-            self._agent.followup(
-                new_user_message(clean, message_id=client_message_id)
-            )
+            try:
+                if self._pending_ask():
+                    self.session.append("ask/resolved", {"reason": "answered"})
+                self._update_prompt()
+                self._turn_state = self._fresh_state(clean)
+                self.session.append(
+                    "legacy/turn-meta",
+                    {
+                        "turn": turn_number,
+                        "corpus_fingerprint": self.record.corpus_fingerprint,
+                    },
+                    ignorable=True,
+                )
+                if quota_turn is not None:
+                    with self._quota_lock:
+                        self._quota_turn = quota_turn
+                    quota_turn.start_renewals()
+                self._agent.followup(
+                    new_user_message(clean, message_id=client_message_id)
+                )
+            except BaseException:
+                if quota_turn is not None:
+                    with self._quota_lock:
+                        if self._quota_turn is quota_turn:
+                            self._quota_turn = None
+                    try:
+                        quota_turn.finish(
+                            list(self.session.events),
+                            None,
+                            fallback_outcome="CANCELLED",
+                            fallback_reason="submit_failed_without_usage",
+                        )
+                    except Exception:
+                        pass
+                raise
 
     def cancel(self) -> bool:
         with self._lock:

@@ -262,7 +262,8 @@ class FakeQuotaClient:
         *,
         renew_interval_s: float = 0.02,
         min_renew_interval_s: float = 0.005,
-        require_context: bool = False,
+        require_context: bool = True,
+        fail_open: bool = False,
         reserve_error: Exception | None = None,
         renew_errors: list[Exception] | None = None,
         usage_error: Exception | None = None,
@@ -282,6 +283,7 @@ class FakeQuotaClient:
             min_renew_interval_s=min_renew_interval_s,
             default_ttl_s=ttl_s,
             require_context=require_context,
+            fail_open=fail_open,
         )
         self.reservation_no = reservation_no
         self.ttl_s = ttl_s
