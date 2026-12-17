@@ -17,7 +17,6 @@ from novel_harness.config import MODELS, get_model, get_provider_config
 
 from bookfriend.app.legacy import (
     LegacySession,
-    _read_json,
     import_session,
     read_legacy_sessions,
 )
@@ -66,6 +65,7 @@ from bookfriend.harness.subagent import (
 )
 from bookfriend.harness.tools import ToolRegistry
 from bookfriend.knowledge import KnowledgeStore
+from bookfriend.journal_projector import JournalProjector
 from bookfriend.library import BookRecord, Library
 from bookfriend.metrics import MetricsStore, TurnMetrics
 from bookfriend.profile import load_profile
@@ -232,6 +232,10 @@ class ProductionHarness:
             book_id = str(entry.get("bookId") or "")
             if book_id:
                 self._session_books[session_id] = book_id
+        self.journal_projector = JournalProjector(
+            self.persistence,
+            self.record,
+        )
 
 
     def _touch_runtime(self, session_id: str) -> None:
@@ -820,6 +824,9 @@ class ProductionHarness:
                 self._books[book_id] = record
         return record
 
+    def reconcile_journal(self, record: BookRecord) -> Any:
+        return self.journal_projector.reconcile_book(record)
+
     def active_turn_count(self, book_id: str) -> int:
         with self._lock:
             runtimes = list(self._runtimes.values())
@@ -1138,7 +1145,6 @@ class ProductionHarness:
             record, legacy = self._locate(session_id)
         except KeyError:
             return False
-        del record
         model_removed = False
         with self._lock:
             if session_id in self._deleting:
@@ -1159,29 +1165,44 @@ class ProductionHarness:
                 runtime.close()
             if handle is not None:
                 handle.close()
-            with self._lock:
-                existed = (
-                    self.persistence.path(session_id).is_file()
-                    or legacy is not None
-                )
-                tombstone = self._tombstone_path(session_id)
-                tombstone.parent.mkdir(parents=True, exist_ok=True)
-                tombstone.write_text(
-                    json.dumps(
-                        {
-                            "deletedAt": int(
-                                datetime.now(timezone.utc).timestamp() * 1000
-                            )
-                        }
+            with self.journal_projector.locked():
+                with self._lock:
+                    existed = (
+                        self.persistence.path(session_id).is_file()
+                        or legacy is not None
                     )
-                    + "\n",
-                    encoding="utf-8",
-                )
-                self.persistence.path(session_id).unlink(missing_ok=True)
-                self.service.unregister(session_id)
-                self._session_books.pop(session_id, None)
-                self.catalog.delete(session_id)
-                self.catalog.flush()
+                    tombstone = self._tombstone_path(session_id)
+                    tombstone.parent.mkdir(parents=True, exist_ok=True)
+                    tombstone.write_text(
+                        json.dumps(
+                            {
+                                "deletedAt": int(
+                                    datetime.now(
+                                        timezone.utc
+                                    ).timestamp()
+                                    * 1000
+                                )
+                            }
+                        )
+                        + "\n",
+                        encoding="utf-8",
+                    )
+                    self.persistence.path(session_id).unlink(missing_ok=True)
+                    self.service.unregister(session_id)
+                    self._session_books.pop(session_id, None)
+                    self.catalog.delete(session_id)
+                    self.catalog.flush()
+                try:
+                    self.journal_projector.delete_session(
+                        record, session_id
+                    )
+                except Exception:
+                    log.warning(
+                        "failed to clean journal entries for deleted "
+                        "session %s",
+                        session_id,
+                        exc_info=True,
+                    )
             return existed
         finally:
             with self._lock:
@@ -1191,12 +1212,12 @@ class ProductionHarness:
                 self._save_model_alias(self.model_alias)
 
     def journal_entries(self, session_id: str) -> dict[str, Any]:
-        from bookfriend.harness.session.events import (
-            CONTEXT_SOURCE_KINDS,
-            derive_event_message,
-            message_text,
+        from bookfriend.journal import journal_digest
+        from bookfriend.journal_projection import (
+            filter_current_fingerprint,
+            legacy_original_meta,
+            project_journal_entries,
         )
-        from bookfriend.journal import JournalEntry
 
         if self._is_deleted(session_id):
             raise KeyError(f"unknown session: {session_id}")
@@ -1218,193 +1239,21 @@ class ProductionHarness:
             finally:
                 handle.close()
 
-        citations: dict[int, list[dict[str, Any]]] = {}
-        turn_fingerprints: dict[int, str] = {}
-        legacy_turn_fps: dict[int, str] = {}
-        for event in events:
-            if event.type == "citation/attached":
-                citations[int(event.data.get("turn", 0))] = [
-                    dict(item) for item in event.data.get("citations") or []
-                ]
-            elif event.type == "legacy/turn-meta":
-                turn = int(event.data.get("turn") or 0)
-                if turn:
-                    turn_fingerprints[turn] = str(
-                        event.data.get("corpus_fingerprint") or ""
-                    )
-            elif (
-                event.type == "legacy/turn"
-                and "corpus_fingerprint" in event.data
-            ):
-                turn = int(event.data.get("turn") or 0)
-                if turn:
-                    legacy_turn_fps[turn] = str(
-                        event.data.get("corpus_fingerprint") or ""
-                    )
-
-        legacy_info = header.metadata.get("legacy")
-        legacy_fingerprint: str | None = None
-        if isinstance(legacy_info, dict):
-            if "corpusFingerprint" in legacy_info:
-                legacy_fingerprint = str(
-                    legacy_info.get("corpusFingerprint") or ""
-                )
-            else:
-                original_meta = _read_json(
-                    record.sessions_dir / f"{session_id}.json"
-                )
-                if "corpus_fingerprint" in original_meta:
-                    legacy_fingerprint = str(
-                        original_meta.get("corpus_fingerprint") or ""
-                    )
-        default_fingerprint = (
-            legacy_fingerprint
-            if legacy_fingerprint is not None
-            else str(
-                header.metadata.get("corpusFingerprint")
-                or record.corpus_fingerprint
-                or ""
-            )
+        projection = project_journal_entries(
+            session_id=session_id,
+            header=header,
+            events=events,
+            record=record,
+            legacy_meta=legacy_original_meta(record, session_id, header),
         )
-
-        entries: list[JournalEntry] = []
-        current: dict[str, Any] | None = None
-        for event in events:
-            if event.type == "turn/start":
-                current = {
-                    "turn": int(event.data.get("turn", 0)),
-                    "question": "",
-                    "answer": "",
-                    "tools": [],
-                    "created_at": _iso(event.time),
-                    "status": "ok",
-                    "error": "",
-                    "legacyStatus": "",
-                }
-                continue
-            if current is None:
-                continue
-            if event.type == "user/message":
-                message = derive_event_message(event)
-                if message is None:
-                    continue
-                source = message.get("source")
-                if (
-                    isinstance(source, dict)
-                    and source.get("kind") in CONTEXT_SOURCE_KINDS
-                ):
-                    continue
-                text = message_text(message).strip()
-                if text and not current["question"]:
-                    current["question"] = text
-            elif event.type == "assistant/message":
-                text = message_text(derive_event_message(event)).strip()
-                if text:
-                    current["answer"] = text
-            elif event.type == "tool/call":
-                name = str(event.data.get("name") or "")
-                if name:
-                    current["tools"].append(name)
-            elif event.type == "legacy/tool":
-                trace = event.data.get("tool_trace")
-                if isinstance(trace, list):
-                    for item in trace:
-                        name = (
-                            str(item.get("tool") or item.get("name") or "")
-                            if isinstance(item, dict)
-                            else ""
-                        )
-                        if name:
-                            current["tools"].append(name)
-            elif event.type == "legacy/turn":
-                if int(event.data.get("turn") or 0) == int(current["turn"]):
-                    question = str(event.data.get("question") or "").strip()
-                    answer = str(event.data.get("answer") or "").strip()
-                    if question:
-                        current["question"] = question
-                    if answer:
-                        current["answer"] = answer
-                    error = str(event.data.get("error") or "").strip()
-                    if error:
-                        current["error"] = error
-                    legacy_status = str(event.data.get("status") or "")
-                    if legacy_status:
-                        current["legacyStatus"] = legacy_status
-            elif event.type == "turn/end":
-                reason = event.data.get("reason") or {}
-                kind = str(reason.get("kind") or "completed")
-                status = current["legacyStatus"] or {
-                    "completed": "ok",
-                    "aborted": "cancelled",
-                }.get(kind, kind)
-                turn = int(current["turn"])
-                answer_excerpt = current["answer"]
-                if status == "cancelled":
-                    answer_excerpt = "（已停止）"
-                elif status == "error":
-                    answer_excerpt = ""
-                entries.append(
-                    JournalEntry(
-                        id=f"{session_id}:{turn}",
-                        book_id=record.id,
-                        session_id=session_id,
-                        turn=turn,
-                        status=status,
-                        question=current["question"],
-                        answer_excerpt=answer_excerpt,
-                        error=str(
-                            current["error"] or reason.get("message") or ""
-                        ),
-                        tool_names=list(current["tools"]),
-                        citations=citations.get(turn, []),
-                        created_at=_iso(event.time),
-                        corpus_fingerprint=(
-                            legacy_turn_fps[turn]
-                            if turn in legacy_turn_fps
-                            else turn_fingerprints.get(
-                                turn, default_fingerprint
-                            )
-                        ),
-                    )
-                )
-                current = None
-
-        current_fingerprint = record.corpus_fingerprint
-        if current_fingerprint:
-            entries = [
-                entry
-                for entry in entries
-                if (entry.corpus_fingerprint or default_fingerprint or "")
-                == current_fingerprint
-            ]
-        anchors: list[str] = []
-        seen: set[tuple[int, int]] = set()
-        for entry in reversed(entries):
-            if entry.status in ("cancelled", "error"):
-                continue
-            for citation in entry.citations:
-                key = (int(citation["chapter"]), int(citation["line"]))
-                if key in seen:
-                    continue
-                seen.add(key)
-                label = " ".join(
-                    str(citation.get("text") or citation.get("title") or "").split()
-                )
-                if len(label) > 48:
-                    label = label[:47] + "…"
-                prefix = (
-                    f"- 第 {citation['chapter']} 章 "
-                    f"第 {citation['line']} 行"
-                )
-                anchors.append(f"{prefix}：{label}" if label else prefix)
-                if len(anchors) >= 8:
-                    break
-            if len(anchors) >= 8:
-                break
-
+        entries = filter_current_fingerprint(
+            projection.entries,
+            current_fingerprint=record.corpus_fingerprint,
+            default_fingerprint=projection.default_fingerprint,
+        )
         return {
             "entries": [entry.to_dict() for entry in entries],
-            "digest": anchors,
+            "digest": journal_digest(entries, limit=8),
             "count": len(entries),
         }
 
@@ -1699,6 +1548,7 @@ class ProductionHarness:
             runtime.close()
         for handle in handles:
             handle.close()
+        self.journal_projector.close()
         close_service = getattr(self.service, "close", None)
         if callable(close_service):
             close_service()
@@ -1934,12 +1784,33 @@ class BookSessionRuntime:
                         exc_info=True,
                     )
                     web_usage = None
-        self._turns.on_agent_idle()
+        try:
+            self._turns.on_agent_idle()
+        finally:
+            self._notify_journal_projection()
         self._record_turn_metrics(
             events=events,
             end_seq=end_seq,
             web_usage=web_usage,
         )
+
+    def _notify_journal_projection(self) -> None:
+        header = self.session.header
+        if header.origin == "subagent" or header.parent_session is not None:
+            return
+        projector = getattr(self.harness, "journal_projector", None)
+        if projector is None or not projector.enabled:
+            return
+        try:
+            self.session.flush()
+            projector.enqueue(self.record.id, self.session.id)
+        except Exception:
+            log.warning(
+                "failed to enqueue journal projection for session %s; "
+                "reconcile will retry",
+                self.session.id,
+                exc_info=True,
+            )
 
     def _finish_quota_turn(
         self,

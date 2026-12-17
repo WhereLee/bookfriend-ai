@@ -1,0 +1,440 @@
+{
+  "digest": {
+    "count": 3,
+    "digest": [
+      "- 第 1 章 第 1 行：甲",
+      "- 第 1 章 第 2 行：乙",
+      "- 第 1 章 第 3 行：丙",
+      "- 第 1 章 第 4 行：丁",
+      "- 第 1 章 第 5 行：戊",
+      "- 第 1 章 第 6 行：己",
+      "- 第 1 章 第 7 行：庚",
+      "- 第 1 章 第 8 行：辛"
+    ],
+    "entries": [
+      {
+        "answer_chars": 2,
+        "answer_excerpt": "答一",
+        "answer_truncated": false,
+        "book_id": "book-1",
+        "citations": [
+          {
+            "chapter": 10,
+            "kind": "quoted",
+            "line": 5,
+            "quote_hash": "qh",
+            "text": "第一处",
+            "title": "第10章"
+          },
+          {
+            "chapter": 3,
+            "kind": "read",
+            "line": 7,
+            "quote_hash": "qh",
+            "text": "第二处",
+            "title": "第3章"
+          }
+        ],
+        "corpus_fingerprint": "fp-1",
+        "created_at": "2023-11-14T22:15:00.040000+00:00",
+        "error": "",
+        "id": "sess-digest:1",
+        "question": "问一",
+        "session_id": "sess-digest",
+        "status": "ok",
+        "tool_names": [],
+        "turn": 1
+      },
+      {
+        "answer_chars": 2,
+        "answer_excerpt": "答二",
+        "answer_truncated": false,
+        "book_id": "book-1",
+        "citations": [
+          {
+            "chapter": 1,
+            "kind": "read",
+            "line": 1,
+            "quote_hash": "qh",
+            "text": "甲",
+            "title": "第1章"
+          },
+          {
+            "chapter": 1,
+            "kind": "read",
+            "line": 2,
+            "quote_hash": "qh",
+            "text": "乙",
+            "title": "第1章"
+          },
+          {
+            "chapter": 1,
+            "kind": "read",
+            "line": 3,
+            "quote_hash": "qh",
+            "text": "丙",
+            "title": "第1章"
+          },
+          {
+            "chapter": 1,
+            "kind": "read",
+            "line": 4,
+            "quote_hash": "qh",
+            "text": "丁",
+            "title": "第1章"
+          },
+          {
+            "chapter": 1,
+            "kind": "read",
+            "line": 5,
+            "quote_hash": "qh",
+            "text": "戊",
+            "title": "第1章"
+          },
+          {
+            "chapter": 1,
+            "kind": "read",
+            "line": 6,
+            "quote_hash": "qh",
+            "text": "己",
+            "title": "第1章"
+          },
+          {
+            "chapter": 1,
+            "kind": "read",
+            "line": 7,
+            "quote_hash": "qh",
+            "text": "庚",
+            "title": "第1章"
+          },
+          {
+            "chapter": 1,
+            "kind": "read",
+            "line": 8,
+            "quote_hash": "qh",
+            "text": "辛",
+            "title": "第1章"
+          }
+        ],
+        "corpus_fingerprint": "fp-1",
+        "created_at": "2023-11-14T22:16:40.040000+00:00",
+        "error": "",
+        "id": "sess-digest:2",
+        "question": "问二",
+        "session_id": "sess-digest",
+        "status": "ok",
+        "tool_names": [],
+        "turn": 2
+      },
+      {
+        "answer_chars": 5,
+        "answer_excerpt": "（已停止）",
+        "answer_truncated": false,
+        "book_id": "book-1",
+        "citations": [
+          {
+            "chapter": 99,
+            "kind": "read",
+            "line": 99,
+            "quote_hash": "qh",
+            "text": "不应进 digest",
+            "title": "第99章"
+          }
+        ],
+        "corpus_fingerprint": "fp-1",
+        "created_at": "2023-11-14T22:18:20.040000+00:00",
+        "error": "",
+        "id": "sess-digest:3",
+        "question": "取消问",
+        "session_id": "sess-digest",
+        "status": "cancelled",
+        "tool_names": [],
+        "turn": 3
+      }
+    ]
+  },
+  "fingerprint_fp1": {
+    "count": 0,
+    "digest": [],
+    "entries": []
+  },
+  "fingerprint_fp2": {
+    "count": 1,
+    "digest": [
+      "- 第 2 章 第 4 行：郭靖离开了桃花岛。"
+    ],
+    "entries": [
+      {
+        "answer_chars": 2,
+        "answer_excerpt": "新答",
+        "answer_truncated": false,
+        "book_id": "book-1",
+        "citations": [
+          {
+            "chapter": 2,
+            "kind": "read",
+            "line": 4,
+            "quote_hash": "qh",
+            "text": "郭靖离开了桃花岛。",
+            "title": "第2章"
+          }
+        ],
+        "corpus_fingerprint": "fp-2",
+        "created_at": "2023-11-14T22:16:40.050000+00:00",
+        "error": "",
+        "id": "sess-fp:2",
+        "question": "新语料问",
+        "session_id": "sess-fp",
+        "status": "ok",
+        "tool_names": [],
+        "turn": 2
+      }
+    ]
+  },
+  "fingerprint_stale": {
+    "count": 0,
+    "digest": [],
+    "entries": []
+  },
+  "legacy": {
+    "count": 3,
+    "digest": [
+      "- 第 1 章 第 2 行：一灯大师用一阳指替黄蓉疗伤。"
+    ],
+    "entries": [
+      {
+        "answer_chars": 3,
+        "answer_excerpt": "旧答一",
+        "answer_truncated": false,
+        "book_id": "book-1",
+        "citations": [
+          {
+            "chapter": 1,
+            "kind": "quoted",
+            "line": 2,
+            "quote_hash": "lq-1",
+            "text": "一灯大师用一阳指替黄蓉疗伤。",
+            "title": "第一章"
+          }
+        ],
+        "corpus_fingerprint": "fp-1",
+        "created_at": "2023-11-14T22:13:20+00:00",
+        "error": "",
+        "id": "sess-legacy:1",
+        "question": "旧问一",
+        "session_id": "sess-legacy",
+        "status": "ok",
+        "tool_names": [
+          "read_chapter",
+          "search_text"
+        ],
+        "turn": 1
+      },
+      {
+        "answer_chars": 5,
+        "answer_excerpt": "（已停止）",
+        "answer_truncated": false,
+        "book_id": "book-1",
+        "citations": [],
+        "corpus_fingerprint": "fp-1",
+        "created_at": "2023-11-14T22:13:21+00:00",
+        "error": "",
+        "id": "sess-legacy:2",
+        "question": "旧取消",
+        "session_id": "sess-legacy",
+        "status": "cancelled",
+        "tool_names": [],
+        "turn": 2
+      },
+      {
+        "answer_chars": 0,
+        "answer_excerpt": "",
+        "answer_truncated": false,
+        "book_id": "book-1",
+        "citations": [],
+        "corpus_fingerprint": "fp-1",
+        "created_at": "2023-11-14T22:13:22+00:00",
+        "error": "旧错误",
+        "id": "sess-legacy:3",
+        "question": "旧失败",
+        "session_id": "sess-legacy",
+        "status": "failed",
+        "tool_names": [],
+        "turn": 3
+      }
+    ]
+  },
+  "outcomes": {
+    "count": 5,
+    "digest": [
+      "- 第 1 章 第 2 行：一灯大师用一阳指替黄蓉疗伤。"
+    ],
+    "entries": [
+      {
+        "answer_chars": 3,
+        "answer_excerpt": "正常答",
+        "answer_truncated": false,
+        "book_id": "book-1",
+        "citations": [
+          {
+            "chapter": 1,
+            "kind": "read",
+            "line": 2,
+            "quote_hash": "qh",
+            "text": "一灯大师用一阳指替黄蓉疗伤。",
+            "title": "第1章"
+          }
+        ],
+        "corpus_fingerprint": "fp-1",
+        "created_at": "2023-11-14T22:15:00.040000+00:00",
+        "error": "",
+        "id": "sess-outcomes:1",
+        "question": "正常问",
+        "session_id": "sess-outcomes",
+        "status": "ok",
+        "tool_names": [],
+        "turn": 1
+      },
+      {
+        "answer_chars": 5,
+        "answer_excerpt": "（已停止）",
+        "answer_truncated": false,
+        "book_id": "book-1",
+        "citations": [],
+        "corpus_fingerprint": "fp-1",
+        "created_at": "2023-11-14T22:16:40.030000+00:00",
+        "error": "",
+        "id": "sess-outcomes:2",
+        "question": "取消问",
+        "session_id": "sess-outcomes",
+        "status": "cancelled",
+        "tool_names": [],
+        "turn": 2
+      },
+      {
+        "answer_chars": 0,
+        "answer_excerpt": "",
+        "answer_truncated": false,
+        "book_id": "book-1",
+        "citations": [],
+        "corpus_fingerprint": "fp-1",
+        "created_at": "2023-11-14T22:18:20.030000+00:00",
+        "error": "模型错误",
+        "id": "sess-outcomes:3",
+        "question": "报错问",
+        "session_id": "sess-outcomes",
+        "status": "error",
+        "tool_names": [],
+        "turn": 3
+      },
+      {
+        "answer_chars": 3,
+        "answer_excerpt": "旧半截",
+        "answer_truncated": false,
+        "book_id": "book-1",
+        "citations": [],
+        "corpus_fingerprint": "fp-1",
+        "created_at": "2023-11-14T22:20:00.040000+00:00",
+        "error": "legacy boom",
+        "id": "sess-outcomes:4",
+        "question": "旧失败问",
+        "session_id": "sess-outcomes",
+        "status": "failed",
+        "tool_names": [],
+        "turn": 4
+      },
+      {
+        "answer_chars": 5,
+        "answer_excerpt": "（已停止）",
+        "answer_truncated": false,
+        "book_id": "book-1",
+        "citations": [],
+        "corpus_fingerprint": "fp-1",
+        "created_at": "2023-11-14T22:21:40.050000+00:00",
+        "error": "legacy cancel",
+        "id": "sess-outcomes:5",
+        "question": "旧取消问",
+        "session_id": "sess-outcomes",
+        "status": "cancelled",
+        "tool_names": [
+          "search_text",
+          "stats"
+        ],
+        "turn": 5
+      }
+    ]
+  },
+  "rich": {
+    "count": 2,
+    "digest": [
+      "- 第 2 章 第 4 行：郭靖离开了桃花岛。",
+      "- 第 1 章 第 5 行：一阳指是王重阳的绝学。",
+      "- 第 1 章 第 2 行：一灯大师用一阳指替黄蓉疗伤。"
+    ],
+    "entries": [
+      {
+        "answer_chars": 12,
+        "answer_excerpt": "一阳指。一阳指。一阳指。",
+        "answer_truncated": false,
+        "book_id": "book-1",
+        "citations": [
+          {
+            "chapter": 1,
+            "kind": "quoted",
+            "line": 5,
+            "quote_hash": "q-1",
+            "text": "一阳指是王重阳的绝学。",
+            "title": "第1章"
+          },
+          {
+            "chapter": 1,
+            "kind": "read",
+            "line": 2,
+            "quote_hash": "qh",
+            "text": "一灯大师用一阳指替黄蓉疗伤。",
+            "title": "第1章"
+          }
+        ],
+        "corpus_fingerprint": "fp-1",
+        "created_at": "2023-11-14T22:15:00.080000+00:00",
+        "error": "",
+        "id": "sess-rich:1",
+        "question": "一灯用什么功夫替黄蓉疗伤？",
+        "session_id": "sess-rich",
+        "status": "ok",
+        "tool_names": [
+          "search_text",
+          "read_chapter"
+        ],
+        "turn": 1
+      },
+      {
+        "answer_chars": 801,
+        "answer_excerpt": "桃花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛花岛…",
+        "answer_truncated": true,
+        "book_id": "book-1",
+        "citations": [
+          {
+            "chapter": 2,
+            "kind": "read",
+            "line": 4,
+            "quote_hash": "qh",
+            "text": "郭靖离开了桃花岛。",
+            "title": "第2章"
+          }
+        ],
+        "corpus_fingerprint": "fp-1",
+        "created_at": "2023-11-14T22:16:40.050000+00:00",
+        "error": "",
+        "id": "sess-rich:2",
+        "question": "郭靖在哪里？",
+        "session_id": "sess-rich",
+        "status": "ok",
+        "tool_names": [
+          "stats"
+        ],
+        "turn": 2
+      }
+    ]
+  }
+}

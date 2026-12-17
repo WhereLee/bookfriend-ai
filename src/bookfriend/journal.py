@@ -8,7 +8,7 @@ import threading
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +37,36 @@ def _clip(text: Any, limit: int) -> str:
     if len(value) <= limit:
         return value
     return value[: max(0, limit - 1)] + "…"
+
+
+def anchor_line(citation: dict[str, Any]) -> str:
+    label = citation.get("text") or citation.get("title") or ""
+    label = _clip(label, 48)
+    prefix = f"- 第 {citation['chapter']} 章 第 {citation['line']} 行"
+    return f"{prefix}：{label}" if label else prefix
+
+
+def journal_digest(
+    entries: Iterable["JournalEntry"],
+    *,
+    limit: int = 8,
+) -> list[str]:
+    if limit <= 0:
+        return []
+    anchors: list[str] = []
+    seen: set[tuple[int, int]] = set()
+    for entry in reversed(list(entries)):
+        if entry.status in ("cancelled", "error"):
+            continue
+        for citation in entry.citations:
+            key = (citation["chapter"], citation["line"])
+            if key in seen:
+                continue
+            seen.add(key)
+            anchors.append(anchor_line(citation))
+            if len(anchors) >= limit:
+                return anchors
+    return anchors
 
 
 def _path_key(path: Path) -> str:
@@ -260,22 +290,42 @@ class JournalStore:
             with self.path.open("ab") as fh:
                 fh.write(b"\n")
 
+    def _append_locked(self, entries: list[JournalEntry]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._ensure_trailing_newline()
+        with self.path.open("a", encoding="utf-8", newline="") as fh:
+            for entry in entries:
+                fh.write(
+                    json.dumps(entry.to_dict(), ensure_ascii=False) + "\n"
+                )
+            fh.flush()
+            os.fsync(fh.fileno())
+        self._seen.update(entry.id for entry in entries)
+        self._entries.extend(entries)
+        self._stamps[self._key] = self._stamp_unlocked()
+
     def append(self, entry: JournalEntry) -> bool:
         with self._lock:
-            cache = self._cached_unlocked()
+            self._cached_unlocked()
             if entry.id in self._seen:
                 return False
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self._ensure_trailing_newline()
-            line = json.dumps(entry.to_dict(), ensure_ascii=False) + "\n"
-            with self.path.open("a", encoding="utf-8", newline="") as fh:
-                fh.write(line)
-                fh.flush()
-                os.fsync(fh.fileno())
-            self._seen.add(entry.id)
-            cache.append(entry)
-            self._stamps[self._key] = self._stamp_unlocked()
+            self._append_locked([entry])
             return True
+
+    def append_many(self, entries: Iterable[JournalEntry]) -> int:
+        with self._lock:
+            self._cached_unlocked()
+            batch: list[JournalEntry] = []
+            staged: set[str] = set()
+            for entry in entries:
+                if entry.id in self._seen or entry.id in staged:
+                    continue
+                staged.add(entry.id)
+                batch.append(entry)
+            if not batch:
+                return 0
+            self._append_locked(batch)
+            return len(batch)
 
     def entries(self, session_id: str | None = None) -> list[JournalEntry]:
         with self._lock:
@@ -293,58 +343,65 @@ class JournalStore:
                 return entries[index + 1 :]
         return entries
 
+    def _remove_locked(self, entry_ids: set[str]) -> int:
+        entries = self._entries
+        kept = [entry for entry in entries if entry.id not in entry_ids]
+        removed = len(entries) - len(kept)
+        if removed == 0:
+            return 0
+        if not kept:
+            self.path.unlink(missing_ok=True)
+            self._entries[:] = []
+            self._seen.clear()
+            self._stamps[self._key] = self._stamp_unlocked()
+            return removed
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp_name = tempfile.mkstemp(
+            dir=str(self.path.parent),
+            prefix=f".{self.path.name}.",
+            suffix=".tmp",
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+                for entry in kept:
+                    fh.write(
+                        json.dumps(entry.to_dict(), ensure_ascii=False)
+                        + "\n"
+                    )
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(temp_name, self.path)
+        except Exception:
+            try:
+                os.unlink(temp_name)
+            except OSError:
+                pass
+            raise
+        self._entries[:] = kept
+        self._seen.clear()
+        self._seen.update(entry.id for entry in kept)
+        self._stamps[self._key] = self._stamp_unlocked()
+        return removed
+
+    def remove_entries(self, entry_ids: Iterable[str]) -> int:
+        wanted = {str(entry_id) for entry_id in entry_ids}
+        if not wanted:
+            return 0
+        with self._lock:
+            self._cached_unlocked()
+            return self._remove_locked(wanted)
+
     def delete_session(self, session_id: str) -> int:
         with self._lock:
             entries = self._cached_unlocked()
-            kept = [
-                entry for entry in entries if entry.session_id != session_id
-            ]
-            removed = len(entries) - len(kept)
-            if removed == 0:
+            ids = {
+                entry.id
+                for entry in entries
+                if entry.session_id == session_id
+            }
+            if not ids:
                 return 0
-            if not kept:
-                self.path.unlink(missing_ok=True)
-                self._entries[:] = []
-                self._seen.clear()
-                self._stamps[self._key] = self._stamp_unlocked()
-                return removed
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            fd, temp_name = tempfile.mkstemp(
-                dir=str(self.path.parent),
-                prefix=f".{self.path.name}.",
-                suffix=".tmp",
-            )
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
-                    for entry in kept:
-                        fh.write(
-                            json.dumps(entry.to_dict(), ensure_ascii=False)
-                            + "\n"
-                        )
-                    fh.flush()
-                    os.fsync(fh.fileno())
-                os.replace(temp_name, self.path)
-            except Exception:
-                try:
-                    os.unlink(temp_name)
-                except OSError:
-                    pass
-                raise
-            self._entries[:] = kept
-            self._seen.clear()
-            self._seen.update(entry.id for entry in kept)
-            self._stamps[self._key] = self._stamp_unlocked()
-            return removed
-
-    @staticmethod
-    def _anchor_line(citation: dict[str, Any]) -> str:
-        label = citation.get("text") or citation.get("title") or ""
-        label = _clip(label, 48)
-        prefix = (
-            f"- 第 {citation['chapter']} 章 "
-            f"第 {citation['line']} 行"
-        )
-        return f"{prefix}：{label}" if label else prefix
+            return self._remove_locked(ids)
 
     def digest(
         self,
@@ -356,9 +413,8 @@ class JournalStore:
     ) -> list[str]:
         if limit <= 0:
             return []
-        anchors: list[str] = []
-        seen: set[tuple[int, int]] = set()
-        for entry in reversed(self.entries(session_id=session_id)):
+        filtered: list[JournalEntry] = []
+        for entry in self.entries(session_id=session_id):
             if entry.status in ("cancelled", "error"):
                 continue
             if corpus_fingerprint:
@@ -370,15 +426,8 @@ class JournalStore:
                     or entry_fingerprint != corpus_fingerprint
                 ):
                     continue
-            for citation in entry.citations:
-                key = (citation["chapter"], citation["line"])
-                if key in seen:
-                    continue
-                seen.add(key)
-                anchors.append(self._anchor_line(citation))
-                if len(anchors) >= limit:
-                    return anchors
-        return anchors
+            filtered.append(entry)
+        return journal_digest(filtered, limit=limit)
 
     def anchors_by_question(
         self,
@@ -406,7 +455,7 @@ class JournalStore:
                 continue
             lines = out.setdefault(question, [])
             for citation in entry.citations[: max(0, max_per_entry)]:
-                line = self._anchor_line(citation)
+                line = anchor_line(citation)
                 if line not in lines:
                     lines.append(line)
         return {question: lines for question, lines in out.items() if lines}

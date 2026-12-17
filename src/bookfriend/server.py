@@ -558,6 +558,7 @@ async def replace_book(
     busy = _begin_book_replace(book_id)
     if busy:
         raise HTTPException(status_code=409, detail=busy)
+    changed_record: BookRecord | None = None
     try:
         record = _record_or_404(book_id)
         previous_fingerprint = record.corpus_fingerprint
@@ -588,6 +589,7 @@ async def replace_book(
                 _invalidate_knowledge(record)
             except Exception:
                 log.exception("bookfriend: 替换后归档知识失败")
+            changed_record = record
             threading.Thread(
                 target=_build_profile_async,
                 args=(record,),
@@ -596,6 +598,11 @@ async def replace_book(
         return get_book(book_id)
     finally:
         _end_book_replace(book_id)
+        if changed_record is not None:
+            try:
+                production_harness.reconcile_journal(changed_record)
+            except Exception:
+                log.exception("bookfriend: 替换后重建 Journal 失败")
 
 
 @app.get("/api/books/{book_id}")
@@ -789,6 +796,14 @@ def _do_build_book_map(
 
 
 def _do_consolidate(record: BookRecord, payload: KnowledgeRunIn) -> dict[str, Any]:
+    try:
+        production_harness.reconcile_journal(record)
+    except Exception as exc:
+        log.exception("bookfriend: 整理前同步 Journal 失败")
+        raise HTTPException(
+            status_code=500,
+            detail=f"整理前同步 Journal 失败：{type(exc).__name__}: {exc}"[:300],
+        ) from exc
     model = get_model(production_harness.model_alias)
     provider = get_provider_config(model.provider)
     if not provider.api_key:
