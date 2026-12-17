@@ -15,8 +15,6 @@ def chat_state(
     *,
     topic: str,
     turn: int,
-    user_text: str,
-    last_answer: str,
     last_tools: list[str],
     goal: str,
     book_title: str = "",
@@ -24,8 +22,6 @@ def chat_state(
     return {
         "topic": topic,
         "turn": turn,
-        "user_position": user_text,
-        "ai_last_stance": last_answer,
         "last_tools": list(last_tools),
         "goal": goal
         or (

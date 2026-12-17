@@ -19,6 +19,12 @@ from ..errors import (
     TRANSPORT,
     LlmError,
 )
+from ..protocols import (
+    CHAT_COMPLETIONS,
+    PROTOCOLS,
+    REASONING_REPLAY_CONTENT,
+    ProtocolCapabilities,
+)
 from ..sse import SseEvent, parse_event_stream
 from ..transport import (
     HttpRequest,
@@ -82,9 +88,12 @@ class OpenAIChatAdapter(LlmAdapter):
         self,
         config: LlmProviderConfig,
         transport: HttpTransport | None = None,
+        *,
+        capabilities: ProtocolCapabilities | None = None,
     ):
         self.config = config
         self.transport = transport or UrllibHttpTransport()
+        self.capabilities = capabilities or PROTOCOLS[CHAT_COMPLETIONS]
 
     def provider_info(self, provider: str | None = None) -> LlmProviderInfo:
         return LlmProviderInfo(
@@ -139,6 +148,19 @@ class OpenAIChatAdapter(LlmAdapter):
     def stream(self, options: GenerateOptions) -> Iterator[StreamChunk]:
         return self._generate(options)
 
+    def _assistant_reasoning(
+        self,
+        message: AssistantMessage,
+        options: GenerateOptions,
+    ) -> str:
+        if self.capabilities.reasoning_replay != REASONING_REPLAY_CONTENT:
+            return ""
+        if not options.tools and not self.capabilities.replay_reasoning_without_tools:
+            return ""
+        return "".join(
+            block.text for block in message.content if block.type == "reasoning"
+        )
+
     def _payload(self, options: GenerateOptions) -> dict[str, Any]:
         messages: list[dict[str, Any]] = []
         if options.system:
@@ -166,7 +188,12 @@ class OpenAIChatAdapter(LlmAdapter):
                     for block in message.content
                     if block.type == "tool-call"
                 ]
+                reasoning = self._assistant_reasoning(message, options)
+                if not text and not calls and not reasoning:
+                    continue
                 item: dict[str, Any] = {"role": "assistant", "content": text}
+                if reasoning:
+                    item["reasoning_content"] = reasoning
                 if calls:
                     item["tool_calls"] = calls
                 messages.append(item)

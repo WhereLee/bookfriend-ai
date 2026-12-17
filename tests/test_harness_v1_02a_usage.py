@@ -90,15 +90,18 @@ def test_cache_larger_than_prompt_is_rejected() -> None:
         )
 
 
-def test_reasoning_larger_than_output_is_rejected() -> None:
-    with pytest.raises(LlmError):
-        normalize_chat_usage(
-            {
-                "prompt_tokens": 1,
-                "completion_tokens": 1,
-                "completion_tokens_details": {"reasoning_tokens": 2},
-            }
-        )
+def test_reasoning_larger_than_output_is_capped() -> None:
+    usage = normalize_chat_usage(
+        {
+            "prompt_tokens": 1,
+            "completion_tokens": 1,
+            "completion_tokens_details": {"reasoning_tokens": 2},
+        }
+    )
+    assert usage.input_tokens == 1
+    assert usage.output_tokens == 1
+    assert usage.reasoning_tokens == 1
+    assert usage.total_tokens == 2
 
 
 def test_usage_must_be_an_object() -> None:

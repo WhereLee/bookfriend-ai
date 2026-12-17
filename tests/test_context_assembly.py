@@ -79,6 +79,18 @@ def test_contexts_evaluate_and_suppress_non_required() -> None:
     assert suppressed.contexts == (("needed", "required"),)
 
 
+def test_context_channels_are_grouped_for_append_only_projection() -> None:
+    prompt = SystemPrompt(default_text="hi")
+    prompt.context("book", lambda _ctx: "book text", order=10, channel="book")
+    prompt.context("turn", lambda _ctx: "turn text", order=20, channel="turn")
+    assembly = prompt.assemble(session=_session(), turn=1, step=1, tools=())
+    assert assembly.contexts == (("book", "book text"), ("turn", "turn text"))
+    assert assembly.context_groups == (
+        ("book", (("book", "book text"),)),
+        ("turn", (("turn", "turn text"),)),
+    )
+
+
 def test_section_dispose_removes_registration() -> None:
     prompt = SystemPrompt()
     dispose = prompt.section("temp", "temp text")

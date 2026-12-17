@@ -150,11 +150,15 @@ def _assistant_content(
                 content.append({"type": "text", "text": block.text})
             continue
         if block.type == "reasoning":
-            item: dict[str, Any] = {"type": "thinking", "thinking": block.text}
             signature = replay[index].signature if replay is not None else None
-            if signature is not None:
-                item["signature"] = signature
-            content.append(item)
+            if signature:
+                content.append(
+                    {
+                        "type": "thinking",
+                        "thinking": block.text,
+                        "signature": signature,
+                    }
+                )
             continue
         if block.type == "tool-call":
             content.append(

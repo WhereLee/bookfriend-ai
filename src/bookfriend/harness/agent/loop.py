@@ -191,6 +191,9 @@ class Agent:
         self._header_logged = False
         self._logged_surface_generation = session.surface_generation
         self._runtime_projection = RuntimeContextProjection(session)
+        self._runtime_projections: dict[str, RuntimeContextProjection] = {
+            "": self._runtime_projection
+        }
         self._system_record = _last_system_message(session)
         self._assistant_revision = 0
         self._attempt_counter = 0
@@ -526,10 +529,21 @@ class Agent:
             tools=tool_step.tool_schemas(),
             known_names=tuple(tool.name for tool in self.registry.get_all()),
         )
-        if assembly.contexts:
-            context = self._runtime_projection.project(
-                render_context_sections(assembly.contexts)
-            )
+        groups = assembly.context_groups or (
+            (("", render_context_sections(assembly.contexts)),)
+            if assembly.contexts
+            else ()
+        )
+        for channel, contexts in groups:
+            projection = self._runtime_projections.get(channel)
+            if projection is None:
+                if not contexts:
+                    continue
+                projection = RuntimeContextProjection(
+                    self.session, channel=channel
+                )
+                self._runtime_projections[channel] = projection
+            context = projection.project(render_context_sections(contexts))
             if context is not None:
                 messages = (*messages, context)
         if messages:
@@ -569,7 +583,10 @@ class Agent:
                 isinstance(source, dict)
                 and source.get("kind") == "runtime-context"
             ):
-                self._runtime_projection.commit()
+                channel = str(source.get("channel") or "")
+                projection = self._runtime_projections.get(channel)
+                if projection is not None:
+                    projection.commit()
         self.inbox.commit_claims()
 
     def _release_committed(self, message_id: str) -> None:

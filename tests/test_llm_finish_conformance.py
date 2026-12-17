@@ -746,11 +746,11 @@ def compat_client():
     return make_client(provider, SimpleNamespace(model="m"))
 
 
-def test_compat_wire_error_finish_falls_back_to_chat_protocol(
+def test_compat_wire_error_finish_falls_back_to_responses_protocol(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    responses_transport = SequenceTransport([responses_failed_body()])
-    chat_transport = SequenceTransport([chat_body("stop", text="fallback")])
+    responses_transport = SequenceTransport([responses_success_body("fallback")])
+    chat_transport = SequenceTransport([chat_body("error", text="")])
     install_compat_transports(monkeypatch, responses_transport, chat_transport)
     client = compat_client()
     before = llm_counters()
@@ -759,10 +759,10 @@ def test_compat_wire_error_finish_falls_back_to_chat_protocol(
 
     assert result.content == "fallback"
     assert result.finish_reason == "stop"
-    assert client.protocol == "chat_completions"
-    assert "upstream failed" in client.last_fallback_reason
-    assert len(responses_transport.requests) == 1
+    assert client.protocol == "responses"
+    assert client.last_fallback_reason
     assert len(chat_transport.requests) == 1
+    assert len(responses_transport.requests) == 1
     after = llm_counters()
     assert (
         after["protocol_fallback_attempts"]
@@ -803,8 +803,8 @@ def test_compat_wire_error_finish_exhausts_protocols(
 def test_compat_wire_refusal_does_not_fall_back(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    responses_transport = SequenceTransport([responses_content_filter_body()])
-    chat_transport = SequenceTransport([chat_body("stop", text="should not run")])
+    responses_transport = SequenceTransport([responses_success_body("should not run")])
+    chat_transport = SequenceTransport([chat_refusal_delta_body()])
     install_compat_transports(monkeypatch, responses_transport, chat_transport)
     client = compat_client()
     before = llm_counters()
@@ -813,7 +813,7 @@ def test_compat_wire_refusal_does_not_fall_back(
         client.chat([{"role": "user", "content": "hi"}])
 
     assert info.value.failure.code == CONTENT_REFUSED
-    assert len(responses_transport.requests) == 1
-    assert chat_transport.requests == []
+    assert len(chat_transport.requests) == 1
+    assert responses_transport.requests == []
     after = llm_counters()
     assert after["protocol_fallback_skipped"] == before["protocol_fallback_skipped"] + 1

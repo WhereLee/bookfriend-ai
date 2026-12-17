@@ -64,10 +64,6 @@ INTERNAL_AUTH_SECRET = settings.internal_auth_secret
 log = configure_logging()
 
 
-def _protocol_name() -> str:
-    return (os.environ.get("BOOKFRIEND_PROTOCOL") or "responses").strip().lower()
-
-
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     try:
@@ -403,18 +399,17 @@ def _make_probe_runner(
 def health() -> dict[str, Any]:
     model = get_model(production_harness.model_alias)
     provider = get_provider_config(model.provider)
-    protocol = _protocol_name()
+    summary = production_harness.route_summary()
     return {
         "ok": True,
         "model": production_harness.model_alias,
         "provider": model.provider,
-        "protocol": protocol,
-        "fallback": (
-            os.environ.get("BOOKFRIEND_PROTOCOL_FALLBACK", "chat_completions")
-            if protocol == "responses"
-            else ""
-        ),
-        "fallback_model": os.environ.get("BOOKFRIEND_FALLBACK_MODEL", ""),
+        "protocol": summary["protocol"],
+        "fallback": summary["fallback"],
+        "fallback_model": summary["fallback_model"],
+        "protocol_requested": summary["protocol_requested"],
+        "protocol_fallback_reason": summary["protocol_fallback_reason"],
+        "routes": summary["routes"],
         "api_key_configured": bool(provider.api_key),
         "web_built": _WEB_DIST.is_dir(),
         "library": str(LIBRARY_ROOT),

@@ -40,10 +40,7 @@ def _normalized(
         )
     input_uncached = prompt_total - cached
     if reasoning is not None and reasoning > output:
-        raise LlmError.create(
-            "token usage reasoning count exceeds output count",
-            MALFORMED_RESPONSE,
-        )
+        reasoning = output
     known = input_uncached + cached + (cache_write or 0) + output
     if total is None:
         total = prompt_total + (cache_write or 0) + output

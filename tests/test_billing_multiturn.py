@@ -139,8 +139,15 @@ def test_recovered_message_and_new_submit_aggregate_both_turns(
         recent = harness.metrics.snapshot()["recent"][-1]
         assert recent["prompt_tokens"] == 15
         assert recent["completion_tokens"] == 3
+        assert recent["cached_tokens"] == 1
+        assert recent["cache_miss_tokens"] == 15
+        assert recent["cache_hit_ratio"] == 1 / 16
         assert recent["llm_calls"] == 2
         assert recent["status"] == "completed"
+        totals = harness.metrics.snapshot()["totals"]
+        assert totals["cached_tokens"] == 1
+        assert totals["cache_miss_tokens"] == 15
+        assert totals["cache_hit_ratio"] == 1 / 16
     finally:
         harness.close()
 

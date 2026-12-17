@@ -799,6 +799,7 @@ def build_novel_pack(host: NovelToolHost) -> DomainPack:
                 order=10,
                 required=False,
                 interpolate=False,
+                channel="book",
             ),
         ),
         policies=DomainPolicies(

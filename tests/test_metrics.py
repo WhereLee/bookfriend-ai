@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from bookfriend.metrics import MetricsStore, TurnMetrics
+from bookfriend.metrics import MetricsStore, TurnMetrics, cache_hit_ratio
 
 
 def item(**overrides: object) -> TurnMetrics:
@@ -20,6 +20,9 @@ def item(**overrides: object) -> TurnMetrics:
         "retries": 0,
         "fallback_reason": "",
         "error_kind": "",
+        "cached_tokens": 0,
+        "cache_miss_tokens": 0,
+        "cache_hit_ratio": 0.0,
     }
     values.update(overrides)
     return TurnMetrics(**values)
@@ -88,3 +91,40 @@ def test_metrics_snapshot_exposes_mux_outbox_counters() -> None:
     assert mux["durable_overflows"] == after["durable_overflows"]
     assert mux["live_coalesced"] == after["live_coalesced"]
     assert mux["active_outboxes"] == after["active_outboxes"]
+
+
+def test_metrics_expose_cache_hit_ratio_and_totals() -> None:
+    store = MetricsStore()
+    store.record(
+        item(
+            cached_tokens=300,
+            cache_miss_tokens=700,
+            cache_hit_ratio=cache_hit_ratio(300, 700),
+        )
+    )
+    store.record(
+        item(
+            turn_id="t2",
+            cached_tokens=0,
+            cache_miss_tokens=0,
+            cache_hit_ratio=cache_hit_ratio(0, 0),
+        )
+    )
+
+    snapshot = store.snapshot()
+    recent = snapshot["recent"]
+    assert recent[0]["prompt_tokens"] == 1000
+    assert recent[0]["cached_tokens"] == 300
+    assert recent[0]["cache_miss_tokens"] == 700
+    assert recent[0]["cache_hit_ratio"] == 0.3
+    assert recent[1]["cache_hit_ratio"] == 0.0
+    totals = snapshot["totals"]
+    assert totals["cached_tokens"] == 300
+    assert totals["cache_miss_tokens"] == 700
+    assert totals["cache_hit_ratio"] == 0.3
+
+
+def test_cache_hit_ratio_is_zero_for_empty_cache_denominator() -> None:
+    assert cache_hit_ratio(0, 0) == 0.0
+    assert cache_hit_ratio(5, 0) == 1.0
+    assert cache_hit_ratio(0, 5) == 0.0

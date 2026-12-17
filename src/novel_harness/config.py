@@ -76,6 +76,7 @@ class ProviderConfig:
     max_retries: int
     max_output_tokens: int
     stream_timeout: float = 0.0
+    protocols: tuple[str, ...] = ("chat_completions", "responses")
 
 
 @dataclass(frozen=True)
@@ -102,6 +103,11 @@ MODELS: dict[str, ModelSpec] = {
     ),
 }
 
+PROVIDER_PROTOCOLS: dict[str, tuple[str, ...]] = {
+    "mimo": ("chat_completions", "responses"),
+    "deepseek": ("chat_completions", "responses"),
+}
+
 
 def _stream_timeout(env_name: str, timeout: float) -> float:
     value = _env_float(env_name, 0.0)
@@ -124,6 +130,7 @@ def get_provider_config(provider: str) -> ProviderConfig:
             max_retries=_env_int("MIMO_MAX_RETRIES", 10),
             max_output_tokens=_env_int("MIMO_MAX_OUTPUT_TOKENS", 65536),
             stream_timeout=_stream_timeout("MIMO_STREAM_TIMEOUT", timeout),
+            protocols=PROVIDER_PROTOCOLS["mimo"],
         )
     if provider == "deepseek":
         timeout = _env_float("DEEPSEEK_TIMEOUT", 120.0)
@@ -137,6 +144,7 @@ def get_provider_config(provider: str) -> ProviderConfig:
             max_retries=_env_int("DEEPSEEK_MAX_RETRIES", 10),
             max_output_tokens=_env_int("DEEPSEEK_MAX_OUTPUT_TOKENS", 65536),
             stream_timeout=_stream_timeout("DEEPSEEK_STREAM_TIMEOUT", timeout),
+            protocols=PROVIDER_PROTOCOLS["deepseek"],
         )
     raise ValueError(f"未知 provider：{provider}")
 

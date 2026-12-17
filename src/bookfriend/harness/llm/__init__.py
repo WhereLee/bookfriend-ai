@@ -17,6 +17,21 @@ from .cancel import CancelReason, CancelToken, IdleWatchdog
 from .config import LlmModelConfig, LlmProviderConfig
 from .errors import LlmError
 from .fallback import FallbackExecutor, FallbackSchedule, Route, RoutePlan
+from .protocols import (
+    AGENT_REQUIRED_CAPABILITIES,
+    ANTHROPIC_MESSAGES,
+    CHAT_COMPLETIONS,
+    PROTOCOLS,
+    PROTOCOL_ORDER,
+    RESPONSES,
+    ProtocolCapabilities,
+    ProtocolSelection,
+    configured_protocol_order,
+    normalize_protocol,
+    protocol_route_id,
+    route_protocol,
+    select_protocols,
+)
 from .retry import RetryExecutor, RetryPolicy, RetrySchedule, RetryStarted, RetryState
 from .runtime import LlmRuntime, PreparedLlmCall
 from .stream import (
@@ -79,6 +94,8 @@ from .types import (
 __all__ = [
     "Aborted",
     "AbortedOutcome",
+    "AGENT_REQUIRED_CAPABILITIES",
+    "ANTHROPIC_MESSAGES",
     "AnthropicMessagesAdapter",
     "AnthropicMessagesConfig",
     "AssistantMessage",
@@ -95,6 +112,7 @@ __all__ = [
     "BlockStart",
     "CancelReason",
     "CancelToken",
+    "CHAT_COMPLETIONS",
     "ContentBlock",
     "DeveloperMessage",
     "Error",
@@ -118,6 +136,10 @@ __all__ = [
     "ModelMessageSource",
     "PreparedAdapterCall",
     "PreparedLlmCall",
+    "PROTOCOLS",
+    "PROTOCOL_ORDER",
+    "ProtocolCapabilities",
+    "ProtocolSelection",
     "RawChunk",
     "ReasoningBlock",
     "ReasoningChunks",
@@ -128,6 +150,7 @@ __all__ = [
     "RetrySchedule",
     "RetryStarted",
     "RetryState",
+    "RESPONSES",
     "Route",
     "RoutePlan",
     "Stop",
@@ -160,4 +183,9 @@ __all__ = [
     "has_visible_content",
     "join_text",
     "message_to_record",
+    "configured_protocol_order",
+    "normalize_protocol",
+    "protocol_route_id",
+    "route_protocol",
+    "select_protocols",
 ]

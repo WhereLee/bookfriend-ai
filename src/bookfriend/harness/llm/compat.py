@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from dataclasses import dataclass, field
@@ -22,6 +23,7 @@ from .types import (
     Error,
     GenerateOptions,
     ModelMessageSource,
+    ReasoningBlock,
     ReasoningDelta,
     RequestMessage,
     SystemMessage,
@@ -34,6 +36,13 @@ from .types import (
 )
 from .assembler import BlockAssembler
 from .fallback import Route, RoutePlan
+from .protocols import (
+    CHAT_COMPLETIONS,
+    RESPONSES,
+    ProtocolSelection,
+    protocol_route_id,
+    select_protocols,
+)
 
 class _Provider(Protocol):
     name: str
@@ -177,6 +186,9 @@ def _request_messages(
             out.append(UserMessage(content=(TextBlock(_text_of(message.get("content"))),)))
         elif role == "assistant":
             blocks: list[Any] = []
+            reasoning = message.get("reasoning_content")
+            if isinstance(reasoning, str) and reasoning:
+                blocks.append(ReasoningBlock(reasoning))
             text = _text_of(message.get("content"))
             if text:
                 blocks.append(TextBlock(text))
@@ -218,27 +230,80 @@ def _request_messages(
 
 class _Client:
 
-    def __init__(self, provider: _Provider, model: _Model) -> None:
+    def __init__(
+        self,
+        provider: _Provider,
+        model: _Model,
+        *,
+        protocol: str | None = None,
+        fallback: bool | None = None,
+    ) -> None:
         self.provider = provider
         self.model = model
-        self.protocol = "responses"
-        self.last_protocol = "responses"
+        self._protocol_override = protocol
+        self._fallback_enabled = fallback is not False
+        declared = tuple(
+            getattr(
+                provider,
+                "protocols",
+                (CHAT_COMPLETIONS, RESPONSES),
+            )
+        )
+        self._available_protocols = tuple(
+            name
+            for name in (CHAT_COMPLETIONS, RESPONSES)
+            if name in declared
+        )
+        self.protocol = CHAT_COMPLETIONS
+        self.last_protocol = CHAT_COMPLETIONS
         self.last_fallback_reason = ""
         config = _provider_config(provider)
         self.runtime = LlmRuntime()
-        self._response_id = provider.name
-        self._chat_id = f"{provider.name}-chat"
+        self._response_id = protocol_route_id(provider.name, RESPONSES)
+        self._chat_id = protocol_route_id(provider.name, CHAT_COMPLETIONS)
         self.runtime.register_adapter(
             [self._response_id], OpenAIResponsesAdapter(config)
         )
         self.runtime.register_adapter(
             [self._chat_id], OpenAIChatAdapter(config)
         )
+        initial = self._select_protocols(frozenset())
+        primary = initial.protocols[0] if initial.protocols else CHAT_COMPLETIONS
+        self.protocol = primary
+        self.last_protocol = primary
         self.route_plan = RoutePlan(
-            routes=(
-                Route(provider=self._response_id, model=model.model),
-                Route(provider=self._chat_id, model=model.model),
+            routes=tuple(
+                Route(
+                    provider=protocol_route_id(provider.name, name),
+                    model=model.model,
+                )
+                for name in initial.protocols
             )
+            or (Route(provider=self._chat_id, model=model.model),)
+        )
+
+    def _select_protocols(
+        self, required: frozenset[str]
+    ) -> ProtocolSelection:
+        environ: dict[str, str] | None = None
+        if self._protocol_override is not None:
+            environ = dict(os.environ)
+            environ[f"{self.provider.name.upper()}_PROTOCOL"] = (
+                self._protocol_override
+            )
+        supported = tuple(
+            getattr(
+                self.provider,
+                "protocols",
+                (CHAT_COMPLETIONS, RESPONSES),
+            )
+        )
+        return select_protocols(
+            self.provider.name,
+            available=self._available_protocols,
+            required=required,
+            supported=supported,
+            environ=environ,
         )
 
     def _options(
@@ -344,8 +409,27 @@ class _Client:
         if not typed:
             raise LlmError.create("messages must not be empty", "INVALID_REQUEST")
         schemas = _tool_schemas(tools)
-        self.protocol = "responses"
-        self.last_protocol = "responses"
+        required: set[str] = {"tools"} if schemas else set()
+        if any(
+            isinstance(message, AssistantMessage)
+            and any(block.type == "reasoning" for block in message.content)
+            for message in typed
+        ):
+            required.add("reasoning_replay")
+        selection = self._select_protocols(frozenset(required))
+        if not selection.protocols:
+            raise LlmError.create(
+                "no protocol supports requested capabilities",
+                "INVALID_REQUEST",
+            )
+        primary = selection.protocols[0]
+        fallbacks = (
+            tuple(selection.protocols[1:])
+            if self._fallback_enabled
+            else ()
+        )
+        self.protocol = primary
+        self.last_protocol = primary
         self.last_fallback_reason = ""
         emitted = False
 
@@ -369,7 +453,7 @@ class _Client:
                     tools=schemas,
                     temperature=temperature,
                     max_tokens=max_tokens,
-                    provider=self._response_id,
+                    provider=protocol_route_id(self.provider.name, primary),
                     extra_body=extra_body,
                 ),
                 forward_text,
@@ -379,33 +463,44 @@ class _Client:
             )
         except LlmError as primary_error:
             _inc_counter("primary_failures")
-            if emitted or primary_error.failure.code in _PROTOCOL_FALLBACK_SKIP_CODES:
+            if (
+                emitted
+                or primary_error.failure.code
+                in _PROTOCOL_FALLBACK_SKIP_CODES
+                or not fallbacks
+            ):
                 _inc_counter("protocol_fallback_skipped")
                 raise
-            _inc_counter("protocol_fallback_attempts")
-            try:
-                response = self._collect(
-                    self._options(
-                        typed,
-                        tools=schemas,
-                        temperature=temperature,
-                        max_tokens=max_tokens,
-                        provider=self._chat_id,
-                        extra_body=extra_body,
-                    ),
-                    forward_text,
-                    on_reasoning=forward_reasoning,
-                    deadline=deadline,
-                    cancel_check=cancel_check,
-                )
-            except LlmError:
-                _inc_counter("protocol_fallback_failures")
-                raise
-            _inc_counter("protocol_fallback_success")
-            self.protocol = "chat_completions"
-            self.last_protocol = "chat_completions"
-            self.last_fallback_reason = str(primary_error)[:200]
-            return response
+            last_error = primary_error
+            for fallback in fallbacks:
+                _inc_counter("protocol_fallback_attempts")
+                try:
+                    response = self._collect(
+                        self._options(
+                            typed,
+                            tools=schemas,
+                            temperature=temperature,
+                            max_tokens=max_tokens,
+                            provider=protocol_route_id(
+                                self.provider.name, fallback
+                            ),
+                            extra_body=extra_body,
+                        ),
+                        forward_text,
+                        on_reasoning=forward_reasoning,
+                        deadline=deadline,
+                        cancel_check=cancel_check,
+                    )
+                except LlmError as fallback_error:
+                    _inc_counter("protocol_fallback_failures")
+                    last_error = fallback_error
+                    continue
+                _inc_counter("protocol_fallback_success")
+                self.protocol = fallback
+                self.last_protocol = fallback
+                self.last_fallback_reason = str(primary_error)[:200]
+                return response
+            raise last_error
 
 
 class ChatClient(_Client):
@@ -420,8 +515,7 @@ def make_client(
     *,
     fallback: bool | None = None,
 ) -> ChatClient:
-    del protocol, fallback
-    return ChatClient(provider, model)
+    return ChatClient(provider, model, protocol=protocol, fallback=fallback)
 
 
 def make_resilient_client(

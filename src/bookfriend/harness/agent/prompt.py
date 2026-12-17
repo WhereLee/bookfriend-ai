@@ -20,6 +20,7 @@ class PromptAssembly:
 
     system_messages: tuple[dict, ...] = ()
     contexts: tuple[tuple[str, str], ...] = ()
+    context_groups: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = ()
     sections: tuple[dict, ...] = ()
     tools: tuple[ToolSchema, ...] = ()
     complete: bool = False

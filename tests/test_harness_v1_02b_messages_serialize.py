@@ -125,8 +125,17 @@ def test_mimo_does_not_send_output_effort_or_cross_provider_signature() -> None:
     )
     assert body["thinking"] == {"type": "enabled"}
     assert "output_config" not in body
-    thinking = body["messages"][1]["content"][1]
-    assert thinking == {"type": "thinking", "thinking": "thinking"}
+    assistant = body["messages"][1]
+    assert assistant["content"] == [
+        {"type": "text", "text": "answer"},
+        {
+            "type": "tool_use",
+            "id": "call-1",
+            "name": "search",
+            "input": {"q": "x"},
+        },
+    ]
+    assert body["messages"][2]["content"][0]["type"] == "tool_result"
 
 
 def test_disabled_thinking_keeps_temperature() -> None:

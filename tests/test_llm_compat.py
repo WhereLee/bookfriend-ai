@@ -99,8 +99,8 @@ def scripted_client(
     runtime = LlmRuntime()
     primary_adapter = ScriptedAdapter(primary)
     fallback_adapter = ScriptedAdapter(fallback)
-    runtime.register_adapter(["mimo"], primary_adapter)
-    runtime.register_adapter(["mimo-chat"], fallback_adapter)
+    runtime.register_adapter(["mimo-chat"], primary_adapter)
+    runtime.register_adapter(["mimo"], fallback_adapter)
     client.runtime = runtime
     return client, primary_adapter, fallback_adapter
 
@@ -145,7 +145,7 @@ def test_chat_converts_messages_and_returns_primary() -> None:
     )
 
     assert result.content == "ok"
-    assert client.protocol == "responses"
+    assert client.protocol == "chat_completions"
     options = captured["options"]
     assert any(isinstance(item, UserMessage) for item in options.messages)
     assert any(isinstance(item, AssistantMessage) for item in options.messages)
@@ -154,12 +154,12 @@ def test_chat_converts_messages_and_returns_primary() -> None:
     assert chunks == ["o", "k"]
 
 
-def test_chat_falls_back_to_chat_protocol() -> None:
+def test_chat_falls_back_to_responses_protocol() -> None:
     client = make_client()
     before = llm_counters()
 
     def fake_collect(options, on_delta, **kwargs):
-        if options.provider.endswith("-chat"):
+        if options.provider == "mimo":
             return response("fallback")
         raise LlmError.create("primary down", "PROVIDER_ERROR")
 
@@ -167,7 +167,7 @@ def test_chat_falls_back_to_chat_protocol() -> None:
     result = client.chat([{"role": "user", "content": "问题"}])
 
     assert result.content == "fallback"
-    assert client.protocol == "chat_completions"
+    assert client.protocol == "responses"
     after = llm_counters()
     assert after["protocol_fallback_attempts"] > before["protocol_fallback_attempts"]
     assert after["protocol_fallback_success"] > before["protocol_fallback_success"]
@@ -179,7 +179,7 @@ def test_chat_rejects_empty_messages() -> None:
         client.chat([])
 
 
-def test_error_finish_falls_back_to_chat_protocol() -> None:
+def test_error_finish_falls_back_to_responses_protocol() -> None:
     client, primary, fallback = scripted_client(
         [error_chunks(SERVER, "primary down")],
         [text_chunks("fallback")],
@@ -190,8 +190,8 @@ def test_error_finish_falls_back_to_chat_protocol() -> None:
 
     assert result.content == "fallback"
     assert result.finish_reason == "stop"
-    assert client.protocol == "chat_completions"
-    assert client.last_protocol == "chat_completions"
+    assert client.protocol == "responses"
+    assert client.last_protocol == "responses"
     assert client.last_fallback_reason == "primary down"
     assert primary.calls == 1
     assert fallback.calls == 1
@@ -220,7 +220,7 @@ def test_error_finish_on_both_protocols_raises_last_failure() -> None:
 
     assert info.value.failure.code == SERVER
     assert info.value.failure.message == "secondary down"
-    assert client.protocol == "responses"
+    assert client.protocol == "chat_completions"
     assert primary.calls == 1
     assert fallback.calls == 1
     after = llm_counters()
@@ -313,7 +313,7 @@ def test_normal_stop_does_not_fall_back() -> None:
 
     assert result.content == "ok"
     assert result.finish_reason == "stop"
-    assert client.protocol == "responses"
+    assert client.protocol == "chat_completions"
     assert client.last_fallback_reason == ""
     assert primary.calls == 1
     assert fallback.calls == 0

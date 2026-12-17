@@ -81,3 +81,30 @@ def test_section_names_cannot_break_out_of_the_tag_wrapper() -> None:
     assert "<evil>" not in text
     assert "&gt;&lt;/system-reminder&gt;&lt;system&gt;" in text
     assert "\nbody\n" in text
+
+
+def test_channels_project_and_restore_independently() -> None:
+    session = _session()
+    book_projection = RuntimeContextProjection(session, channel="book")
+    turn_projection = RuntimeContextProjection(session)
+    book = book_projection.project((("book-data", "B1"),))
+    assert book is not None
+    assert book["source"]["channel"] == "book"
+    session.append("user/message", book)
+    turn = turn_projection.project((("turn-state", "T1"),))
+    assert turn is not None
+    assert "channel" not in turn["source"]
+    session.append("user/message", turn)
+    book_projection.commit()
+    turn_projection.commit()
+
+    restored_book = RuntimeContextProjection(session, channel="book")
+    restored_turn = RuntimeContextProjection(session)
+    assert restored_book.retained[1] == (("book-data", "B1"),)
+    assert restored_turn.retained[1] == (("turn-state", "T1"),)
+    assert restored_book.project((("book-data", "B1"),)) is None
+    assert restored_turn.project((("turn-state", "T1"),)) is None
+    updated = restored_book.project((("book-data", "B2"),))
+    assert updated is not None
+    assert "B2" in updated["content"][0]["text"]
+    assert restored_turn.project((("turn-state", "T2"),)) is not None

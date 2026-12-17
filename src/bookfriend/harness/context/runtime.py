@@ -38,7 +38,9 @@ def render_context_sections(
     )
 
 
-def context_message(state: tuple[tuple[str, str], ...]) -> dict:
+def context_message(
+    state: tuple[tuple[str, str], ...], *, channel: str = ""
+) -> dict:
     body = "\n".join(
         f"<{escape_section_name(name)}>\n{escape_context_text(text)}\n</{escape_section_name(name)}>"
         for name, text in state
@@ -47,25 +49,30 @@ def context_message(state: tuple[tuple[str, str], ...]) -> dict:
         text = f"<system-reminder>\n{body}\n</system-reminder>"
     else:
         text = CLEARED_TEXT
+    source: dict = {
+        "kind": "runtime-context",
+        "form": "snapshot",
+        "sections": [{"name": name, "text": text} for name, text in state],
+    }
+    if channel:
+        source["channel"] = channel
     return {
         "role": "user",
         "content": [{"type": "text", "text": text}],
-        "source": {
-            "kind": "runtime-context",
-            "form": "snapshot",
-            "sections": [
-                {"name": name, "text": text} for name, text in state
-            ],
-        },
+        "source": source,
     }
 
 
-def _source_state(event: SessionEvent) -> tuple[tuple[str, str], ...] | None:
+def _source_state(
+    event: SessionEvent, *, channel: str = ""
+) -> tuple[tuple[str, str], ...] | None:
     if event.type != "user/message":
         return None
     message = event.data
     source = message.get("source")
     if not isinstance(source, dict) or source.get("kind") != "runtime-context":
+        return None
+    if str(source.get("channel") or "") != channel:
         return None
     sections = source.get("sections")
     if not isinstance(sections, list):
@@ -81,6 +88,7 @@ def _source_state(event: SessionEvent) -> tuple[tuple[str, str], ...] | None:
 class RuntimeContextProjection:
 
     session: Session
+    channel: str = ""
 
     def __post_init__(self) -> None:
         self._seq: int | None = None
@@ -89,7 +97,7 @@ class RuntimeContextProjection:
             event = self.session.event_at(seq)
             if event is None:
                 continue
-            state = _source_state(event)
+            state = _source_state(event, channel=self.channel)
             if state is not None:
                 self._seq = seq
                 self._sections = state
@@ -98,7 +106,7 @@ class RuntimeContextProjection:
 
     def catch_up(self) -> None:
         for event in self.session.events[self._known_seq:]:
-            state = _source_state(event)
+            state = _source_state(event, channel=self.channel)
             if state is not None:
                 if event.surface_op is not None and event.surface_op.op == "append":
                     self._seq = event.seq
@@ -118,7 +126,7 @@ class RuntimeContextProjection:
         if sections == self._sections or sections == self._pending:
             return None
         self._pending = sections
-        return context_message(sections)
+        return context_message(sections, channel=self.channel)
 
     def commit(self) -> None:
         if self._pending is not None:

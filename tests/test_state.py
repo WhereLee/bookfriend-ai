@@ -7,8 +7,6 @@ def build(**overrides: object) -> dict:
     kwargs = {
         "topic": "主角的选择",
         "turn": 1,
-        "user_text": "我觉得他不该去。",
-        "last_answer": "上一轮我说他去了。",
         "last_tools": ["search_text", "read_chapter"],
         "goal": "",
         "book_title": "",
@@ -52,19 +50,17 @@ def test_state_carries_the_conversation_ledger_fields() -> None:
     state = build(
         topic="主角的选择",
         turn=3,
-        user_text="我不同意。",
-        last_answer="他最后还是去了。",
         last_tools=["read_chapter"],
         goal="聊透动机",
     )
 
     assert state["topic"] == "主角的选择"
     assert state["turn"] == 3
-    assert state["user_position"] == "我不同意。"
-    assert state["ai_last_stance"] == "他最后还是去了。"
     assert state["last_tools"] == ["read_chapter"]
     assert state["todos"] == CHAT_TODOS
     assert state["note"]
+    assert "user_position" not in state
+    assert "ai_last_stance" not in state
 
 
 def test_todos_are_copied_per_call() -> None:

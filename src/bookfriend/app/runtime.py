@@ -51,6 +51,16 @@ from bookfriend.harness.llm.adapters import (
     OpenAIChatAdapter,
     OpenAIResponsesAdapter,
 )
+from bookfriend.harness.llm.protocols import (
+    AGENT_REQUIRED_CAPABILITIES,
+    CHAT_COMPLETIONS,
+    RESPONSES,
+    ProtocolSelection,
+    normalize_protocol,
+    protocol_route_id,
+    route_protocol,
+    select_protocols,
+)
 from bookfriend.harness.meter import TokenMeter
 from bookfriend.harness.session import Session, SessionHeader
 from bookfriend.harness.session.catalog import SessionCatalog
@@ -67,7 +77,7 @@ from bookfriend.harness.tools import ToolRegistry
 from bookfriend.knowledge import KnowledgeStore
 from bookfriend.journal_projector import JournalProjector
 from bookfriend.library import BookRecord, Library
-from bookfriend.metrics import MetricsStore, TurnMetrics
+from bookfriend.metrics import MetricsStore, TurnMetrics, cache_hit_ratio
 from bookfriend.profile import load_profile
 from bookfriend.quota import extract_turn_usage
 from bookfriend.reader import apply_reader_note, load_reader, save_reader
@@ -606,19 +616,10 @@ class ProductionHarness:
             headers={"api-key": provider.api_key} if provider.name == "mimo" else {},
         )
 
-    def _protocol_order(self, provider: str) -> tuple[str, str]:
-        configured = (
-            os.environ.get(f"{provider.upper()}_PROTOCOL") or ""
-        ).strip().lower()
-        primary = configured or (
-            "chat_completions" if provider == "deepseek" else "responses"
-        )
-        if primary == "chat_completions":
-            return (f"{provider}-chat", provider)
-        return (provider, f"{provider}-chat")
-
     def _register_routes(self) -> RoutePlan:
         self._providers: dict[str, Any] = {}
+        self._available_protocols: dict[str, tuple[str, ...]] = {}
+        self._protocol_decisions: dict[str, ProtocolSelection] = {}
         for provider_name in dict.fromkeys(
             spec.provider for spec in MODELS.values()
         ):
@@ -627,23 +628,72 @@ class ProductionHarness:
                 continue
             self._providers[provider_name] = provider
             config = self._provider_config(provider)
-            self.llm.register_adapter(
-                [provider.name], OpenAIResponsesAdapter(config)
-            )
-            self.llm.register_adapter(
-                [f"{provider.name}-chat"], OpenAIChatAdapter(config)
-            )
+            available: list[str] = []
+            for declared in getattr(
+                provider, "protocols", (CHAT_COMPLETIONS, RESPONSES)
+            ):
+                try:
+                    protocol = normalize_protocol(declared)
+                except ValueError:
+                    continue
+                adapter_id = protocol_route_id(provider.name, protocol)
+                if protocol == CHAT_COMPLETIONS:
+                    self.llm.register_adapter(
+                        [adapter_id], OpenAIChatAdapter(config)
+                    )
+                elif protocol == RESPONSES:
+                    self.llm.register_adapter(
+                        [adapter_id], OpenAIResponsesAdapter(config)
+                    )
+                else:
+                    continue
+                available.append(protocol)
+            self._available_protocols[provider_name] = tuple(available)
         return self._build_route_plan()
 
-    def _build_route_plan_for(self, model: Any) -> RoutePlan:
+    def _select_protocols(
+        self,
+        provider: str,
+        *,
+        required: frozenset[str] = AGENT_REQUIRED_CAPABILITIES,
+    ) -> ProtocolSelection:
+        config = self._providers.get(provider)
+        if config is None:
+            return ProtocolSelection(
+                requested="",
+                protocols=(),
+                skipped=(),
+                fallback_reason="provider not configured",
+            )
+        return select_protocols(
+            provider,
+            available=self._available_protocols.get(provider, ()),
+            required=required,
+            supported=getattr(
+                config, "protocols", (CHAT_COMPLETIONS, RESPONSES)
+            ),
+        )
+
+    def _routes_for(
+        self, model: Any
+    ) -> tuple[list[Route], dict[str, ProtocolSelection]]:
         routes: list[Route] = []
+        selections: dict[str, ProtocolSelection] = {}
 
         def add(target: Any) -> None:
-            for provider_id in self._protocol_order(target.provider):
-                routes.append(Route(provider=provider_id, model=target.model))
+            if target.provider not in self._providers:
+                return
+            selection = self._select_protocols(target.provider)
+            selections[target.provider] = selection
+            for protocol in selection.protocols:
+                routes.append(
+                    Route(
+                        provider=protocol_route_id(target.provider, protocol),
+                        model=target.model,
+                    )
+                )
 
-        if model.provider in self._providers:
-            add(model)
+        add(model)
         fallback_alias = os.environ.get("BOOKFRIEND_FALLBACK_MODEL", "").strip()
         if fallback_alias:
             try:
@@ -656,12 +706,89 @@ class ProductionHarness:
                 and fallback.provider in self._providers
             ):
                 add(fallback)
+        return routes, selections
+
+    def _build_route_plan_for(self, model: Any) -> RoutePlan:
+        routes, selections = self._routes_for(model)
+        self._protocol_decisions.update(selections)
         if not routes:
             routes.append(Route(provider="missing", model="missing"))
         return RoutePlan(routes=tuple(dict.fromkeys(routes)))
 
     def _build_route_plan(self) -> RoutePlan:
         return self._build_route_plan_for(self.model)
+
+    def _describe_route(self, route: Route) -> dict[str, str]:
+        base_provider = ""
+        protocol = ""
+        for provider_name in self._providers:
+            found = route_protocol(provider_name, route.provider)
+            if found:
+                base_provider = provider_name
+                protocol = found
+                break
+        alias = route.model
+        for spec in MODELS.values():
+            if spec.provider == base_provider and spec.model == route.model:
+                alias = spec.alias
+                break
+        return {
+            "provider": base_provider or route.provider,
+            "route": route.provider,
+            "model": route.model,
+            "alias": alias,
+            "protocol": protocol,
+        }
+
+    def route_summary(self, alias: str | None = None) -> dict[str, Any]:
+        model = get_model(alias) if alias is not None else self.model
+        routes, selections = self._routes_for(model)
+        if not routes:
+            routes = [Route(provider="missing", model="missing")]
+        described = [self._describe_route(route) for route in routes]
+        primary = described[0]
+        fallback_protocol = ""
+        fallback_model = ""
+        requested_present = any(
+            item["alias"] == model.alias
+            and item["provider"] == model.provider
+            for item in described
+        )
+        if (
+            not requested_present
+            and primary["route"] != "missing"
+            and primary["alias"] != model.alias
+        ):
+            fallback_model = primary["alias"]
+        for item in described[1:]:
+            if (
+                item["model"] == primary["model"]
+                and item["route"] != primary["route"]
+                and item["protocol"]
+                and not fallback_protocol
+            ):
+                fallback_protocol = item["protocol"]
+            if (
+                requested_present
+                and item["model"] != primary["model"]
+                and not fallback_model
+            ):
+                fallback_model = item["alias"]
+        selection = selections.get(model.provider)
+        return {
+            "model": model.alias,
+            "provider": model.provider,
+            "protocol": primary["protocol"],
+            "fallback": fallback_protocol,
+            "fallback_model": fallback_model,
+            "protocol_requested": (
+                selection.requested if selection is not None else ""
+            ),
+            "protocol_fallback_reason": (
+                selection.fallback_reason if selection is not None else ""
+            ),
+            "routes": described,
+        }
 
     def _session_model_alias(self, session_id: str | None) -> str:
         if session_id:
@@ -691,18 +818,41 @@ class ProductionHarness:
         return self.model, self.provider, self.route_plan
 
     def models_overview(self, session_id: str | None = None) -> dict[str, Any]:
-        return {
-            "current": self._session_model_alias(session_id),
-            "models": [
+        current_alias = self._session_model_alias(session_id)
+        summary = self.route_summary(current_alias)
+        models: list[dict[str, Any]] = []
+        for spec in MODELS.values():
+            selection = (
+                self._select_protocols(spec.provider)
+                if spec.provider in self._providers
+                else None
+            )
+            protocols = list(selection.protocols) if selection is not None else []
+            models.append(
                 {
                     "alias": spec.alias,
                     "name": spec.display_name or spec.alias,
                     "provider": spec.provider,
                     "model": spec.model,
                     "available": spec.provider in self._providers,
+                    "protocol": protocols[0] if protocols else "",
+                    "protocols": protocols,
+                    "route": (
+                        protocol_route_id(spec.provider, protocols[0])
+                        if protocols
+                        else ""
+                    ),
                 }
-                for spec in MODELS.values()
-            ],
+            )
+        return {
+            "current": current_alias,
+            "models": models,
+            "protocol": summary["protocol"],
+            "fallback": summary["fallback"],
+            "fallback_model": summary["fallback_model"],
+            "protocol_requested": summary["protocol_requested"],
+            "protocol_fallback_reason": summary["protocol_fallback_reason"],
+            "routes": summary["routes"],
         }
 
     def set_model(
@@ -1555,11 +1705,22 @@ class ProductionHarness:
         self.catalog.flush()
 
 
-def build_book_system_text(
-    record: BookRecord, *, prior_text: str | None = None
-) -> str:
+def build_book_base_system_text(record: BookRecord) -> str:
+    from bookfriend.prompts import build_system_prompt
 
-    from bookfriend.prompts import build_system_prompt, untrusted_block
+    return build_system_prompt(record.title)
+
+
+BOOK_CONTEXT_LATEST_NOTE = (
+    "这是当前最新书籍上下文/阅读偏好/Wiki 快照；"
+    "若历史消息中出现同频道（book-data）的旧快照，以本条为准。"
+)
+
+
+def _book_data_blocks(
+    record: BookRecord, *, prior_text: str | None = None
+) -> list[tuple[str, str]]:
+    from bookfriend.prompts import profile_data_text, untrusted_block
 
     profile = load_profile(record.profile_path)
     reader = load_reader(
@@ -1567,23 +1728,30 @@ def build_book_system_text(
         record.id,
         legacy_profile_path=record.profile_path,
     )
-    text = build_system_prompt(
-        record.title,
-        profile.summary(max_chars=4000, include_reader_notes=reader is None)
-        if profile
-        else "",
-    )
+    blocks: list[tuple[str, str]] = []
+    if profile is not None:
+        summary = profile.summary(
+            max_chars=4000, include_reader_notes=reader is None
+        )
+        if summary:
+            blocks.append(("reading-profile", profile_data_text(summary)))
     if reader is not None:
         summary = reader.summary(max_chars=2000)
         if summary:
-            text += "\n\n" + untrusted_block(
-                "reader-notes", summary, max_chars=2000
+            blocks.append(
+                (
+                    "reader-notes",
+                    untrusted_block("reader-notes", summary, max_chars=2000),
+                )
             )
     if prior_text is None:
         prior_text = _active_prior_text(record)
     if prior_text:
-        text += "\n\n" + untrusted_block(
-            "reading-prior", prior_text, max_chars=800
+        blocks.append(
+            (
+                "reading-prior",
+                untrusted_block("reading-prior", prior_text, max_chars=800),
+            )
         )
     try:
         knowledge = KnowledgeStore(record.knowledge_root)
@@ -1596,13 +1764,27 @@ def build_book_system_text(
     except Exception:
         pages = []
     if pages:
-        text += (
-            "\n\n"
-            + untrusted_block("wiki-pages", "、".join(pages), max_chars=600)
-            + "\n涉及这些页面时先 wiki_search 找线索；"
-            "Wiki 只作导航，关键事实仍要 read_chapter 回原文。"
+        blocks.append(
+            (
+                "wiki-pages",
+                untrusted_block(
+                    "wiki-pages", "、".join(pages), max_chars=600
+                )
+                + "\n涉及这些页面时先 wiki_search 找线索；"
+                "Wiki 只作导航，关键事实仍要 read_chapter 回原文。",
+            )
         )
-    return text
+    return blocks
+
+
+def build_book_system_text(
+    record: BookRecord, *, prior_text: str | None = None
+) -> str:
+    parts = [build_book_base_system_text(record)]
+    parts.extend(
+        text for _name, text in _book_data_blocks(record, prior_text=prior_text)
+    )
+    return "\n\n".join(part for part in parts if part)
 
 
 def _active_prior_text(record: BookRecord) -> str:
@@ -1693,6 +1875,15 @@ class BookSessionRuntime:
             order=20,
             required=True,
             interpolate=False,
+            channel="turn",
+        )
+        self.prompt.context(
+            "book-data",
+            lambda _ctx: self._book_context_text(),
+            order=30,
+            required=False,
+            interpolate=False,
+            channel="book",
         )
         self._update_prompt()
         meter = TokenMeter()
@@ -2062,6 +2253,11 @@ class BookSessionRuntime:
                 chars=chars,
                 prompt_tokens=usage.prompt_tokens,
                 completion_tokens=usage.completion_tokens,
+                cached_tokens=usage.cached_tokens,
+                cache_miss_tokens=usage.cache_miss_tokens,
+                cache_hit_ratio=cache_hit_ratio(
+                    usage.cached_tokens, usage.cache_miss_tokens
+                ),
                 retries=retries,
                 error_kind=error_kind,
             )
@@ -2162,7 +2358,17 @@ class BookSessionRuntime:
         }
 
     def _system_text(self) -> str:
-        return build_book_system_text(self.record)
+        return build_book_base_system_text(self.record)
+
+    def _book_context_text(self) -> str:
+        blocks = [
+            text
+            for _name, text in _book_data_blocks(self.record)
+            if text.strip()
+        ]
+        if not blocks:
+            return ""
+        return BOOK_CONTEXT_LATEST_NOTE + "\n\n" + "\n\n".join(blocks)
 
     def _active_prior(self) -> str:
         try:
@@ -2212,13 +2418,11 @@ class BookSessionRuntime:
         names.reverse()
         return names
 
-    def _fresh_state(self, text: str) -> str:
+    def _fresh_state(self) -> str:
         turns = sum(1 for event in self.session.events if event.type == "turn/start")
         state = chat_state(
             topic=self.record.title,
             turn=turns + 1,
-            user_text=text,
-            last_answer=self._last_assistant_text(),
             last_tools=self._last_tools(),
             goal="",
             book_title=self.record.title,
@@ -2330,7 +2534,7 @@ class BookSessionRuntime:
             if self._pending_ask():
                 self.session.append("ask/resolved", {"reason": "answered"})
             self._update_prompt()
-            self._turn_state = self._fresh_state(text)
+            self._turn_state = self._fresh_state()
             self.session.append(
                 "legacy/turn-meta",
                 {

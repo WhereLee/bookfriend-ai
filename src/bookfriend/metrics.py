@@ -25,6 +25,16 @@ class TurnMetrics:
     retries: int
     fallback_reason: str = ""
     error_kind: str = ""
+    cached_tokens: int = 0
+    cache_miss_tokens: int = 0
+    cache_hit_ratio: float = 0.0
+
+
+def cache_hit_ratio(cached_tokens: int, cache_miss_tokens: int) -> float:
+    total = max(0, cached_tokens) + max(0, cache_miss_tokens)
+    if total <= 0:
+        return 0.0
+    return max(0, cached_tokens) / total
 
 
 def _percentile(values: list[int], pct: float) -> int:
@@ -50,6 +60,8 @@ class MetricsStore:
             self._totals["chars"] += item.chars
             self._totals["prompt_tokens"] += item.prompt_tokens
             self._totals["completion_tokens"] += item.completion_tokens
+            self._totals["cached_tokens"] += item.cached_tokens
+            self._totals["cache_miss_tokens"] += item.cache_miss_tokens
             self._totals["retries"] += item.retries
             self._totals["quoted"] += item.quoted
             if item.fallback_reason:
@@ -61,6 +73,10 @@ class MetricsStore:
         with self._lock:
             recent = list(self._recent)
             totals = dict(self._totals)
+        totals["cache_hit_ratio"] = cache_hit_ratio(
+            int(totals.get("cached_tokens", 0)),
+            int(totals.get("cache_miss_tokens", 0)),
+        )
         elapsed = [item.elapsed_ms for item in recent]
         ttft = [item.ttft_ms for item in recent if item.ttft_ms > 0]
         llm_calls = [item.llm_calls for item in recent]

@@ -215,6 +215,9 @@ def _validate_user_message_source(source: Any) -> None:
             raise SessionValidationError(
                 "runtime-context source.form must be 'snapshot'"
             )
+        channel = source.get("channel")
+        if channel is not None:
+            _require_str(channel, "message.source.channel")
         _validate_sections(source.get("sections"), require_text=True)
         return
     if kind in CONTEXT_SOURCE_KINDS:

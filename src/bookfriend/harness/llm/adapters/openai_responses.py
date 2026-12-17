@@ -182,7 +182,10 @@ class OpenAIResponsesAdapter(LlmAdapter):
                             }
                         )
                     elif block.type == "reasoning":
-                        continue
+                        raise LlmError.create(
+                            "Responses cannot replay historical reasoning blocks",
+                            INVALID_REQUEST,
+                        )
                     elif block.type != "text":
                         raise LlmError.create(
                             f"Responses cannot represent assistant block {block.type}",

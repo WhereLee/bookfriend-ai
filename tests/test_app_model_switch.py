@@ -30,11 +30,23 @@ def make_harness(
     *,
     env_alias: str | None = None,
     deepseek_key: str = "test-deepseek-key",
+    fallback_alias: str | None = None,
+    mimo_protocol: str | None = None,
+    global_protocol: str | None = None,
 ) -> tuple[ProductionHarness, BookRecord]:
     monkeypatch.setenv("MIMO_API_KEY", "test-mimo-key")
     monkeypatch.setenv("DEEPSEEK_API_KEY", deepseek_key)
     monkeypatch.delenv("BOOKFRIEND_MODEL", raising=False)
-    monkeypatch.delenv("BOOKFRIEND_FALLBACK_MODEL", raising=False)
+    for name in ("MIMO_PROTOCOL", "DEEPSEEK_PROTOCOL", "BOOKFRIEND_PROTOCOL"):
+        monkeypatch.delenv(name, raising=False)
+    if fallback_alias is not None:
+        monkeypatch.setenv("BOOKFRIEND_FALLBACK_MODEL", fallback_alias)
+    else:
+        monkeypatch.delenv("BOOKFRIEND_FALLBACK_MODEL", raising=False)
+    if mimo_protocol is not None:
+        monkeypatch.setenv("MIMO_PROTOCOL", mimo_protocol)
+    if global_protocol is not None:
+        monkeypatch.setenv("BOOKFRIEND_PROTOCOL", global_protocol)
     if env_alias is not None:
         monkeypatch.setenv("BOOKFRIEND_MODEL", env_alias)
     record = BookRecord(
@@ -59,9 +71,22 @@ def test_models_overview_lists_keyed_models(tmp_path: Path, monkeypatch) -> None
 
     routes = harness.route_plan.routes
     assert [(route.provider, route.model) for route in routes] == [
-        ("mimo", "mimo-v2.6-flash"),
         ("mimo-chat", "mimo-v2.6-flash"),
     ]
+    assert overview["protocol"] == "chat_completions"
+    assert overview["fallback"] == ""
+    assert overview["fallback_model"] == ""
+    assert overview["protocol_requested"] == "chat_completions"
+    assert overview["protocol_fallback_reason"] == ""
+    assert [(route["route"], route["protocol"]) for route in overview["routes"]] == [
+        ("mimo-chat", "chat_completions"),
+    ]
+    mimo = next(
+        model for model in overview["models"] if model["alias"] == "mimo-flash"
+    )
+    assert mimo["protocol"] == "chat_completions"
+    assert mimo["protocols"] == ["chat_completions"]
+    assert mimo["route"] == "mimo-chat"
 
 
 def test_set_model_switches_routes_and_persists(
@@ -74,8 +99,8 @@ def test_set_model_switches_routes_and_persists(
     assert harness.model.model == "deepseek-flash"
     assert [(route.provider, route.model) for route in harness.route_plan.routes] == [
         ("deepseek-chat", "deepseek-flash"),
-        ("deepseek", "deepseek-flash"),
     ]
+    assert overview["protocol"] == "chat_completions"
 
     saved = json.loads(
         (tmp_path / "data" / "settings.json").read_text(encoding="utf-8")
@@ -164,7 +189,6 @@ def test_session_model_is_isolated_and_persisted(
     assert model.alias == "deepseek-flash"
     assert [(route.provider, route.model) for route in plan.routes] == [
         ("deepseek-chat", "deepseek-flash"),
-        ("deepseek", "deepseek-flash"),
     ]
     saved = json.loads(
         (tmp_path / "data" / "settings.json").read_text(encoding="utf-8")
@@ -240,3 +264,95 @@ def test_routes_expose_models_and_map_errors(
         ).status_code
         == 409
     )
+
+
+def test_fallback_model_route_and_summary(tmp_path: Path, monkeypatch) -> None:
+    harness, _record = make_harness(
+        tmp_path, monkeypatch, fallback_alias="deepseek-flash"
+    )
+    routes = harness.route_plan.routes
+    assert [(route.provider, route.model) for route in routes] == [
+        ("mimo-chat", "mimo-v2.6-flash"),
+        ("deepseek-chat", "deepseek-flash"),
+    ]
+    summary = harness.route_summary()
+    assert summary["protocol"] == "chat_completions"
+    assert summary["fallback"] == ""
+    assert summary["fallback_model"] == "deepseek-flash"
+    assert summary["protocol_requested"] == "chat_completions"
+    assert summary["protocol_fallback_reason"] == ""
+    assert [(item["route"], item["protocol"]) for item in summary["routes"]] == [
+        ("mimo-chat", "chat_completions"),
+        ("deepseek-chat", "chat_completions"),
+    ]
+    overview = harness.models_overview()
+    assert overview["fallback_model"] == "deepseek-flash"
+    assert overview["routes"] == summary["routes"]
+
+
+def test_responses_override_is_skipped_for_agent_capabilities(
+    tmp_path: Path, monkeypatch
+) -> None:
+    harness, _record = make_harness(
+        tmp_path, monkeypatch, mimo_protocol="responses"
+    )
+    assert [
+        (route.provider, route.model)
+        for route in harness.route_plan.routes
+    ] == [("mimo-chat", "mimo-v2.6-flash")]
+    summary = harness.route_summary()
+    assert summary["protocol"] == "chat_completions"
+    assert summary["protocol_requested"] == "responses"
+    assert "responses skipped" in summary["protocol_fallback_reason"]
+    assert "reasoning_replay" in summary["protocol_fallback_reason"]
+    assert (
+        next(
+            route["route"]
+            for route in summary["routes"]
+            if route["alias"] == "mimo-flash"
+        )
+        == "mimo-chat"
+    )
+
+
+def test_global_protocol_override_is_preference_not_unsafe_selection(
+    tmp_path: Path, monkeypatch
+) -> None:
+    harness, _record = make_harness(
+        tmp_path, monkeypatch, global_protocol="responses"
+    )
+    summary = harness.route_summary()
+    assert summary["protocol"] == "chat_completions"
+    assert summary["protocol_requested"] == "responses"
+    assert "reasoning_replay" in summary["protocol_fallback_reason"]
+
+
+def test_unknown_protocol_override_is_rejected(
+    tmp_path: Path, monkeypatch
+) -> None:
+    with pytest.raises(ValueError, match="unsupported protocol"):
+        make_harness(tmp_path, monkeypatch, mimo_protocol="bogus")
+
+
+def test_health_reports_actual_route_summary(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from bookfriend import server
+
+    harness, _record = make_harness(
+        tmp_path, monkeypatch, fallback_alias="deepseek-flash"
+    )
+    monkeypatch.setattr(server, "production_harness", harness)
+    data = server.health()
+    assert data["model"] == "mimo-flash"
+    assert data["provider"] == "mimo"
+    assert data["protocol"] == "chat_completions"
+    assert data["fallback"] == ""
+    assert data["fallback_model"] == "deepseek-flash"
+    assert data["protocol_requested"] == "chat_completions"
+    assert data["protocol_fallback_reason"] == ""
+    assert [(item["route"], item["protocol"]) for item in data["routes"]] == [
+        ("mimo-chat", "chat_completions"),
+        ("deepseek-chat", "chat_completions"),
+    ]
+    assert data["api_key_configured"] is True

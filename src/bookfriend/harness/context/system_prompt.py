@@ -44,6 +44,7 @@ class PromptContext:
     text: str | Callable[[AssembleContext], str]
     required: bool = False
     interpolate: bool = True
+    channel: str = ""
 
 
 @dataclass
@@ -105,6 +106,7 @@ class SystemPrompt:
         order: int = 0,
         required: bool = False,
         interpolate: bool = True,
+        channel: str = "",
     ) -> Callable[[], None]:
         if not name:
             raise ValueError("context name must not be empty")
@@ -114,6 +116,7 @@ class SystemPrompt:
             text=text,
             required=required,
             interpolate=interpolate,
+            channel=channel,
         )
         self._counter += 1
         key = self._counter
@@ -255,14 +258,21 @@ class SystemPrompt:
 
         ctx = AssembleContext(session, turn, step, ordered_tools, values)
         contexts: list[tuple[str, str]] = []
+        grouped: dict[str, list[tuple[str, str]]] = {}
         for _key, context in sorted(self._contexts, key=lambda item: (item[1].order, item[0])):
             if suppress and not context.required:
                 continue
             text = context.text(ctx) if callable(context.text) else context.text
             if context.interpolate:
                 text = self._interpolate(text, values)
+            channel_items = grouped.setdefault(context.channel, [])
             if text.strip():
-                contexts.append((context.name, text.strip()))
+                item = (context.name, text.strip())
+                contexts.append(item)
+                channel_items.append(item)
+        context_groups = tuple(
+            (channel, tuple(items)) for channel, items in grouped.items()
+        )
 
         def system_updates(retry: bool) -> SystemUpdate:
             current = read_admission(session)
@@ -278,6 +288,7 @@ class SystemPrompt:
         return PromptAssembly(
             system_messages=(),
             contexts=tuple(contexts),
+            context_groups=context_groups,
             sections=tuple(rendered_sections),
             tools=ordered_tools,
             complete=any(section.complete for section in raw_sections),

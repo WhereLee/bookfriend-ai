@@ -297,6 +297,7 @@ class DomainPackRegistry:
                             order=context.order,
                             required=context.required,
                             interpolate=context.interpolate,
+                            channel=context.channel,
                         )
                     )
                 if order:
