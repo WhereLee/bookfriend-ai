@@ -36,6 +36,7 @@ def read_child_events(harness, child_id: str):
 
 def test_research_enabled_default_off_controls_tool_filter(tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("BOOKFRIEND_ENABLE_RESEARCH", raising=False)
+    monkeypatch.setenv("BOOKFRIEND_ENABLE_WEB_SEARCH", "on")
     harness, _record, _adapter = make_runtime(tmp_path / "off", [], None)
     try:
         session_id = harness.create_session("book-1")["id"]

@@ -36,7 +36,7 @@ _FALSE_VALUES = frozenset({"0", "off", "false", "no"})
 _WEB_SEARCH_DEFAULT_QUERY_CHARS = 500
 _WEB_SEARCH_DEFAULT_OUTPUT_CHARS = 6000
 _WEB_SEARCH_DEFAULT_RESPONSE_BYTES = 2 * 1024 * 1024
-_WEB_SEARCH_DEFAULT_CALLS_PER_TURN = 4
+_WEB_SEARCH_DEFAULT_CALLS_PER_TURN = 2
 _WEB_SEARCH_DEFAULT_TIMEOUT_S = 90.0
 _RESEARCH_DEFAULT_TIMEOUT_S = 95.0
 _WEB_SEARCH_DEFAULT_SOURCES = 8
@@ -63,17 +63,17 @@ _TOOL_TIMEOUTS: dict[str, float] = {
 def web_search_enabled() -> bool:
     raw = os.environ.get(_WEB_SEARCH_ENV, "").strip().lower()
     if not raw:
-        return True
+        return False
     if raw in _FALSE_VALUES:
         return False
     if raw in _TRUE_VALUES:
         return True
     log.warning(
-        "invalid %s=%r; defaulting to on (only explicit off disables it)",
+        "invalid %s=%r; defaulting to off (set on to enable)",
         _WEB_SEARCH_ENV,
         raw,
     )
-    return True
+    return False
 
 
 def _env_positive_int(name: str, default: int) -> int:
@@ -509,7 +509,7 @@ def _run_web_search(
 ) -> Any:
     if not web_search_enabled():
         raise ToolRuntimeError(
-            "web_search is disabled (BOOKFRIEND_ENABLE_WEB_SEARCH=off)",
+            "web_search is disabled (set BOOKFRIEND_ENABLE_WEB_SEARCH=on to enable)",
             TOOL_DENIED,
             name="WebSearchDisabledError",
         )

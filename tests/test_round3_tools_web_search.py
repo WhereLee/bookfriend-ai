@@ -163,10 +163,25 @@ def context(events=None, timeout_s=None):
     )
 
 
-def test_web_search_defaults_on_with_timeout_and_limits(monkeypatch) -> None:
+def test_web_search_defaults_off_and_enables_with_timeout_and_limits(monkeypatch) -> None:
     monkeypatch.delenv("BOOKFRIEND_ENABLE_WEB_SEARCH", raising=False)
-    assert web_search_enabled() is True
+    assert web_search_enabled() is False
     assert "web_search" in [spec.name for spec in NOVEL_TOOL_SPECS]
+    assert "web_search" not in [
+        tool.name for tool in build_novel_pack(stub_host()).tools
+    ]
+    assert "web_search" not in [
+        spec["function"]["name"] for spec in book_tool_schemas()
+    ]
+    offline = BookTools(StubBook(), StubWeb(), StubUsage())
+    assert web_tool(offline) is None
+    assert "error" in offline.execute("web_search", {"query": "x"})
+
+    monkeypatch.setenv("BOOKFRIEND_ENABLE_WEB_SEARCH", "maybe-invalid")
+    assert web_search_enabled() is False
+
+    monkeypatch.setenv("BOOKFRIEND_ENABLE_WEB_SEARCH", "on")
+    assert web_search_enabled() is True
     host = stub_host()
     pack = build_novel_pack(host)
     names = [tool.name for tool in pack.tools]
@@ -195,6 +210,7 @@ def test_web_search_defaults_on_with_timeout_and_limits(monkeypatch) -> None:
 
 
 def test_web_search_env_limits_query_output_and_normalizes(monkeypatch) -> None:
+    monkeypatch.setenv("BOOKFRIEND_ENABLE_WEB_SEARCH", "on")
     monkeypatch.setenv("BOOKFRIEND_WEB_SEARCH_MAX_QUERY_CHARS", "10")
     monkeypatch.setenv("BOOKFRIEND_WEB_SEARCH_MAX_OUTPUT_CHARS", "20")
     monkeypatch.setenv("BOOKFRIEND_WEB_SEARCH_MAX_CALLS_PER_TURN", "5")
@@ -268,7 +284,7 @@ def test_web_search_off_hides_from_table_and_refuses_execution(monkeypatch) -> N
 
 
 def test_web_search_per_turn_call_limit_and_turn_reset(monkeypatch) -> None:
-    monkeypatch.setenv("BOOKFRIEND_WEB_SEARCH_MAX_CALLS_PER_TURN", "2")
+    monkeypatch.setenv("BOOKFRIEND_ENABLE_WEB_SEARCH", "on")
     web = StubWeb()
     usage = StubUsage()
     tools = BookTools(StubBook(), web, usage)
@@ -295,9 +311,30 @@ def test_web_search_per_turn_call_limit_and_turn_reset(monkeypatch) -> None:
     assert usage.web_calls == 3
 
 
+def test_web_search_call_limit_env_override(monkeypatch) -> None:
+    monkeypatch.setenv("BOOKFRIEND_ENABLE_WEB_SEARCH", "on")
+    monkeypatch.setenv("BOOKFRIEND_WEB_SEARCH_MAX_CALLS_PER_TURN", "3")
+    web = StubWeb()
+    usage = StubUsage()
+    tools = BookTools(StubBook(), web, usage)
+    tool = web_tool(tools)
+    assert tool is not None
+    events: list[SimpleNamespace] = [SimpleNamespace(type="turn/start", data={})]
+    for _ in range(3):
+        events.append(SimpleNamespace(type="tool/call", data={"name": "web_search"}))
+        tool.execute({"query": "q"}, context(events=events))
+    events.append(SimpleNamespace(type="tool/call", data={"name": "web_search"}))
+    with pytest.raises(ToolRuntimeError) as excinfo:
+        tool.execute({"query": "q"}, context(events=events))
+    assert excinfo.value.code == TOOL_DENIED
+    assert excinfo.value.name == "WebSearchLimitError"
+    assert usage.web_calls == 3
+
+
 def test_tool_web_search_forwards_cancel_timeout_and_runs_through_pipeline(
     monkeypatch,
 ) -> None:
+    monkeypatch.setenv("BOOKFRIEND_ENABLE_WEB_SEARCH", "on")
     captured: dict = {}
 
     def fake_urlopen(request, timeout):
@@ -453,6 +490,7 @@ def test_web_search_timeout_and_response_size_bounds(monkeypatch) -> None:
 
 
 def test_web_search_tool_timeout_returns_tool_timeout(monkeypatch) -> None:
+    monkeypatch.setenv("BOOKFRIEND_ENABLE_WEB_SEARCH", "on")
     monkeypatch.setenv("BOOKFRIEND_WEB_SEARCH_TIMEOUT_S", "0.15")
     release = threading.Event()
 
@@ -488,6 +526,7 @@ def test_web_search_tool_timeout_returns_tool_timeout(monkeypatch) -> None:
 
 
 def test_web_search_tool_cancel_returns_aborted(monkeypatch) -> None:
+    monkeypatch.setenv("BOOKFRIEND_ENABLE_WEB_SEARCH", "on")
     monkeypatch.setenv("BOOKFRIEND_WEB_SEARCH_TIMEOUT_S", "5")
     started = threading.Event()
     release = threading.Event()

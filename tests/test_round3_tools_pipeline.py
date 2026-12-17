@@ -223,7 +223,8 @@ def test_cancelled_batch_settles_late_dispatch_only_once() -> None:
     assert post_calls == ["post"]
 
 
-def test_production_io_tools_declare_explicit_timeouts() -> None:
+def test_production_io_tools_declare_explicit_timeouts(monkeypatch) -> None:
+    monkeypatch.setenv("BOOKFRIEND_ENABLE_WEB_SEARCH", "on")
     from types import SimpleNamespace
 
     from bookfriend.domains.novel.pack import build_novel_pack

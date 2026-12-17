@@ -749,7 +749,9 @@ def test_smoke_tools_execute_with_schema_valid_outputs() -> None:
     assert BOOK_TOOL_SCHEMAS[0]["function"]["name"] == "list_chapters"
 
 
-def test_novel_pack_matches_production_schemas() -> None:
+def test_novel_pack_matches_production_schemas(monkeypatch) -> None:
+    monkeypatch.setenv("BOOKFRIEND_ENABLE_WEB_SEARCH", "on")
+
     class StubBook:
         title = "测试书"
 
@@ -769,12 +771,13 @@ def test_novel_pack_matches_production_schemas() -> None:
 
     pack = build_novel_pack(StubHost())
     names = [tool.name for tool in pack.tools]
+    schemas = book_tool_schemas()
     assert names == [spec.name for spec in NOVEL_TOOL_SPECS]
-    assert [item["function"]["name"] for item in BOOK_TOOL_SCHEMAS] == names
-    assert [item["function"]["description"] for item in BOOK_TOOL_SCHEMAS] == [
+    assert [item["function"]["name"] for item in schemas] == names
+    assert [item["function"]["description"] for item in schemas] == [
         spec.description for spec in NOVEL_TOOL_SPECS
     ]
-    assert [item["function"]["parameters"] for item in BOOK_TOOL_SCHEMAS] == [
+    assert [item["function"]["parameters"] for item in schemas] == [
         spec.parameters for spec in NOVEL_TOOL_SPECS
     ]
     assert pack.policies is not None
@@ -864,7 +867,8 @@ def test_booktools_dispatches_through_the_registry() -> None:
     assert tools.execute("stats", {"pattern": "x"}) == sentinel
 
 
-def test_booktools_dispatches_every_tool_through_the_registry() -> None:
+def test_booktools_dispatches_every_tool_through_the_registry(monkeypatch) -> None:
+    monkeypatch.setenv("BOOKFRIEND_ENABLE_WEB_SEARCH", "on")
     tools = BookTools(StubBook(), None, StubUsage())
     names = [spec.name for spec in NOVEL_TOOL_SPECS]
     for name in names:
@@ -886,7 +890,8 @@ class StubWeb:
         return {"query": query, "brief": "brief", "sources": [], "web_usage": {}}
 
 
-def test_booktools_capability_branches_and_web_search() -> None:
+def test_booktools_capability_branches_and_web_search(monkeypatch) -> None:
+    monkeypatch.setenv("BOOKFRIEND_ENABLE_WEB_SEARCH", "on")
     tools = BookTools(StubBook(), None, StubUsage())
     assert tools.execute("ask_user", {"question": "q"}) == {
         "ask": {"question": "q", "options": []}
