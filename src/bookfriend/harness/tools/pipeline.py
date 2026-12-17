@@ -53,8 +53,10 @@ from .types import (
     ToolExecution,
     ToolResult,
     ToolRunContext,
+    bind_tool_context,
     exception_failure,
     failure_result,
+    reset_tool_context,
 )
 
 _CALL_VIEWS = (GenericCallView, TerminalCallView, DiffCallView)
@@ -69,6 +71,7 @@ _RESULT_VIEWS = (
 )
 
 _BODY_DRAIN_GRACE_S = 0.5
+_BODY_POLL_S = 0.05
 
 
 class _BodyTimeout(Exception):
@@ -149,6 +152,9 @@ class PreparedToolCall:
     call_view: Any | None = None
     _settled: Any | None = field(
         default=None, init=False, repr=False, compare=False
+    )
+    _settle_lock: Any | None = field(
+        default_factory=threading.Lock, init=False, repr=False, compare=False
     )
 
 
@@ -327,6 +333,7 @@ class ToolPipeline:
             arguments=prepared.execution.arguments,
             cancel=tracker.combined,
             agent=self.agent,
+            timeout_s=timeout_s,
         )
         try:
             if tracker.caller_won:
@@ -337,16 +344,22 @@ class ToolPipeline:
                     _timeout_result(prepared, timeout_s),
                 )
             try:
-                if timeout_s is None:
-                    value = definition.execute(prepared.execution.arguments, context)
-                else:
-                    value = _run_with_timeout(
-                        definition,
-                        prepared.execution.arguments,
-                        context,
-                        timeout_s,
-                        tracker,
-                    )
+                context_token = bind_tool_context(context)
+                try:
+                    if timeout_s is None:
+                        value = definition.execute(
+                            prepared.execution.arguments, context
+                        )
+                    else:
+                        value = _run_with_timeout(
+                            definition,
+                            prepared.execution.arguments,
+                            context,
+                            timeout_s,
+                            tracker,
+                        )
+                finally:
+                    reset_tool_context(context_token)
             except _BodyAborted as signal:
                 if signal.invoked:
                     return self._finish(prepared, _aborted_result(prepared))
@@ -496,6 +509,9 @@ class ToolPipeline:
             "tool call aborted before dispatch",
             name="AbortError",
         )
+
+    def aborted_result(self, prepared: PreparedToolCall) -> ToolResult:
+        return self._finish(prepared, _aborted_result(prepared))
 
     def internal_failure(self, call: ToolCallBlock, error: BaseException) -> ToolResult:
         failure = exception_failure(error)
@@ -651,50 +667,51 @@ class ToolPipeline:
         prepared: PreparedToolCall,
         result: ToolResult,
     ) -> ToolResult:
-        settled = prepared._settled
-        if settled is not None:
-            return settled
-        definition = prepared.execution.definition
-        contexts: tuple[dict[str, Any], ...] = ()
-        concludes = False
-        if self.post_execute is not None:
-            try:
-                decision = self.post_execute(prepared.execution, result)
-            except Exception:
-                decision = None
-            if isinstance(decision, PostToolDecision):
-                contexts = tuple(decision.additional_contexts)
-                concludes = decision.concludes_turn and not result.is_error
-        if definition.present_result is None:
-            final = replace(
-                result,
-                call_view=prepared.call_view,
-                additional_contexts=contexts,
-                concludes_turn=concludes,
-            )
-        else:
-            try:
-                view = definition.present_result(
-                    prepared.execution.arguments,
+        with prepared._settle_lock:
+            settled = prepared._settled
+            if settled is not None:
+                return settled
+            definition = prepared.execution.definition
+            contexts: tuple[dict[str, Any], ...] = ()
+            concludes = False
+            if self.post_execute is not None:
+                try:
+                    decision = self.post_execute(prepared.execution, result)
+                except Exception:
+                    decision = None
+                if isinstance(decision, PostToolDecision):
+                    contexts = tuple(decision.additional_contexts)
+                    concludes = decision.concludes_turn and not result.is_error
+            if definition.present_result is None:
+                final = replace(
                     result,
+                    call_view=prepared.call_view,
+                    additional_contexts=contexts,
+                    concludes_turn=concludes,
                 )
-            except Exception:
-                view = None
-            try:
-                valid_view = view is not None and isinstance(view, _RESULT_VIEWS)
-            except Exception:
-                valid_view = False
-            if not valid_view:
-                view = None
-            final = replace(
-                result,
-                call_view=prepared.call_view,
-                result_view=view,
-                additional_contexts=contexts,
-                concludes_turn=concludes,
-            )
-        object.__setattr__(prepared, "_settled", final)
-        return final
+            else:
+                try:
+                    view = definition.present_result(
+                        prepared.execution.arguments,
+                        result,
+                    )
+                except Exception:
+                    view = None
+                try:
+                    valid_view = view is not None and isinstance(view, _RESULT_VIEWS)
+                except Exception:
+                    valid_view = False
+                if not valid_view:
+                    view = None
+                final = replace(
+                    result,
+                    call_view=prepared.call_view,
+                    result_view=view,
+                    additional_contexts=contexts,
+                    concludes_turn=concludes,
+                )
+            object.__setattr__(prepared, "_settled", final)
+            return final
 
     @staticmethod
     def _present_call(definition: ToolDefinition, arguments: Mapping[str, Any]):
@@ -731,35 +748,47 @@ def _run_with_timeout(
     if tracker.timeout_won:
         raise _BodyTimeout
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="harness-tool")
-    future = executor.submit(definition.execute, arguments, context)
+
+    def run_body() -> Any:
+        token = bind_tool_context(context)
+        try:
+            return definition.execute(arguments, context)
+        finally:
+            reset_tool_context(token)
+
+    future = executor.submit(run_body)
     drained = False
     try:
-        try:
-            value = future.result(timeout=timeout_s)
-        except (FutureTimeoutError, TimeoutError) as exc:
-            if future.done():
-                drained = True
-                return future.result()
-            if tracker.deadline is not None:
-                tracker.deadline.cancel(CancelReason.DEADLINE)
-            context.cancel.cancel(CancelReason.DEADLINE)
-            body_error: BaseException | None = None
+        while True:
             try:
-                future.result(timeout=_BODY_DRAIN_GRACE_S)
-                drained = True
+                value = future.result(timeout=_BODY_POLL_S)
             except (FutureTimeoutError, TimeoutError):
-                drained = False
-            except Exception as error:
+                if future.done():
+                    drained = True
+                    return future.result()
+                if not tracker.combined.cancelled:
+                    continue
+                break
+            else:
                 drained = True
-                body_error = error
-            if tracker.caller_won:
-                if body_error is not None:
-                    raise body_error from exc
-                raise _BodyAborted(True) from exc
-            raise _BodyTimeout from exc
-        else:
+                return value
+        if tracker.deadline is not None:
+            tracker.deadline.cancel(CancelReason.DEADLINE)
+        context.cancel.cancel(CancelReason.DEADLINE)
+        body_error: BaseException | None = None
+        try:
+            future.result(timeout=_BODY_DRAIN_GRACE_S)
             drained = True
-            return value
+        except (FutureTimeoutError, TimeoutError):
+            drained = False
+        except Exception as error:
+            drained = True
+            body_error = error
+        if tracker.caller_won:
+            if body_error is not None:
+                raise body_error
+            raise _BodyAborted(True)
+        raise _BodyTimeout
     finally:
         executor.shutdown(wait=drained, cancel_futures=not drained)
 

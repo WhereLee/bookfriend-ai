@@ -69,8 +69,11 @@ from .types import (
     ToolOutput,
     ToolResult,
     ToolRunContext,
+    bind_tool_context,
+    current_tool_context,
     exception_failure,
     failure_result,
+    reset_tool_context,
 )
 
 __all__ = [
@@ -132,11 +135,14 @@ __all__ = [
     "WebResultView",
     "assert_object_root",
     "assert_supported_schema",
+    "bind_tool_context",
+    "current_tool_context",
     "exception_failure",
     "execute_tool_batch",
     "failure_result",
     "freeze_json",
     "parse_tool_arguments",
+    "reset_tool_context",
     "snapshot_json",
     "validate_schema_value",
 ]

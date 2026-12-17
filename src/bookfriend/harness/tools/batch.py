@@ -1,6 +1,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Callable, Sequence
@@ -9,6 +11,9 @@ from ..llm.cancel import CancelToken
 from ..llm.types import ToolCallBlock
 from .pipeline import PreparedToolCall, ToolPipeline
 from .types import ToolResult
+
+_BATCH_CANCEL_GRACE_S = 1.0
+_BATCH_POLL_S = 0.02
 
 
 @dataclass(frozen=True)
@@ -137,27 +142,84 @@ def execute_tool_batch(
             dispatched.append((position, slot))
         settled: dict[int, ToolResult] = {}
         if dispatched:
-            with ThreadPoolExecutor(
+            executor = ThreadPoolExecutor(
                 max_workers=len(dispatched),
                 thread_name_prefix="harness-tool-batch",
-            ) as executor:
-                futures = {
-                    position: executor.submit(pipeline.dispatch, slot, cancel)
-                    for position, slot in dispatched
-                }
-                for position, future in futures.items():
-                    try:
-                        settled[position] = future.result()
-                    except Exception as error:
+            )
+            wake = threading.Event()
+
+            def on_complete(_future: object) -> None:
+                wake.set()
+
+            futures = {
+                position: executor.submit(pipeline.dispatch, slot, cancel)
+                for position, slot in dispatched
+            }
+            for future in futures.values():
+                future.add_done_callback(on_complete)
+            remove_cancel = (
+                cancel.add_callback(wake.set) if cancel is not None else None
+            )
+            inflight = dict(futures)
+            cancel_deadline: float | None = None
+            try:
+                while inflight:
+                    for position in list(inflight):
+                        future = inflight[position]
+                        if not future.done():
+                            continue
+                        inflight.pop(position)
                         slot = slots[position]
-                        if not isinstance(slot, PreparedToolCall):
-                            raise TypeError(
-                                "dispatched tool batch slot is not prepared"
-                            ) from error
+                        try:
+                            settled[position] = future.result()
+                        except Exception as error:
+                            if not isinstance(slot, PreparedToolCall):
+                                raise TypeError(
+                                    "dispatched tool batch slot is not prepared"
+                                ) from error
+                            settled[position] = pipeline.internal_failure(
+                                slot.execution.call,
+                                error,
+                            )
+                    if not inflight:
+                        break
+                    if cancel is not None and cancel.cancelled:
+                        if cancel_deadline is None:
+                            cancel_deadline = time.monotonic() + _BATCH_CANCEL_GRACE_S
+                        if time.monotonic() >= cancel_deadline:
+                            break
+                    wake.wait(_BATCH_POLL_S)
+                    wake.clear()
+                for position in list(inflight):
+                    slot = slots[position]
+                    if not isinstance(slot, PreparedToolCall):
+                        raise TypeError(
+                            "dispatched tool batch slot is not prepared"
+                        )
+                    future = inflight[position]
+                    if future.done():
+                        try:
+                            settled[position] = future.result()
+                        except Exception as error:
+                            settled[position] = pipeline.internal_failure(
+                                slot.execution.call,
+                                error,
+                            )
+                    elif cancel is not None and cancel.cancelled:
+                        settled[position] = pipeline.aborted_result(slot)
+                    else:
                         settled[position] = pipeline.internal_failure(
                             slot.execution.call,
-                            error,
+                            TimeoutError(
+                                "tool batch timed out waiting for tool result"
+                            ),
                         )
+            finally:
+                if remove_cancel is not None:
+                    remove_cancel()
+                executor.shutdown(
+                    wait=not inflight, cancel_futures=bool(inflight)
+                )
         for position, slot in enumerate(slots):
             if isinstance(slot, ToolResult):
                 settle(slot)

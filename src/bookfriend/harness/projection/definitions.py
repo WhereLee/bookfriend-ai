@@ -43,6 +43,19 @@ def _is_context_message(message: dict[str, Any]) -> bool:
     )
 
 
+def _visible_append_message(event: SessionEvent) -> dict[str, Any] | None:
+    if not is_append_surface_event(event):
+        return None
+    if event.type in {"system/message", "developer/message"}:
+        return None
+    message = derive_event_message(event)
+    if message is None:
+        return None
+    if event.type == "user/message" and _is_context_message(message):
+        return None
+    return message
+
+
 def _attach_citations(state: list[dict], event: SessionEvent) -> list[dict]:
     message_seq = int(event.data.get("messageSeq", 0))
     raw = event.data.get("rawCitations")
@@ -147,14 +160,8 @@ class TranscriptProjection:
                     item["turnStatus"] = status
                 updated.append(item)
             return updated
-        if not is_append_surface_event(event):
-            return state
-        if event.type in {"system/message", "developer/message"}:
-            return state
-        message = derive_event_message(event)
+        message = _visible_append_message(event)
         if message is None:
-            return state
-        if event.type == "user/message" and _is_context_message(message):
             return state
         entry = {
             "seq": event.seq,
@@ -214,19 +221,23 @@ class SessionListProjection:
         elif event.type == "turn/end":
             next_state["active_turn"] = 0
             next_state["status"] = _status(event)
-        elif event.type == "user/message":
-            next_state["user_message_count"] += 1
-            next_state["message_count"] += 1
-            if not next_state.get("title"):
-                text = message_text(event.data).strip()
-                if text:
-                    next_state["title"] = " ".join(text.split())[:28]
-        elif event.type == "assistant/message":
-            next_state["assistant_message_count"] += 1
-            next_state["message_count"] += 1
-        elif event.type == "tool/result":
-            next_state["tool_result_count"] += 1
-            next_state["message_count"] += 1
+        else:
+            message = _visible_append_message(event)
+            if message is None:
+                return next_state
+            if event.type == "user/message":
+                next_state["user_message_count"] += 1
+                next_state["message_count"] += 1
+                if not next_state.get("title"):
+                    text = message_text(message).strip()
+                    if text:
+                        next_state["title"] = " ".join(text.split())[:28]
+            elif event.type == "assistant/message":
+                next_state["assistant_message_count"] += 1
+                next_state["message_count"] += 1
+            elif event.type == "tool/result":
+                next_state["tool_result_count"] += 1
+                next_state["message_count"] += 1
         return next_state
 
     def view(self, state: dict[str, Any]) -> dict[str, Any]:

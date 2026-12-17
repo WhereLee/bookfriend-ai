@@ -36,6 +36,14 @@ def now_ms() -> int:
     return int(time.time() * 1000)
 
 
+def _missing_source_seqs(sources: Iterable[int], available: int) -> list[int]:
+    return sorted({seq for seq in sources if seq < 0 or seq >= available})
+
+
+def _needs_surface_probe(event: SessionEvent) -> bool:
+    return event.surface_op is not None and event.surface_op.op != "append"
+
+
 class Session:
 
     def __init__(
@@ -60,14 +68,15 @@ class Session:
         self._closed = False
         self._close_error: BaseException | None = None
         self._listeners: list[Callable[[list[SessionEvent]], None]] = []
-        known_seqs: set[int] = set()
         for event in events:
             if event.seq != len(self._events):
                 raise SessionValidationError(
                     f"session events must be contiguous: expected {len(self._events)}, got {event.seq}"
                 )
             validate_event(event)
-            missing = set(event.source_event_seqs) - known_seqs
+            missing = _missing_source_seqs(
+                event.source_event_seqs, event.seq
+            )
             if missing:
                 raise SessionValidationError(
                     "source_event_seqs reference unknown events: "
@@ -75,7 +84,6 @@ class Session:
                 )
             self._events.append(event)
             self._surface.apply(event)
-            known_seqs.add(event.seq)
         if inherited_event_count > len(self._events):
             raise SessionValidationError(
                 "inherited_event_count exceeds the loaded event count"
@@ -220,11 +228,11 @@ class Session:
                 return []
             stamp = now_ms()
             candidates: list[SessionEvent] = []
-            known_seqs = {event.seq for event in self._events}
+            base = len(self._events)
             for index, item in enumerate(inputs):
                 data = json_value(item.data)
                 event = SessionEvent(
-                    seq=len(self._events) + index,
+                    seq=base + index,
                     time=stamp if item.time is None else int(item.time),
                     type=item.type,
                     data=data,
@@ -233,18 +241,20 @@ class Session:
                     ignorable=item.ignorable,
                 )
                 validate_event(event)
-                missing = set(event.source_event_seqs) - known_seqs
+                missing = _missing_source_seqs(
+                    event.source_event_seqs, event.seq
+                )
                 if missing:
                     raise SessionValidationError(
                         "source_event_seqs reference unknown events: "
                         + ", ".join(str(seq) for seq in sorted(missing))
                     )
                 candidates.append(event)
-                known_seqs.add(event.seq)
 
-            probe = SessionSurface(list(self._surface.nodes))
-            for event in candidates:
-                probe.apply(event)
+            if any(_needs_surface_probe(event) for event in candidates):
+                probe = SessionSurface(list(self._surface.nodes))
+                for event in candidates:
+                    probe.apply(event)
 
             if self._sink is not None:
                 self._sink.append(candidates)
@@ -261,23 +271,25 @@ class Session:
             self._assert_writable()
             if not events:
                 return
-            known_seqs = {event.seq for event in self._events}
+            base = len(self._events)
             for index, event in enumerate(events):
-                if event.seq != len(self._events) + index:
+                if event.seq != base + index:
                     raise SessionValidationError(
                         f"committed batch is not contiguous at {event.seq}"
                     )
                 validate_event(event)
-                missing = set(event.source_event_seqs) - known_seqs
+                missing = _missing_source_seqs(
+                    event.source_event_seqs, event.seq
+                )
                 if missing:
                     raise SessionValidationError(
                         "source_event_seqs reference unknown events: "
                         + ", ".join(str(seq) for seq in sorted(missing))
                     )
-                known_seqs.add(event.seq)
-            probe = SessionSurface(list(self._surface.nodes))
-            for event in events:
-                probe.apply(event)
+            if any(_needs_surface_probe(event) for event in events):
+                probe = SessionSurface(list(self._surface.nodes))
+                for event in events:
+                    probe.apply(event)
             if self._sink is not None:
                 self._sink.append(events)
             self._events.extend(events)
@@ -359,20 +371,32 @@ class Session:
         with self._lock:
             if self._closed:
                 return
+            error: BaseException | None = None
             if self._sink is not None:
                 try:
                     self._sink.flush()
+                except Exception as flush_error:
+                    error = flush_error
+                try:
                     self._sink.close()
-                except Exception as error:
-                    self._close_error = error
-                    log.warning(
-                        "session %s close failed; session stays open",
-                        self.id,
-                        exc_info=True,
-                    )
-                    raise
+                except Exception as close_error:
+                    if error is None:
+                        error = close_error
+                    else:
+                        log.warning(
+                            "session %s close failed after flush error",
+                            self.id,
+                            exc_info=True,
+                        )
             self._closed = True
-            self._close_error = None
+            self._close_error = error
+            if error is not None:
+                log.warning(
+                    "session %s close failed; session is closed",
+                    self.id,
+                    exc_info=(type(error), error, error.__traceback__),
+                )
+                raise error
 
     def __repr__(self) -> str:
         return f"Session(id={self.id!r}, seq={self.seq})"

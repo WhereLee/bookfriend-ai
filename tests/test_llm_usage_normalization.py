@@ -1213,17 +1213,18 @@ def test_responses_adapter_emits_capped_truncated_usage() -> None:
             },
         }
     )
-    chunks = list(
-        OpenAIResponsesAdapter(
+    chunks = []
+    with pytest.raises(LlmError) as info:
+        for chunk in OpenAIResponsesAdapter(
             _provider_config(), _FakeTransport(body)
-        ).stream(_options())
-    )
-    assert isinstance(chunks[-2], UsageChunk)
-    assert chunks[-2].usage == TokenUsage(
+        ).stream(_options()):
+            chunks.append(chunk)
+    assert info.value.failure.code == "EMPTY_RESPONSE"
+    assert isinstance(chunks[-1], UsageChunk)
+    assert chunks[-1].usage == TokenUsage(
         input_tokens=15,
         output_tokens=8,
         total_tokens=30,
         cache_read_tokens=7,
         reasoning_tokens=8,
     )
-    assert chunks[-1].reason.kind == "max-tokens"

@@ -437,6 +437,8 @@ class GenerateOptions:
     cancel: "CancelToken | None" = None
     session_id: str | None = None
     purpose: str | None = None
+    request_timeout_s: float | None = None
+    stream_idle_timeout_s: float | None = None
 
     def __post_init__(self) -> None:
         _require_str(self.provider, "provider")
@@ -472,6 +474,14 @@ class GenerateOptions:
             _require_str(self.session_id, "sessionId")
         if self.purpose is not None:
             _require_str(self.purpose, "purpose")
+        for name in ("request_timeout_s", "stream_idle_timeout_s"):
+            value = getattr(self, name)
+            if value is not None:
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise TypeError(f"{name} must be a number")
+                if not math.isfinite(float(value)) or float(value) <= 0:
+                    raise TypeError(f"{name} must be positive")
+                object.__setattr__(self, name, float(value))
 
 
 @dataclass(frozen=True)

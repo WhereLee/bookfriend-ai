@@ -75,22 +75,35 @@ class _UrllibResponse:
         headers = getattr(raw, "headers", None)
         self.headers = dict(headers.items()) if headers is not None else {}
         self._closed = False
+        self._close_lock = threading.Lock()
         self._remove_cancel = cancel.add_callback(self.close)
 
     def iter_bytes(self) -> Iterator[bytes]:
         try:
             while not self._cancel.cancelled:
+                if self._closed:
+                    raise TransportError(
+                        "HTTP stream was closed before completion",
+                        "cancelled",
+                    )
+                raw = self._raw
                 try:
-                    reader = getattr(self._raw, "read1", None)
+                    reader = getattr(raw, "read1", None)
                     chunk = (
                         reader(8192)
                         if callable(reader)
-                        else self._raw.read(8192)
+                        else raw.read(8192)
                     )
                 except (TimeoutError, socket.timeout) as exc:
                     raise TransportError("HTTP stream read timed out", "timeout") from exc
+                except (AttributeError, ValueError) as exc:
+                    if self._cancel.cancelled or self._closed:
+                        raise TransportError(
+                            "HTTP stream was cancelled", "cancelled"
+                        ) from exc
+                    raise TransportError("HTTP stream failed", "network") from exc
                 except OSError as exc:
-                    if self._cancel.cancelled:
+                    if self._cancel.cancelled or self._closed:
                         raise TransportError("HTTP stream was cancelled", "cancelled") from exc
                     raise TransportError("HTTP stream failed", "network") from exc
                 if not chunk:
@@ -101,13 +114,16 @@ class _UrllibResponse:
             self.close()
 
     def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        self._remove_cancel()
+        with self._close_lock:
+            if self._closed:
+                return
+            self._closed = True
+        remove_cancel = getattr(self, "_remove_cancel", None)
+        if remove_cancel is not None:
+            remove_cancel()
         try:
             self._raw.close()
-        except OSError:
+        except (OSError, AttributeError, ValueError):
             pass
 
 

@@ -17,6 +17,7 @@ from .persistence import SessionAccess, SessionHandle, SessionLease, SessionPers
 from .repair import (
     TOOL_NOT_STARTED,
     TOOL_OUTCOME_UNKNOWN,
+    OpenTurnRepair,
     ToolCallRecovery,
     interrupted_turn_closers,
     open_turn_closers,
@@ -41,6 +42,7 @@ __all__ = [
     "EventInput",
     "InProcessLeaseManager",
     "JsonlSessionPersistence",
+    "OpenTurnRepair",
     "Session",
     "SessionAccess",
     "SessionEvent",

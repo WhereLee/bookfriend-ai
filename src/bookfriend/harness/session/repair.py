@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Iterable, Literal
 
 from .events import validate_event
@@ -10,6 +11,29 @@ TOOL_NOT_STARTED = "TOOL_NOT_STARTED"
 TOOL_OUTCOME_UNKNOWN = "TOOL_OUTCOME_UNKNOWN"
 
 OpenTurnCloseCause = Literal["interrupted", "forked"]
+OpenTurnRepairStatus = Literal[
+    "clean",
+    "repaired",
+    "missing",
+    "torn",
+    "busy",
+    "unreadable",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class OpenTurnRepair:
+    session_id: str
+    status: OpenTurnRepairStatus
+    closers: tuple[SessionEvent, ...] = ()
+
+    @property
+    def repaired(self) -> bool:
+        return self.status == "repaired"
+
+    @property
+    def appended(self) -> int:
+        return len(self.closers) if self.status == "repaired" else 0
 
 _CLOSER_TEXT = {
     "interrupted": {
@@ -191,6 +215,8 @@ __all__ = [
     "TOOL_NOT_STARTED",
     "TOOL_OUTCOME_UNKNOWN",
     "OpenTurnCloseCause",
+    "OpenTurnRepair",
+    "OpenTurnRepairStatus",
     "ToolCallRecovery",
     "interrupted_turn_closers",
     "open_turn_closers",

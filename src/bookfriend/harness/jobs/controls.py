@@ -22,6 +22,8 @@ from .types import JobError, is_terminal
 
 WAIT_DEFAULT_MS = 30_000
 WAIT_CAP_MS = 600_000
+JOB_OUTPUT_TIMEOUT_S = WAIT_CAP_MS / 1000 + 5.0
+JOB_CONTROL_TIMEOUT_S = 10.0
 
 JOBS_PROMPT_TEXT = (
     "Track every background job id you start. You are notified in-session when "
@@ -321,6 +323,7 @@ def register_job_tools(
             },
             output=jobs_output,
             execute=job_output_execute,
+            timeout_s=JOB_OUTPUT_TIMEOUT_S,
         )
     )
     tools.register(
@@ -337,6 +340,7 @@ def register_job_tools(
             ),
             execute=job_list_execute,
             concurrency_safe=lambda _args: True,
+            timeout_s=JOB_CONTROL_TIMEOUT_S,
         )
     )
     tools.register(
@@ -360,6 +364,7 @@ def register_job_tools(
             },
             output=jobs_kill_output,
             execute=job_kill_execute,
+            timeout_s=JOB_CONTROL_TIMEOUT_S,
         )
     )
 

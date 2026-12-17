@@ -51,6 +51,10 @@ class MetricsStore:
         self._lock = threading.Lock()
         self._recent: deque[TurnMetrics] = deque(maxlen=max_recent)
         self._totals: Counter[str] = Counter()
+        self._circuit: object | None = None
+
+    def bind_circuit(self, circuit: object | None) -> None:
+        self._circuit = circuit
 
     def record(self, item: TurnMetrics) -> None:
         with self._lock:
@@ -83,6 +87,15 @@ class MetricsStore:
         ttft = [item.ttft_ms for item in recent if item.ttft_ms > 0]
         llm_calls = [item.llm_calls for item in recent]
         tool_calls = [item.tool_calls for item in recent]
+        llm = llm_counters()
+        circuits = circuit_snapshot()
+        circuit = self._circuit
+        if circuit is not None:
+            try:
+                llm.update(circuit.counters())
+                circuits = circuit.snapshot()
+            except Exception:
+                pass
         return {
             "totals": totals,
             "recent_count": len(recent),
@@ -104,8 +117,8 @@ class MetricsStore:
                     else 0
                 ),
             },
-            "llm": llm_counters(),
-            "circuits": circuit_snapshot(),
+            "llm": llm,
+            "circuits": circuits,
             "mux": outbox_metrics(),
             "recent": [asdict(item) for item in recent[-20:]],
         }

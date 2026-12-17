@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
@@ -265,6 +266,24 @@ class ToolRunContext:
     arguments: Mapping[str, Any]
     cancel: CancelToken
     agent: Any | None = None
+    timeout_s: float | None = None
+
+
+_CURRENT_TOOL_CONTEXT: ContextVar[ToolRunContext | None] = ContextVar(
+    "bookfriend_current_tool_context", default=None
+)
+
+
+def current_tool_context() -> ToolRunContext | None:
+    return _CURRENT_TOOL_CONTEXT.get()
+
+
+def bind_tool_context(context: ToolRunContext) -> Any:
+    return _CURRENT_TOOL_CONTEXT.set(context)
+
+
+def reset_tool_context(token: Any) -> None:
+    _CURRENT_TOOL_CONTEXT.reset(token)
 
 
 @dataclass(frozen=True)
@@ -350,6 +369,9 @@ __all__ = [
     "ToolOutput",
     "ToolResult",
     "ToolRunContext",
+    "bind_tool_context",
+    "current_tool_context",
     "exception_failure",
     "failure_result",
+    "reset_tool_context",
 ]

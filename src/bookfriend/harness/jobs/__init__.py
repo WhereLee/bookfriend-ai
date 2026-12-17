@@ -7,7 +7,12 @@ from .notify import (
     status_line,
 )
 from .projection import JobCatalogProjection, jobs_registry
-from .registry import JobHandle, JobRegistry
+from .registry import (
+    DEFAULT_MAX_CONCURRENT_PER_OWNER,
+    DEFAULT_MAX_CONCURRENT_TOTAL,
+    JobHandle,
+    JobRegistry,
+)
 from .types import (
     ACTIVE_STATUSES,
     TERMINAL_STATUSES,
@@ -29,6 +34,8 @@ from .types import (
 
 __all__ = [
     "ACTIVE_STATUSES",
+    "DEFAULT_MAX_CONCURRENT_PER_OWNER",
+    "DEFAULT_MAX_CONCURRENT_TOTAL",
     "JOBS_PROMPT_TEXT",
     "JobChannel",
     "JobCatalogProjection",

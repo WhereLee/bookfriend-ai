@@ -104,6 +104,12 @@ class OpenAIChatAdapter(LlmAdapter):
     def provider_retry_policy(self, provider: str):
         return self.config.retry_policy
 
+    def provider_timeouts(self, provider: str) -> tuple[float, float]:
+        return (
+            self.config.request_timeout_s,
+            self.config.stream_idle_timeout_s,
+        )
+
     def resolve_model(
         self,
         provider: str,
@@ -244,7 +250,13 @@ class OpenAIChatAdapter(LlmAdapter):
     def _generate(self, options: GenerateOptions) -> Iterator[StreamChunk]:
         self._require_credential()
         caller = options.cancel or CancelToken()
-        watchdog = IdleWatchdog(self.config.stream_idle_timeout_s, caller)
+        request_timeout_s = (
+            options.request_timeout_s or self.config.request_timeout_s
+        )
+        stream_idle_timeout_s = (
+            options.stream_idle_timeout_s or self.config.stream_idle_timeout_s
+        )
+        watchdog = IdleWatchdog(stream_idle_timeout_s, caller)
         cancel = CancelToken.combine(caller, watchdog.token)
         response: HttpResponse | None = None
         try:
@@ -253,8 +265,8 @@ class OpenAIChatAdapter(LlmAdapter):
                 url=endpoint(self.config.base_url, "/chat/completions"),
                 headers=headers_for(self.config),
                 body=body_for(self.config, self._payload(options)),
-                timeout_s=self.config.request_timeout_s,
-                read_timeout_s=self.config.stream_idle_timeout_s,
+                timeout_s=request_timeout_s,
+                read_timeout_s=stream_idle_timeout_s,
             )
             response = self.transport.open(request, cancel)
             if response.status < 200 or response.status >= 300:
@@ -533,9 +545,12 @@ class OpenAIChatAdapter(LlmAdapter):
                         arguments=block.args,
                     )
                 )
-        if text is None and reasoning is None and not tool_blocks:
+        has_visible_answer = (
+            text is not None and bool(text.text.strip())
+        ) or bool(tool_blocks)
+        if not has_visible_answer:
             raise LlmError.create(
-                "Chat completions returned no content",
+                "Chat completions returned no visible answer",
                 EMPTY_RESPONSE,
             )
         yield FinishChunk(reason)

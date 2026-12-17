@@ -8,11 +8,11 @@ import re
 import threading
 import uuid
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 from .events import parse_event_record
 from .persistence import SessionAccess, SessionHandle, SessionLease, SessionPersistence
-from .repair import open_turn_closers
+from .repair import OpenTurnCloseCause, OpenTurnRepair, open_turn_closers
 from .session import Session
 from .types import (
     SESSION_FORMAT_VERSION,
@@ -175,11 +175,14 @@ class JsonlSessionHandle:
     def close(self) -> None:
         if self._closed:
             return
-        self._session.close()
-        self._closed = True
-        if self._lease is not None:
-            self._lease.release()
+        try:
+            self._session.close()
+        finally:
+            self._closed = True
+            lease = self._lease
             self._lease = None
+            if lease is not None:
+                lease.release()
 
 
 class JsonlSessionPersistence(SessionPersistence):
@@ -369,6 +372,87 @@ class JsonlSessionPersistence(SessionPersistence):
             if lease is not None:
                 lease.release()
             raise
+
+    def repair_open_turns(
+        self,
+        session_id: str,
+        *,
+        cause: OpenTurnCloseCause = "interrupted",
+    ) -> OpenTurnRepair:
+        _validate_session_id(session_id)
+        path = self.path(session_id)
+        if not path.is_file():
+            return OpenTurnRepair(session_id, "missing")
+        try:
+            lease = self._leases.acquire(session_id)
+        except SessionAlreadyOwnedError:
+            return OpenTurnRepair(session_id, "busy")
+        try:
+            if not path.is_file():
+                return OpenTurnRepair(session_id, "missing")
+            header, inherited, events, torn = self._read_file(path, session_id)
+            closers = open_turn_closers(events, cause)
+            if torn and not closers:
+                return OpenTurnRepair(session_id, "torn")
+            if torn:
+                self._trim_torn_tail(path, header, inherited, events)
+            if not closers:
+                return OpenTurnRepair(session_id, "clean")
+            expected_size = path.stat().st_size
+            payload = "".join(
+                json.dumps(
+                    event.to_record(),
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                + "\n"
+                for event in closers
+            ).encode("utf-8")
+            flags = os.O_WRONLY | os.O_APPEND | getattr(os, "O_CLOEXEC", 0)
+            try:
+                fd = os.open(path, flags)
+            except FileNotFoundError:
+                return OpenTurnRepair(session_id, "missing")
+            try:
+                if os.fstat(fd).st_size != expected_size:
+                    return OpenTurnRepair(session_id, "busy")
+                view = memoryview(payload)
+                while view:
+                    written = os.write(fd, view)
+                    if written <= 0:
+                        raise OSError(
+                            "short write while repairing open turn"
+                        )
+                    view = view[written:]
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            return OpenTurnRepair(session_id, "repaired", tuple(closers))
+        finally:
+            lease.release()
+
+    def repair_all_open_turns(
+        self,
+        *,
+        skip: Callable[[str], bool] | None = None,
+        cause: OpenTurnCloseCause = "interrupted",
+    ) -> list[OpenTurnRepair]:
+        results: list[OpenTurnRepair] = []
+        for session_id in self.list_ids():
+            if skip is not None and skip(session_id):
+                continue
+            try:
+                results.append(
+                    self.repair_open_turns(session_id, cause=cause)
+                )
+            except (CorruptSessionError, OSError) as exc:
+                log.warning(
+                    "failed to repair open turn for session %s: %s",
+                    session_id,
+                    exc,
+                )
+                results.append(OpenTurnRepair(session_id, "unreadable"))
+        return results
 
     def stat(self, session_id: str) -> SessionStat | None:
         path = self.path(session_id)

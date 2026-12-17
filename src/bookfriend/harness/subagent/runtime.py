@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 import uuid
@@ -28,6 +29,7 @@ from ..tools import (
     ToolOutput,
     ToolRegistry,
     ToolRuntimeError,
+    current_tool_context,
     validate_schema_value,
 )
 from .errors import SubagentError
@@ -74,6 +76,21 @@ _TASK_GUIDANCE = (
 )
 _MAX_DIAGNOSTIC_BYTES = 4096
 SETTLE_WAIT_SECONDS = 5.0
+_DEFAULT_MAX_ACTIVE_TOTAL = object()
+
+
+def _configured_max_active_total(value: Any) -> int | None:
+    if value is _DEFAULT_MAX_ACTIVE_TOTAL:
+        raw = os.environ.get("BOOKFRIEND_MAX_ACTIVE_SUBAGENTS", "").strip()
+        if raw:
+            try:
+                parsed = int(raw)
+            except ValueError:
+                parsed = 0
+            if parsed > 0:
+                return parsed
+        return 64
+    return value
 
 
 def _text_blocks(blocks: Sequence[Any]) -> list[dict[str, Any]]:
@@ -87,6 +104,14 @@ def _text_blocks(blocks: Sequence[Any]) -> list[dict[str, Any]]:
         ):
             out.append(dict(block))
     return out
+
+
+def _parent_turn_token(agent: Any) -> Any | None:
+    phase = getattr(agent, "_phase", None)
+    token = getattr(phase, "token", None)
+    if token is None or not callable(getattr(token, "add_callback", None)):
+        return None
+    return token
 
 
 def _completed_turn_prefix(session: Session) -> list[SessionEvent]:
@@ -285,6 +310,9 @@ class _Activation:
     failure: BaseException | None = None
     event: threading.Event = field(default_factory=threading.Event)
     watcher: threading.Thread | None = None
+    parent_cancel_remover: Callable[[], None] | None = None
+    tool_cancel_remover: Callable[[], None] | None = None
+    suppress_notify: bool = False
 
     @property
     def run_info(self) -> SubagentRunInfo:
@@ -305,6 +333,8 @@ class SubagentRuntime:
         persistence: SessionPersistence,
         max_active_subagents: int = 8,
         max_depth: int = 1,
+        max_active_total: Any = _DEFAULT_MAX_ACTIVE_TOTAL,
+        allow_idle_wake: Callable[[Any], bool] | None = None,
         clock: Callable[[], int] = now_ms,
     ) -> None:
         if (
@@ -319,10 +349,23 @@ class SubagentRuntime:
             or max_depth < 0
         ):
             raise ValueError("max_depth must be a non-negative integer")
+        max_active_total = _configured_max_active_total(max_active_total)
+        if max_active_total is not None and (
+            isinstance(max_active_total, bool)
+            or not isinstance(max_active_total, int)
+            or max_active_total < 1
+        ):
+            raise ValueError(
+                "max_active_total must be a positive integer or None"
+            )
+        if allow_idle_wake is not None and not callable(allow_idle_wake):
+            raise TypeError("allow_idle_wake must be callable or None")
         self.loop = loop
         self.persistence = persistence
         self.max_active_subagents = max_active_subagents
         self.max_depth = max_depth
+        self.max_active_total = max_active_total
+        self._allow_idle_wake = allow_idle_wake
         self.clock = clock
         self._lock = threading.RLock()
         self._agents: dict[str, Agent] = {}
@@ -458,6 +501,27 @@ class SubagentRuntime:
             running = len(self._slots.get(root.id, ()))
         return SubagentCapacity(running=running, limit=self.max_active_subagents)
 
+    def active_total(self) -> int:
+        with self._lock:
+            return sum(len(pool) for pool in self._slots.values())
+
+    def active_for_root(self, root_id: str) -> int:
+        with self._lock:
+            return len(self._slots.get(root_id, ()))
+
+    def capacity_snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            by_root = {
+                root_id: len(pool)
+                for root_id, pool in self._slots.items()
+                if pool
+            }
+        return {
+            "active": sum(by_root.values()),
+            "limit": self.max_active_total,
+            "byRoot": by_root,
+        }
+
     def _child_lock(self, child_id: str) -> threading.RLock:
         with self._lock:
             lock = self._locks.get(child_id)
@@ -476,6 +540,18 @@ class SubagentRuntime:
                     "to finish or complete this work with the current agents",
                     "ACTIVATION_LIMIT_REACHED",
                 )
+            if self.max_active_total is not None:
+                active_total = sum(
+                    len(active) for active in self._slots.values()
+                )
+                if active_total >= self.max_active_total:
+                    raise SubagentError(
+                        "subagent global limit reached (active subagent limit: "
+                        f"{self.max_active_total}); wait for an existing "
+                        "subagent to finish or complete this work with the "
+                        "current agents",
+                        "ACTIVATION_LIMIT_REACHED",
+                    )
             token = uuid.uuid4().hex
             pool.add(token)
             released = False
@@ -617,6 +693,24 @@ class SubagentRuntime:
         parent = spec.parent
         root = self.root_of(parent)
         self._assert_admitting(parent)
+        parent_token = _parent_turn_token(parent)
+        if parent_token is not None and bool(
+            getattr(parent_token, "cancelled", False)
+        ):
+            raise SubagentError(
+                "subagent activation was cancelled before publication",
+                "ACTIVATION_CLOSING",
+            )
+        if spec.delivery == "caller":
+            tool_context = current_tool_context()
+            tool_cancel = getattr(tool_context, "cancel", None)
+            if tool_cancel is not None and bool(
+                getattr(tool_cancel, "cancelled", False)
+            ):
+                raise SubagentError(
+                    "subagent activation was cancelled before publication",
+                    "ACTIVATION_CLOSING",
+                )
         depth = self._resolve_depth(parent, spec.max_depth)
         committed = {entry["name"] for entry in self._catalog_entries(parent.id)}
         name, release_name = self._names.reserve(parent.id, committed, spec.name)
@@ -654,7 +748,9 @@ class SubagentRuntime:
                 name=act.name,
                 run_id=act.run_id,
                 message_id=message_id,
-                _wait=lambda timeout=None: self._await(act, timeout),
+                _wait=lambda timeout=None, cancel=None: self._await(
+                    act, timeout, cancel
+                ),
                 _dispose=lambda: self._dispose(act),
             )
         except BaseException:
@@ -879,6 +975,22 @@ class SubagentRuntime:
                 daemon=True,
             )
             act.watcher.start()
+            parent_token = _parent_turn_token(parent)
+            if parent_token is not None:
+                act.parent_cancel_remover = parent_token.add_callback(
+                    lambda: self._cancel_for_parent(act)
+                )
+            if spec.delivery == "caller":
+                tool_context = current_tool_context()
+                tool_cancel = getattr(tool_context, "cancel", None)
+                if (
+                    tool_cancel is not None
+                    and tool_cancel is not parent_token
+                    and callable(getattr(tool_cancel, "add_callback", None))
+                ):
+                    act.tool_cancel_remover = tool_cancel.add_callback(
+                        lambda: self._cancel_for_parent(act)
+                    )
             return act, task["id"]
         except BaseException as error:
             if act is not None:
@@ -996,6 +1108,20 @@ class SubagentRuntime:
                 if self._resident.get(act.child_id) is act:
                     del self._resident[act.child_id]
         try:
+            remover = act.parent_cancel_remover
+            act.parent_cancel_remover = None
+            if remover is not None:
+                try:
+                    remover()
+                except Exception:
+                    pass
+            tool_remover = act.tool_cancel_remover
+            act.tool_cancel_remover = None
+            if tool_remover is not None:
+                try:
+                    tool_remover()
+                except Exception:
+                    pass
             act.release_slot()
             act.release_name()
             try:
@@ -1030,6 +1156,8 @@ class SubagentRuntime:
     def _notify(self, act: _Activation, terminal: SubagentResult) -> None:
         if not act.accepted or act.delivery != "parent" or act.parent is None:
             return
+        if act.suppress_notify:
+            return
         parent = act.parent
         with self._lock:
             live = self._agents.get(parent.id)
@@ -1050,7 +1178,19 @@ class SubagentRuntime:
             if closing:
                 parent.inject(message)
             elif parent.status == "idle":
-                parent.followup(message)
+                allowed = True
+                if self._allow_idle_wake is not None:
+                    try:
+                        allowed = self._allow_idle_wake(parent) is True
+                    except Exception as error:
+                        allowed = False
+                        note_failure(
+                            "subagent idle wake gate", error, logger=_log
+                        )
+                if allowed:
+                    parent.followup(message)
+                else:
+                    parent.inject(message)
             else:
                 parent.steer(message)
 
@@ -1060,14 +1200,86 @@ class SubagentRuntime:
             logger=_log,
         )
 
-    def _await(self, act: _Activation, timeout: float | None) -> SubagentResult:
-        if not act.event.wait(timeout):
-            raise TimeoutError("subagent result is not settled")
+    def _await(
+        self,
+        act: _Activation,
+        timeout: float | None,
+        cancel: Any | None = None,
+    ) -> SubagentResult:
+        if cancel is None:
+            if not act.event.wait(timeout):
+                raise TimeoutError("subagent result is not settled")
+        else:
+            wake = threading.Event()
+            remove = cancel.add_callback(wake.set)
+            deadline = None if timeout is None else time.monotonic() + timeout
+            try:
+                while not act.event.is_set():
+                    if bool(getattr(cancel, "cancelled", False)):
+                        break
+                    if deadline is not None and time.monotonic() >= deadline:
+                        raise TimeoutError("subagent result is not settled")
+                    wake.wait(0.05)
+                    wake.clear()
+            finally:
+                remove()
+            if bool(getattr(cancel, "cancelled", False)) and not act.event.is_set():
+                with act.lock:
+                    act.suppress_notify = True
+                self._dispose(act)
         if act.failure is not None:
             raise act.failure
         if act.result is None:
             raise RuntimeError("subagent settled without a result")
         return act.result
+
+    def _cancel_for_parent(self, act: _Activation) -> None:
+        with act.lock:
+            if act.closing or act.closed:
+                return
+            act.suppress_notify = True
+        try:
+            act.agent.cancel(AgentCancelCause("parent"))
+        except Exception:
+            _log.warning(
+                "failed to cancel subagent %s after parent cancellation",
+                act.child_id,
+                exc_info=True,
+            )
+
+    def cancel_descendants(
+        self,
+        parent: Agent,
+        *,
+        cause: AgentCancelCause | None = None,
+        keep_inbox: bool = False,
+        suppress_notify: bool = True,
+    ) -> int:
+        if not isinstance(parent, Agent):
+            raise TypeError("parent must be an agent")
+        self._exact_live(parent)
+        target_cause = cause or AgentCancelCause("parent")
+        with self._lock:
+            acts = [
+                act
+                for act in self._resident.values()
+                if act.parent is parent or parent.id in act.ancestors
+            ]
+        cancelled = 0
+        for act in acts:
+            with act.lock:
+                if act.closing or act.closed:
+                    continue
+                if suppress_notify:
+                    act.suppress_notify = True
+            try:
+                act.agent.cancel(target_cause, keep_inbox=keep_inbox)
+                cancelled += 1
+            except Exception:
+                _log.warning(
+                    "failed to cancel descendant %s", act.child_id, exc_info=True
+                )
+        return cancelled
 
     def _dispose(self, act: _Activation) -> None:
         already = False

@@ -10,6 +10,7 @@ from typing import Callable, Generator, Iterator
 from .attempts import (
     AbortedOutcome,
     AttemptAccumulator,
+    AttemptChunk,
     AttemptOutcome,
     AttemptRun,
     AttemptStart,
@@ -23,11 +24,33 @@ from .errors import (
     ABORTED,
     DEFAULT_RETRYABLE_CODES,
     LlmError,
+    TIMEOUT,
     normalize_failure,
 )
-from .types import LlmFailure
+from .types import (
+    BlockEnd,
+    LlmFailure,
+    ReasoningDelta,
+    StreamChunk,
+    TextDelta,
+    ToolCallDelta,
+)
 
 MAX_EXPONENT = 1024
+
+
+def chunk_has_content(chunk: StreamChunk) -> bool:
+    if isinstance(chunk, TextDelta | ReasoningDelta):
+        return chunk.text != ""
+    if isinstance(chunk, ToolCallDelta):
+        return True
+    if isinstance(chunk, BlockEnd):
+        block = chunk.block
+        if block.type == "text" or block.type == "reasoning":
+            return block.text.strip() != ""
+        if block.type == "tool-call":
+            return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -40,6 +63,7 @@ class RetryPolicy:
     initial_delay_ms: int = 500
     max_delay_ms: int = 10_000
     jitter_ratio: float = 0.1
+    timeout_max_retries: int = 1
 
     def __post_init__(self) -> None:
         if self.mode not in {"normal", "always"}:
@@ -50,6 +74,13 @@ class RetryPolicy:
             raise TypeError("max_retries must be an integer")
         if self.max_retries < 0:
             raise ValueError("max_retries must be non-negative")
+        if (
+            isinstance(self.timeout_max_retries, bool)
+            or not isinstance(self.timeout_max_retries, int)
+        ):
+            raise TypeError("timeout_max_retries must be an integer")
+        if self.timeout_max_retries < 0:
+            raise ValueError("timeout_max_retries must be non-negative")
         codes = frozenset(str(code) for code in self.retryable_codes)
         if any(not code for code in codes):
             raise ValueError("retryable_codes must not contain empty strings")
@@ -89,6 +120,7 @@ class RetryPolicy:
             payload = [
                 self.mode,
                 self.max_retries,
+                self.timeout_max_retries,
                 sorted(self.retryable_codes),
                 self.initial_delay_ms,
                 self.max_delay_ms,
@@ -168,10 +200,11 @@ class RetryExecutor:
         if not provider or not model:
             raise ValueError("provider and model must not be empty")
         current = state
+        content_seen = False
         while True:
             if cancel.cancelled:
                 return
-            outcome = yield from self._attempt(
+            attempt = self._attempt(
                 provider,
                 model,
                 attempt_factory,
@@ -179,6 +212,28 @@ class RetryExecutor:
                 cancel,
                 clock,
             )
+            outcome: AttemptOutcome | None = None
+            try:
+                while True:
+                    try:
+                        frame = next(attempt)
+                    except StopIteration as stop:
+                        outcome = stop.value
+                        break
+                    if isinstance(frame, AttemptChunk) and chunk_has_content(
+                        frame.chunk
+                    ):
+                        content_seen = True
+                    yield frame
+            finally:
+                close = getattr(attempt, "close", None)
+                if callable(close):
+                    try:
+                        close()
+                    except Exception:
+                        pass
+            if outcome is None:
+                return
             if isinstance(outcome, SuccessOutcome | AbortedOutcome):
                 return
             assert isinstance(outcome, FailureOutcome)
@@ -187,10 +242,17 @@ class RetryExecutor:
                 return
             if cancel.cancelled:
                 return
+            if content_seen:
+                return
+            effective_max = policy.max_retries
             if policy.mode == "normal":
                 if failure.code not in policy.retryable_codes:
                     return
-                if current.retry >= policy.max_retries:
+                if failure.code == TIMEOUT:
+                    effective_max = min(
+                        policy.max_retries, policy.timeout_max_retries
+                    )
+                if current.retry >= effective_max:
                     return
             retry = current.retry + 1
             retry_id = current.retry_id or uuid.uuid4().hex
@@ -202,7 +264,7 @@ class RetryExecutor:
                 provider=provider,
                 policy_key=policy.policy_key(),
                 retry=retry,
-                max_retries=None if policy.mode == "always" else policy.max_retries,
+                max_retries=None if policy.mode == "always" else effective_max,
                 delay_ms=delay_ms,
                 failure=failure,
             )
@@ -329,5 +391,6 @@ __all__ = [
     "RetrySchedule",
     "RetryStarted",
     "RetryState",
+    "chunk_has_content",
     "local_delay",
 ]

@@ -58,6 +58,7 @@ class BasicCompactionEngine:
         range_: SelectedRange,
         session: Session,
         signal: CancelToken | None = None,
+        deadline: float | None = None,
     ) -> SummaryOutput:
         provider, model = self._route(session)
         system_message: dict[str, Any] | None = None
@@ -77,6 +78,7 @@ class BasicCompactionEngine:
             provider=provider,
             model=model,
             max_tokens=self.spec.summary_max_tokens,
+            deadline=deadline,
         )
         if self._ask_supports_signal:
             return self.ask_model(input_, signal=signal)
@@ -113,6 +115,7 @@ class BasicCompactionEngine:
         header: dict | None = None,
         tools: tuple[Any, ...] | None = None,
         signal: CancelToken | None = None,
+        deadline: float | None = None,
     ) -> CompactionResult | None:
         measurement = self.meter.measure(session, header=header, tools=tools)
         prune_session(session, self.prune_config)
@@ -132,14 +135,18 @@ class BasicCompactionEngine:
             return None
         def summarize(_input) -> SummaryOutput:
             try:
-                return self._summarize(range_, session, signal)
+                return self._summarize(
+                    range_, session, signal, deadline=deadline
+                )
             except BaseException as error:
                 if (
                     self.summary_error_recover is not None
                     and (signal is None or not signal.cancelled)
                     and self.summary_error_recover(error)
                 ):
-                    return self._summarize(range_, session, signal)
+                    return self._summarize(
+                        range_, session, signal, deadline=deadline
+                    )
                 raise
 
         return compact_region(
@@ -160,6 +167,7 @@ class BasicCompactionEngine:
         require_below_threshold: bool = False,
         tools: tuple[Any, ...] | None = None,
         signal: CancelToken | None = None,
+        deadline: float | None = None,
     ) -> CompactionResult | None:
         if signal is not None:
             signal.raise_if_cancelled()
@@ -188,6 +196,7 @@ class BasicCompactionEngine:
                     header=header,
                     tools=tools,
                     signal=signal,
+                    deadline=deadline,
                 )
             except ManualCompactionError as error:
                 if error.code == "busy":
@@ -212,6 +221,7 @@ class BasicCompactionEngine:
         session: Session,
         *,
         signal: CancelToken | None = None,
+        deadline: float | None = None,
     ) -> CompactionResult | None:
         if signal is not None:
             signal.raise_if_cancelled()
@@ -240,14 +250,18 @@ class BasicCompactionEngine:
                 raise ManualCompactionError(str(error), code="changed") from error
             def summarize(_input) -> SummaryOutput:
                 try:
-                    return self._summarize(range_, session, signal)
+                    return self._summarize(
+                        range_, session, signal, deadline=deadline
+                    )
                 except BaseException as error:
                     if (
                         self.summary_error_recover is not None
                         and (signal is None or not signal.cancelled)
                         and self.summary_error_recover(error)
                     ):
-                        return self._summarize(range_, session, signal)
+                        return self._summarize(
+                            range_, session, signal, deadline=deadline
+                        )
                     raise
 
             return compact_region(

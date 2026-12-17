@@ -104,6 +104,12 @@ class AnthropicMessagesAdapter(LlmAdapter):
     def provider_retry_policy(self, provider: str) -> RetryPolicy | None:
         return self.config.retry_policy
 
+    def provider_timeouts(self, provider: str) -> tuple[float, float]:
+        return (
+            self.config.request_timeout_s,
+            self.config.stream_idle_timeout_s,
+        )
+
     def resolve_model(
         self,
         provider: str,

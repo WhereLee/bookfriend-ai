@@ -1,7 +1,10 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import os
+from typing import Any, Awaitable, Callable, MutableMapping
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -30,6 +33,139 @@ _INSUFFICIENT_CREDITS_DETAIL = "额度不足，无法开始本轮对话"
 _QUOTA_CONFLICT_DETAIL = "配额预留冲突，请稍后重试"
 _QUOTA_VALIDATION_DETAIL = "配额请求校验失败"
 _QUOTA_UNAVAILABLE_DETAIL = "配额服务暂不可用"
+DEFAULT_MAX_MESSAGE_CHARS = 20_000
+MAX_MESSAGE_CHARS_ENV = "BOOKFRIEND_MAX_MESSAGE_CHARS"
+DEFAULT_MAX_JSON_BODY_BYTES = 8 * 1024 * 1024
+MAX_JSON_BODY_BYTES_ENV = "BOOKFRIEND_MAX_JSON_BODY_BYTES"
+_BODY_LIMITED_PREFIXES = ("/api/", "/v1/")
+_BODY_LIMIT_EXEMPT_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def _positive_env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def max_message_chars() -> int:
+    return _positive_env_int(MAX_MESSAGE_CHARS_ENV, DEFAULT_MAX_MESSAGE_CHARS)
+
+
+def max_json_body_bytes() -> int:
+    return _positive_env_int(MAX_JSON_BODY_BYTES_ENV, DEFAULT_MAX_JSON_BODY_BYTES)
+
+
+def _format_bytes(value: int) -> str:
+    for unit, size in (("MiB", 1024 * 1024), ("KiB", 1024)):
+        if value >= size and value % size == 0:
+            return f"{value // size} {unit}"
+    return f"{value} 字节"
+
+
+def _json_error_payload(detail: str) -> bytes:
+    return json.dumps({"detail": detail}, ensure_ascii=False).encode("utf-8")
+
+
+async def _send_json_error(
+    send: Callable[[MutableMapping[str, Any]], Awaitable[None]],
+    status: int,
+    detail: str,
+) -> None:
+    payload = _json_error_payload(detail)
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(payload)).encode("latin-1")),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": payload})
+
+
+class JsonBodyLimitMiddleware:
+    """Limit body size for JSON/API routes before auth or route parsing."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(
+        self,
+        scope: MutableMapping[str, Any],
+        receive: Callable[[], Awaitable[MutableMapping[str, Any]]],
+        send: Callable[[MutableMapping[str, Any]], Awaitable[None]],
+    ) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        method = str(scope.get("method") or "GET").upper()
+        path = str(scope.get("path") or "")
+        if method in _BODY_LIMIT_EXEMPT_METHODS or not path.startswith(
+            _BODY_LIMITED_PREFIXES
+        ):
+            await self.app(scope, receive, send)
+            return
+        headers = {
+            key.decode("latin-1").lower(): value.decode("latin-1")
+            for key, value in scope.get("headers", [])
+        }
+        content_type = headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if content_type == "multipart/form-data":
+            await self.app(scope, receive, send)
+            return
+        limit = max_json_body_bytes()
+        declared_raw = headers.get("content-length", "").strip()
+        declared: int | None = None
+        if declared_raw:
+            try:
+                declared = int(declared_raw)
+            except ValueError:
+                declared = None
+        if declared is not None and declared > limit:
+            await _send_json_error(
+                send,
+                413,
+                f"请求体过大：超过 {_format_bytes(limit)}（{limit} 字节）上限",
+            )
+            return
+        chunks: list[bytes] = []
+        received = 0
+        while True:
+            message = await receive()
+            if message.get("type") == "http.disconnect":
+                return
+            chunk = message.get("body", b"") or b""
+            if chunk:
+                received += len(chunk)
+                if received > limit:
+                    await _send_json_error(
+                        send,
+                        413,
+                        f"请求体过大：超过 {_format_bytes(limit)}"
+                        f"（{limit} 字节）上限",
+                    )
+                    return
+                chunks.append(chunk)
+            if not message.get("more_body"):
+                break
+        body = b"".join(chunks)
+        replayed = False
+
+        async def replay() -> MutableMapping[str, Any]:
+            nonlocal replayed
+            if replayed:
+                return {"type": "http.disconnect"}
+            replayed = True
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        await self.app(scope, replay, send)
 
 
 def _corrupt_error(
@@ -58,6 +194,15 @@ def create_production_router(harness: ProductionHarness) -> APIRouter:
         text = str(body.get("text") or "").strip()
         if not text:
             raise HTTPException(status_code=400, detail="text must not be empty")
+        limit = max_message_chars()
+        if len(text) > limit:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"消息过长：最多 {limit} 个字符"
+                    f"（当前 {len(text)} 个字符）"
+                ),
+            )
         client_message_id = body.get("clientMessageId")
         gateway = resolve_gateway_principal(harness, request.headers)
         submit_kwargs: dict[str, object] = {
@@ -195,4 +340,11 @@ def create_production_router(harness: ProductionHarness) -> APIRouter:
     return router
 
 
-__all__ = ["create_production_router"]
+__all__ = [
+    "DEFAULT_MAX_JSON_BODY_BYTES",
+    "DEFAULT_MAX_MESSAGE_CHARS",
+    "JsonBodyLimitMiddleware",
+    "create_production_router",
+    "max_json_body_bytes",
+    "max_message_chars",
+]

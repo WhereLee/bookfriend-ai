@@ -6,13 +6,17 @@ from typing import Callable, Iterator, Union
 
 from .attempts import AttemptChunk, AttemptEnd, AttemptRun, CallFrame, SuccessOutcome, AbortedOutcome, FailureOutcome
 from .cancel import CancelToken
-from .retry import RetryExecutor, RetryPolicy, RetrySchedule, RetryStarted, RetryState
+from .circuit import CIRCUIT_FAILURE_CODES, ProviderCircuitBreaker
+from .errors import LlmError, PROVIDER_CIRCUIT_OPEN
+from .retry import (
+    RetryExecutor,
+    RetryPolicy,
+    RetrySchedule,
+    RetryStarted,
+    RetryState,
+    chunk_has_content,
+)
 from .types import (
-    BlockEnd,
-    ReasoningDelta,
-    StreamChunk,
-    TextDelta,
-    ToolCallDelta,
     LlmFailure,
 )
 
@@ -26,6 +30,7 @@ DEFAULT_FALLBACK_CODES = frozenset(
         "TRANSPORT",
         "NO_ADAPTER",
         "EMPTY_RESPONSE",
+        "STREAM_CLOSED",
     }
 )
 
@@ -83,20 +88,6 @@ FallbackFrame = Union[
 ]
 
 
-def _chunk_has_content(chunk: StreamChunk) -> bool:
-    if isinstance(chunk, TextDelta | ReasoningDelta):
-        return chunk.text != ""
-    if isinstance(chunk, ToolCallDelta):
-        return True
-    if isinstance(chunk, BlockEnd):
-        block = chunk.block
-        if block.type == "text" or block.type == "reasoning":
-            return block.text.strip() != ""
-        if block.type == "tool-call":
-            return True
-    return False
-
-
 class FallbackExecutor:
 
     def stream(
@@ -110,13 +101,18 @@ class FallbackExecutor:
         on_started: Callable[[RetryStarted], None] | None = None,
         random: Callable[[], float] | None = None,
         clock: Callable[[], int] | None = None,
+        circuit: ProviderCircuitBreaker | None = None,
     ) -> Iterator[FallbackFrame]:
         if not isinstance(plan, RoutePlan):
             raise TypeError("plan must be a RoutePlan")
         retry = RetryExecutor()
+        attempted = False
         for index, route in enumerate(plan.routes):
             if cancel.cancelled:
                 return
+            if circuit is not None and not circuit.allow(route.provider):
+                continue
+            attempted = True
             policy = route.retry_policy or default_policy
             state = state_for_route(route, policy)
             route_content = False
@@ -138,10 +134,15 @@ class FallbackExecutor:
             )
             try:
                 for frame in frames:
-                    if isinstance(frame, AttemptChunk) and _chunk_has_content(frame.chunk):
+                    if isinstance(frame, AttemptChunk) and chunk_has_content(frame.chunk):
                         route_content = True
                     if isinstance(frame, AttemptEnd):
                         last_outcome = frame.outcome
+                        if circuit is not None:
+                            if isinstance(frame.outcome, SuccessOutcome):
+                                circuit.record_success(route.provider)
+                            elif isinstance(frame.outcome, AbortedOutcome):
+                                circuit.release(route.provider)
                     yield frame
             finally:
                 close = getattr(frames, "close", None)
@@ -152,6 +153,11 @@ class FallbackExecutor:
                         pass
             if cancel.cancelled:
                 return
+            if circuit is not None and isinstance(last_outcome, FailureOutcome):
+                if last_outcome.failure.code in CIRCUIT_FAILURE_CODES:
+                    circuit.record_failure(route.provider)
+                else:
+                    circuit.record_neutral(route.provider)
             if isinstance(last_outcome, SuccessOutcome | AbortedOutcome):
                 return
             if last_outcome is None:
@@ -170,6 +176,11 @@ class FallbackExecutor:
                 to_provider=next_route.provider,
                 to_model=next_route.model,
                 failure=last_outcome.failure,
+            )
+        if circuit is not None and not attempted and plan.routes:
+            raise LlmError.create(
+                "all providers are in circuit-open cooldown",
+                PROVIDER_CIRCUIT_OPEN,
             )
 
 

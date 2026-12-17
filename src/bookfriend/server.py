@@ -25,7 +25,7 @@ from novel_harness.config import (
 )
 from .app.compose import compose_app
 from .app.probe import HarnessProbeRunner
-from .app.routes import create_production_router
+from .app.routes import JsonBodyLimitMiddleware, create_production_router
 from .app.settings import load_settings
 from .harness.api.fastapi import create_router as create_harness_router
 from .harness.api.jobs import JobControlService
@@ -124,6 +124,7 @@ class RequestIdMiddleware:
 app.add_middleware(RequestIdMiddleware)
 if INTERNAL_AUTH_SECRET:
     app.add_middleware(InternalAuthMiddleware, secret=INTERNAL_AUTH_SECRET)
+app.add_middleware(JsonBodyLimitMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
@@ -500,13 +501,47 @@ def _build_profile_async(record: BookRecord) -> None:
         log.exception("bookfriend: 生成阅读档案失败")
 
 
+_UPLOAD_CHUNK_BYTES = 1024 * 1024
+
+
+def _upload_limit_label(max_bytes: int) -> str:
+    if max_bytes >= 1024 * 1024 and max_bytes % (1024 * 1024) == 0:
+        return f"{max_bytes // (1024 * 1024)}MB"
+    return f"{max_bytes} 字节"
+
+
+async def _read_upload_limited(file: UploadFile, max_bytes: int) -> bytes:
+    label = _upload_limit_label(max_bytes)
+    try:
+        declared_size = getattr(file, "size", None)
+        if isinstance(declared_size, int) and declared_size > max_bytes:
+            raise HTTPException(
+                status_code=413, detail=f"文件太大（上限 {label}）"
+            )
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = await file.read(_UPLOAD_CHUNK_BYTES)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise HTTPException(
+                    status_code=413, detail=f"文件太大（上限 {label}）"
+                )
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        await file.close()
+
+
 @app.post("/api/books")
 async def create_book(
     file: UploadFile = File(...),
     title: str = Form(""),
     author: str = Form(""),
 ) -> dict[str, Any]:
-    data = await file.read()
+    data = await _read_upload_limited(file, MAX_UPLOAD_BYTES)
     if not data:
         raise HTTPException(status_code=400, detail="文件是空的")
     if len(data) > MAX_UPLOAD_BYTES:
@@ -545,7 +580,7 @@ async def replace_book(
     author: str = Form(""),
 ) -> dict[str, Any]:
     _record_or_404(book_id)
-    data = await file.read()
+    data = await _read_upload_limited(file, MAX_UPLOAD_BYTES)
     if not data:
         raise HTTPException(status_code=400, detail="文件是空的")
     if len(data) > MAX_UPLOAD_BYTES:
@@ -592,12 +627,17 @@ async def replace_book(
             ).start()
         return get_book(book_id)
     finally:
-        _end_book_replace(book_id)
-        if changed_record is not None:
-            try:
-                production_harness.reconcile_journal(changed_record)
-            except Exception:
-                log.exception("bookfriend: 替换后重建 Journal 失败")
+        try:
+            if changed_record is not None:
+                try:
+                    await run_in_threadpool(
+                        production_harness.reconcile_journal,
+                        changed_record,
+                    )
+                except Exception:
+                    log.exception("bookfriend: 替换后重建 Journal 失败")
+        finally:
+            _end_book_replace(book_id)
 
 
 @app.get("/api/books/{book_id}")

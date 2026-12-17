@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from .atomic import write_json_atomic
 from .harness.session.events import parse_event_record
+from .harness.session.repair import open_turn_closers
 from .harness.session.types import (
     CorruptSessionError,
     SessionEvent,
@@ -469,6 +470,8 @@ class JournalProjector:
         session_id: str,
         cursor: SessionCursor | None,
         existing_ids: set[str],
+        *,
+        allow_repair: bool = True,
     ) -> SessionProjection:
         tombstoned = self._is_tombstoned(session_id)
         path = self.persistence.path(session_id)
@@ -503,6 +506,27 @@ class JournalProjector:
             return SessionProjection(session_id=session_id, skipped="subagent")
         if str(header.metadata.get("bookId") or "") != record.id:
             return SessionProjection(session_id=session_id, skipped="other-book")
+        if (
+            allow_repair
+            and self.enabled
+            and open_turn_closers(read.events)
+        ):
+            if self._repair_open_turns(session_id):
+                try:
+                    read = self._read_session_events(
+                        record, session_id, usable
+                    )
+                except (
+                    SessionNotFoundError,
+                    CorruptSessionError,
+                    SessionValidationError,
+                    OSError,
+                ) as exc:
+                    return SessionProjection(
+                        session_id=session_id,
+                        skipped="unreadable",
+                        warning=f"{type(exc).__name__}: {exc}"[:300],
+                    )
         full = usable is None or read.full
         after_event_seq = -1 if full else usable.last_event_seq
         projection = project_journal_entries(
@@ -553,6 +577,33 @@ class JournalProjector:
             cursor=new_cursor,
         )
 
+    def _repair_open_turns(self, session_id: str) -> bool:
+        repair = getattr(self.persistence, "repair_open_turns", None)
+        if not callable(repair):
+            return False
+        try:
+            outcome = repair(session_id)
+        except (
+            SessionNotFoundError,
+            CorruptSessionError,
+            SessionValidationError,
+            OSError,
+        ) as exc:
+            log.warning(
+                "journal projection skipped open-turn repair for %s: %s",
+                session_id,
+                type(exc).__name__,
+            )
+            return False
+        if getattr(outcome, "status", "") != "repaired":
+            return False
+        log.info(
+            "journal projection repaired %d open-turn closer event(s) for %s",
+            getattr(outcome, "appended", 0),
+            session_id,
+        )
+        return True
+
     def project_session(
         self,
         record: BookRecord,
@@ -566,7 +617,11 @@ class JournalProjector:
             existing_ids = {entry.id for entry in journal.entries()}
             cursor = state.get(session_id)
             outcome = self._project_session_core(
-                record, session_id, cursor, existing_ids
+                record,
+                session_id,
+                cursor,
+                existing_ids,
+                allow_repair=not dry_run,
             )
             if outcome.skipped:
                 if outcome.skipped in ("deleted", "missing") and session_id in state:
@@ -779,7 +834,11 @@ class JournalProjector:
                 for session_id, _header in batch:
                     cursor = state.get(session_id)
                     outcome = self._project_session_core(
-                        record, session_id, cursor, kept_ids
+                        record,
+                        session_id,
+                        cursor,
+                        kept_ids,
+                        allow_repair=not dry_run,
                     )
                     report.events_scanned += outcome.events_scanned
                     report.bytes_read += outcome.bytes_read

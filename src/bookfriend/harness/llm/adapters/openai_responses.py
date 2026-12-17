@@ -98,6 +98,12 @@ class OpenAIResponsesAdapter(LlmAdapter):
     def provider_retry_policy(self, provider: str):
         return self.config.retry_policy
 
+    def provider_timeouts(self, provider: str) -> tuple[float, float]:
+        return (
+            self.config.request_timeout_s,
+            self.config.stream_idle_timeout_s,
+        )
+
     def resolve_model(
         self,
         provider: str,
@@ -236,7 +242,13 @@ class OpenAIResponsesAdapter(LlmAdapter):
     def _generate(self, options: GenerateOptions) -> Iterator[StreamChunk]:
         self._require_credential()
         caller = options.cancel or CancelToken()
-        watchdog = IdleWatchdog(self.config.stream_idle_timeout_s, caller)
+        request_timeout_s = (
+            options.request_timeout_s or self.config.request_timeout_s
+        )
+        stream_idle_timeout_s = (
+            options.stream_idle_timeout_s or self.config.stream_idle_timeout_s
+        )
+        watchdog = IdleWatchdog(stream_idle_timeout_s, caller)
         cancel = CancelToken.combine(caller, watchdog.token)
         response: HttpResponse | None = None
         try:
@@ -246,8 +258,8 @@ class OpenAIResponsesAdapter(LlmAdapter):
                 url=endpoint_url,
                 headers=headers_for(self.config),
                 body=body_for(self.config, self._payload(options)),
-                timeout_s=self.config.request_timeout_s,
-                read_timeout_s=self.config.stream_idle_timeout_s,
+                timeout_s=request_timeout_s,
+                read_timeout_s=stream_idle_timeout_s,
             )
             response = self.transport.open(request, cancel)
             if response.status < 200 or response.status >= 300:
@@ -534,9 +546,14 @@ class OpenAIResponsesAdapter(LlmAdapter):
                                 arguments=block.args,
                             )
                         )
-                if not blocks and isinstance(reason, Stop):
+                has_visible_answer = any(
+                    block.kind == "tool-call"
+                    or (block.kind == "text" and bool(block.text.strip()))
+                    for block in blocks.values()
+                )
+                if not has_visible_answer:
                     raise LlmError.create(
-                        "Responses returned no content",
+                        "Responses returned no visible answer",
                         EMPTY_RESPONSE,
                     )
                 yield FinishChunk(reason)

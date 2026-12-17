@@ -107,12 +107,19 @@ class SubagentActivation:
     name: str
     run_id: str
     message_id: str | None
-    _wait: Callable[[float | None], SubagentResult] = field(repr=False)
+    _wait: Callable[..., SubagentResult] = field(repr=False)
     _dispose: Callable[[], None] = field(repr=False)
 
-    def wait(self, timeout: float | None = None) -> SubagentResult:
+    def wait(
+        self,
+        timeout: float | None = None,
+        *,
+        cancel: Any | None = None,
+    ) -> SubagentResult:
 
-        return self._wait(timeout)
+        if cancel is None:
+            return self._wait(timeout)
+        return self._wait(timeout, cancel=cancel)
 
     def dispose(self) -> None:
 

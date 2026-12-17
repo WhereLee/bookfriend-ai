@@ -61,7 +61,7 @@ def test_retries_transient_failure_then_succeeds() -> None:
         nonlocal calls
         calls += 1
         if calls == 1:
-            return run(TextDelta(0, "a"), failure())
+            return run(failure())
         return run(TextDelta(0, "b"), success())
 
     frames = list(
@@ -83,6 +83,34 @@ def test_retries_transient_failure_then_succeeds() -> None:
     assert scheduled[0].retry == 1
     assert scheduled[0].failure.code == "RATE_LIMIT"
     assert started[0].retry == 1
+
+
+def test_visible_content_stops_retry() -> None:
+    calls = 0
+    scheduled: list[RetrySchedule] = []
+
+    def factory(state: RetryState) -> AttemptRun:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return run(TextDelta(0, "a"), failure())
+        return run(TextDelta(0, "b"), success())
+
+    frames = list(
+        execute(
+            factory,
+            policy(max_retries=2),
+            RetryState(),
+            CancelToken(),
+            on_scheduled=scheduled.append,
+            clock=lambda: 1,
+        )
+    )
+    assert calls == 1
+    assert scheduled == []
+    assert sum(isinstance(frame, AttemptStart) for frame in frames) == 1
+    ends = [frame for frame in frames if isinstance(frame, AttemptEnd)]
+    assert [end.outcome.kind for end in ends] == ["failure"]
 
 
 def test_normal_policy_stops_at_max_retries() -> None:

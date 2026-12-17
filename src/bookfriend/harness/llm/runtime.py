@@ -62,6 +62,15 @@ class PreparedLlmCall:
         self._dispatch = dispatch
         self.config = dispatch.config
         self.retry_policy = dispatch.registration.retry_policy
+        timeouts = dispatch.registration.adapter.provider_timeouts(
+            dispatch.registration.provider.id
+        )
+        self.request_timeout_s: float | None = (
+            timeouts[0] if timeouts is not None else None
+        )
+        self.stream_idle_timeout_s: float | None = (
+            timeouts[1] if timeouts is not None else None
+        )
         self.context_window = dispatch.model_info.context_window
         self.input_modalities = dispatch.model_info.input_modalities
         self.system_prompt_update = dispatch.model_info.system_prompt_update

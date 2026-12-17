@@ -45,6 +45,8 @@ class AgentOptions:
     route_plan: RoutePlan | None = None
     tool_filter: tuple[str, ...] | None = None
     subagent_depth: int | None = None
+    max_steps: int | None = 32
+    max_tool_calls: int | None = 64
 
     def __post_init__(self) -> None:
         if not isinstance(self.provider, str) or not self.provider:
@@ -75,6 +77,14 @@ class AgentOptions:
                 or self.subagent_depth < 0
             ):
                 raise ValueError("subagent_depth must be a non-negative integer")
+        for name in ("max_steps", "max_tool_calls"):
+            value = getattr(self, name)
+            if value is not None and (
+                isinstance(value, bool)
+                or not isinstance(value, int)
+                or value <= 0
+            ):
+                raise ValueError(f"{name} must be a positive integer or None")
 
     def call_controls(self) -> dict:
         return {

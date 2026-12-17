@@ -2,19 +2,33 @@
 from __future__ import annotations
 
 import json
+import time
+from dataclasses import replace
 from typing import Any
 
-from ..llm.assembler import BlockAssembler
+from ..llm.attempts import (
+    AbortedOutcome,
+    AttemptEnd,
+    AttemptRun,
+    FailureOutcome,
+    SuccessOutcome,
+)
+from ..llm.budget import attempt_timeout_budget_s, bounded_timeouts
 from ..llm.cancel import CancelToken
+from ..llm.circuit import ProviderCircuitBreaker
 from ..llm.errors import LlmError
+from ..llm.fallback import FallbackExecutor, Route, RoutePlan
+from ..llm.retry import RetryPolicy, RetryState
 from ..llm.runtime import LlmRuntime
 from ..llm.types import (
     GenerateOptions,
     LlmCallConfig,
     SystemMessage,
     TextBlock,
+    TokenUsage,
     UserMessage,
 )
+from ..meter.estimate import estimate_text
 from .types import CompactionError, SummaryInput, SummaryOutput
 
 INSTRUCTION = (
@@ -125,11 +139,76 @@ class LlmSummarizer:
         provider: str | None = None,
         model: str | None = None,
         max_tokens: int | None = 2048,
+        route_plan: RoutePlan | None = None,
+        circuit_breaker: ProviderCircuitBreaker | None = None,
     ) -> None:
         self.llm = llm
         self.provider = provider
         self.model = model
         self.max_tokens = max_tokens
+        self.route_plan = route_plan
+        self.circuit_breaker = circuit_breaker
+
+    def _plan(
+        self,
+        primary_provider: str,
+        primary_model: str,
+    ) -> RoutePlan:
+        routes: list[Route] = []
+        if self.route_plan is not None:
+            configured = list(self.route_plan.routes)
+            first = configured[0]
+            if (first.provider, first.model) == (
+                primary_provider,
+                primary_model,
+            ):
+                routes = configured
+            else:
+                routes = [Route(primary_provider, primary_model)]
+                routes.extend(
+                    route
+                    for route in configured
+                    if (route.provider, route.model)
+                    != (primary_provider, primary_model)
+                )
+        else:
+            routes = [Route(primary_provider, primary_model)]
+        normalized: list[Route] = []
+        seen: set[tuple[str, str]] = set()
+        for route in routes:
+            key = (route.provider, route.model)
+            if key in seen:
+                continue
+            seen.add(key)
+            policy = route.retry_policy
+            if policy is None:
+                try:
+                    policy = self.llm.provider_retry_policy(route.provider)
+                except Exception:
+                    policy = None
+            normalized.append(replace(route, retry_policy=policy))
+        return RoutePlan(routes=tuple(normalized))
+
+    def _estimate_usage(
+        self,
+        rendered: list[str],
+        blocks: list[dict[str, Any]],
+    ) -> TokenUsage:
+        prompt = 4 + estimate_text(INSTRUCTION)
+        for text in rendered:
+            prompt += 4 + estimate_text(text)
+        output = 0
+        for block in blocks:
+            if block.get("type") == "text":
+                output += 4 + estimate_text(str(block.get("text") or ""))
+            elif block.get("type") == "reasoning":
+                output += 4 + estimate_text(str(block.get("text") or ""))
+        return TokenUsage(
+            input_tokens=max(1, prompt),
+            output_tokens=output,
+            total_tokens=max(1, prompt) + output,
+            cache_read_tokens=0,
+        )
 
     def __call__(
         self,
@@ -147,11 +226,13 @@ class LlmSummarizer:
             input_.max_tokens if input_.max_tokens is not None else self.max_tokens
         )
         messages: list[Any] = []
+        rendered_texts: list[str] = []
         for message in input_.messages:
             rendered = _render_message(message)
             if rendered is None:
                 continue
             role, text = rendered
+            rendered_texts.append(text)
             if role == "system":
                 messages.append(
                     SystemMessage(content=(TextBlock(text=text),))
@@ -167,52 +248,140 @@ class LlmSummarizer:
                 "compaction span has no text to summarize", code="summary"
             )
         messages.append(UserMessage(content=(TextBlock(text=INSTRUCTION),)))
-        config = LlmCallConfig(
-            provider=provider,
-            model=model,
-            max_tokens=max_tokens,
+        plan = self._plan(provider, model)
+        default_policy = (
+            plan.routes[0].retry_policy or RetryPolicy()
         )
-        prepared = self.llm.prepare_call(config, signal)
-        options = GenerateOptions(
-            provider=provider,
-            model=model,
-            messages=tuple(messages),
-            max_tokens=max_tokens,
-            cancel=signal,
-            purpose="compaction",
-        )
-        assembler = BlockAssembler()
+        cancel = signal or CancelToken()
+        message_tuple = tuple(messages)
+        route_positions = {
+            (route.provider, route.model): index
+            for index, route in enumerate(plan.routes)
+        }
+
+        def attempt_factory(route: Route):
+            route_index = route_positions.get((route.provider, route.model), 0)
+            policy = route.retry_policy or default_policy
+
+            def make(state: RetryState) -> AttemptRun:
+                config = LlmCallConfig(
+                    provider=route.provider,
+                    model=route.model,
+                    max_tokens=max_tokens,
+                )
+                prepared = self.llm.prepare_call(config, cancel)
+                attempts_left = (
+                    max(1, policy.max_retries - state.retry + 1)
+                    if policy.mode == "normal"
+                    else max(1, policy.timeout_max_retries + 1)
+                )
+                remaining = (
+                    None
+                    if input_.deadline is None
+                    else max(0.0, input_.deadline - time.monotonic())
+                )
+                budget = attempt_timeout_budget_s(
+                    remaining,
+                    route_index=route_index,
+                    route_count=len(plan.routes),
+                    attempts_left=attempts_left,
+                    timeout_max_retries=policy.timeout_max_retries,
+                )
+                request_timeout_s: float | None = None
+                stream_idle_timeout_s: float | None = None
+                if budget is not None:
+                    base_request = (
+                        prepared.request_timeout_s
+                        if prepared.request_timeout_s is not None
+                        else budget
+                    )
+                    base_idle = (
+                        prepared.stream_idle_timeout_s
+                        if prepared.stream_idle_timeout_s is not None
+                        else budget
+                    )
+                    timeouts = bounded_timeouts(
+                        request_timeout_s=base_request,
+                        stream_idle_timeout_s=base_idle,
+                        attempt_budget_s=budget,
+                    )
+                    request_timeout_s = timeouts.request_timeout_s
+                    stream_idle_timeout_s = timeouts.stream_idle_timeout_s
+                options = GenerateOptions(
+                    provider=route.provider,
+                    model=route.model,
+                    messages=message_tuple,
+                    max_tokens=max_tokens,
+                    cancel=cancel,
+                    purpose="compaction",
+                    request_timeout_s=request_timeout_s,
+                    stream_idle_timeout_s=stream_idle_timeout_s,
+                )
+                return AttemptRun(
+                    provider=route.provider,
+                    model=route.model,
+                    stream=prepared.stream(options),
+                )
+
+            return make
+
+        outcome = None
         try:
-            for chunk in prepared.stream(options):
-                if signal is not None:
-                    signal.raise_if_cancelled()
-                assembler.push(chunk)
+            for frame in FallbackExecutor().stream(
+                plan,
+                attempt_factory,
+                default_policy,
+                lambda _route, _policy: RetryState(),
+                cancel,
+                circuit=self.circuit_breaker,
+            ):
+                if cancel.cancelled:
+                    break
+                if isinstance(frame, AttemptEnd):
+                    outcome = frame.outcome
         except LlmError as error:
-            if signal is not None and signal.cancelled:
+            if cancel.cancelled:
                 raise CompactionError(
                     "compaction cancelled", code="cancelled"
                 ) from error
             raise CompactionError(str(error), code="summary") from error
-        finish = assembler.finish
-        if finish.kind in {"error", "aborted", "max-tokens"}:
+        if cancel.cancelled or isinstance(outcome, AbortedOutcome):
+            raise CompactionError("compaction cancelled", code="cancelled")
+        if isinstance(outcome, FailureOutcome):
             raise CompactionError(
-                f"summarizer finished with {finish.kind}", code="summary"
+                outcome.failure.message or "summarizer failed",
+                code="summary",
+            )
+        if not isinstance(outcome, SuccessOutcome):
+            raise CompactionError("summarizer produced no output", code="summary")
+        if outcome.finish.kind in {"error", "aborted", "max-tokens"}:
+            raise CompactionError(
+                f"summarizer finished with {outcome.finish.kind}",
+                code="summary",
             )
         raw_blocks = tuple(
-            block.to_record() for block in assembler.blocks()
+            block.to_record() for block in outcome.message.content
         )
         blocks = tuple(
             block for block in raw_blocks if block.get("type") == "text"
         )
         if not blocks:
             raise CompactionError("summarizer produced no text", code="summary")
-        usage = assembler.usage
+        usage = outcome.usage
+        usage_record = None
+        if usage is not None:
+            usage_record = usage.to_record()
+        else:
+            usage_record = self._estimate_usage(
+                rendered_texts, list(raw_blocks)
+            ).to_record()
+        source = outcome.message.source
         return SummaryOutput(
             blocks=blocks,
-            provider=provider,
-            model=model,
+            provider=source.provider or provider,
+            model=source.model or model,
             max_tokens=max_tokens,
-            usage=usage.to_record() if usage is not None else None,
+            usage=usage_record,
             raw_output=raw_blocks,
             llm_stream_call=True,
         )

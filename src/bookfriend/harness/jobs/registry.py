@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import threading
 import uuid
 import weakref
@@ -26,12 +27,14 @@ from .types import (
 )
 
 DEFAULT_MAX_CONCURRENT_PER_OWNER = 10
+DEFAULT_MAX_CONCURRENT_TOTAL = 64
 DEFAULT_RETAIN_BYTES = 256 * 1024
 DEFAULT_SETTLED_RETAIN_BYTES = 16 * 1024
 DEFAULT_PUMP_POLL_MS = 150
 
 _TERMINAL = frozenset({"completed", "killed", "failed"})
 _UNOWNED = object()
+_UNSET = object()
 
 log = logging.getLogger("bookfriend.harness.jobs")
 
@@ -111,6 +114,8 @@ class JobRegistry:
         settled_retain_bytes: int = DEFAULT_SETTLED_RETAIN_BYTES,
         pump_poll_ms: int = DEFAULT_PUMP_POLL_MS,
         max_concurrent_per_owner: int = DEFAULT_MAX_CONCURRENT_PER_OWNER,
+        max_concurrent_unowned: Any = _UNSET,
+        max_concurrent_total: Any = _UNSET,
     ) -> None:
         self._agents = agents
         self._retain_bytes = _positive_int(retain_bytes, "retain_bytes")
@@ -120,6 +125,27 @@ class JobRegistry:
         self._pump_poll_ms = _positive_int(pump_poll_ms, "pump_poll_ms")
         self._max_concurrent = _positive_int(
             max_concurrent_per_owner, "max_concurrent_per_owner"
+        )
+        self._max_unowned = (
+            self._max_concurrent
+            if max_concurrent_unowned is _UNSET or max_concurrent_unowned is None
+            else _positive_int(max_concurrent_unowned, "max_concurrent_unowned")
+        )
+        if max_concurrent_total is _UNSET:
+            raw = os.environ.get("BOOKFRIEND_JOB_GLOBAL_LIMIT", "").strip()
+            parsed = 0
+            if raw:
+                try:
+                    parsed = int(raw)
+                except ValueError:
+                    parsed = 0
+            max_concurrent_total = (
+                parsed if parsed > 0 else DEFAULT_MAX_CONCURRENT_TOTAL
+            )
+        self._max_total = (
+            None
+            if max_concurrent_total is None
+            else _positive_int(max_concurrent_total, "max_concurrent_total")
         )
         self._lock = threading.RLock()
         self._store: dict[str, _TrackedJob] = {}
@@ -199,16 +225,30 @@ class JobRegistry:
                     "background jobs unavailable: no job controller attached",
                     "JOB_CONTROLLER_UNAVAILABLE",
                 )
+            owner_limit = (
+                self._max_concurrent
+                if owner_agent is not None
+                else self._max_unowned
+            )
             if (
                 self._active_count(owner_agent) + self._starting.get(owner_key, 0)
-                >= self._max_concurrent
+                >= owner_limit
             ):
                 raise JobError(
                     "background job limit reached for this owner "
-                    f"(limit: {self._max_concurrent}); use job_kill to stop an "
+                    f"(limit: {owner_limit}); use job_kill to stop an "
                     "unneeded job, wait for it to finish, then retry",
                     "JOB_LIMIT_REACHED",
                 )
+            if self._max_total is not None:
+                starting_total = sum(self._starting.values())
+                if self._active_total() + starting_total >= self._max_total:
+                    raise JobError(
+                        "background job global limit reached "
+                        f"(limit: {self._max_total}); use job_kill to stop an "
+                        "unneeded job, wait for it to finish, then retry",
+                        "JOB_LIMIT_REACHED",
+                    )
             job_id = ""
             while job_id == "" or job_id in self._store:
                 job_id = f"{spec.kind}-{uuid.uuid4().hex[:16]}"
@@ -538,6 +578,22 @@ class JobRegistry:
             if job.owner_agent is owner_agent and job.status in ACTIVE_STATUSES
         )
 
+    def _active_total(self) -> int:
+        return sum(
+            1
+            for job in self._store.values()
+            if job.status in ACTIVE_STATUSES
+        )
+
+    def capacity(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "active": self._active_total(),
+                "limit": self._max_total,
+                "perOwnerLimit": self._max_concurrent,
+                "unownedLimit": self._max_unowned,
+            }
+
     def _expect(self, job_id: Any, caller: str | None) -> _TrackedJob:
         if not isinstance(job_id, str) or job_id == "":
             raise JobError(
@@ -774,6 +830,7 @@ class JobRegistry:
 
 __all__ = [
     "DEFAULT_MAX_CONCURRENT_PER_OWNER",
+    "DEFAULT_MAX_CONCURRENT_TOTAL",
     "DEFAULT_PUMP_POLL_MS",
     "DEFAULT_RETAIN_BYTES",
     "DEFAULT_SETTLED_RETAIN_BYTES",

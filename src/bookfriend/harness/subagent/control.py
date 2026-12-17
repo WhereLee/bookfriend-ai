@@ -14,6 +14,9 @@ from .types import SubagentActivationSpec
 WAIT_MIN_MS = 10_000
 WAIT_MAX_MS = 3_600_000
 WAIT_DEFAULT_MS = 30_000
+DELEGATE_TIMEOUT_S = 30.0
+CONTROL_TIMEOUT_S = 15.0
+WAIT_TOOL_TIMEOUT_S = WAIT_MAX_MS / 1000 + 5.0
 
 
 def _typed(call: Callable[[], Any]) -> Any:
@@ -153,6 +156,7 @@ def register_delegate_tool(
                 render=_render("started subagent"),
             ),
             execute=execute,
+            timeout_s=DELEGATE_TIMEOUT_S,
         )
     )
 
@@ -208,6 +212,7 @@ def register_control_tools(
                     render=_render("message accepted"),
                 ),
                 execute=send_execute,
+                timeout_s=DELEGATE_TIMEOUT_S,
             )
         )
     )
@@ -254,6 +259,7 @@ def register_control_tools(
                     render=_render("interrupt accepted"),
                 ),
                 execute=interrupt_execute,
+                timeout_s=CONTROL_TIMEOUT_S,
             )
         )
     )
@@ -325,6 +331,7 @@ def register_control_tools(
                     render=_render("agent tree"),
                 ),
                 execute=list_execute,
+                timeout_s=CONTROL_TIMEOUT_S,
             )
         )
     )
@@ -385,6 +392,7 @@ def register_control_tools(
                 ),
                 execute=wait_execute,
                 concurrency_safe=lambda _args: False,
+                timeout_s=WAIT_TOOL_TIMEOUT_S,
             )
         )
     )

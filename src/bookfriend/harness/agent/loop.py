@@ -6,10 +6,12 @@ import os
 import threading
 import time
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any, Callable, Sequence
 
 from ..callbacks import note_failure, run_callback
+from ..llm.budget import attempt_timeout_budget_s, bounded_timeouts
+from ..llm.circuit import ProviderCircuitBreaker
 from ..llm.attempts import (
     AbortedOutcome,
     AttemptChunk,
@@ -35,11 +37,13 @@ from ..llm.types import (
     ModelMessageSource,
     ReasoningDelta,
     TextDelta,
+    TokenUsage,
     ToolCallBlock,
     ToolSchema,
 )
 from ..compaction.types import CompactionError
 from ..context.runtime import RuntimeContextProjection, render_context_sections
+from ..meter.estimate import estimate_block, estimate_messages, estimate_tools
 from ..session import Session, SurfaceOp, ToolCallRecovery, now_ms
 from ..tools import (
     ApprovalAudit,
@@ -122,6 +126,7 @@ class AgentLoop:
         live_stream_listener: Callable[[str, dict[str, Any]], None] | None = None,
         outbound_transform: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
         persist_stream_events: bool = True,
+        circuit_breaker: ProviderCircuitBreaker | None = None,
     ) -> None:
         self.llm = llm
         self.tool_registry = tool_registry
@@ -143,6 +148,7 @@ class AgentLoop:
         self.live_stream_listener = live_stream_listener
         self.outbound_transform = outbound_transform
         self.persist_stream_events = persist_stream_events
+        self.circuit_breaker = circuit_breaker
 
     def create(
         self,
@@ -186,6 +192,8 @@ class Agent:
         self._committed: set[str] = set()
         self._turn_started_at: float | None = None
         self._turn_tokens = 0
+        self._turn_tool_calls = 0
+        self._turn_prompt_estimate = 0
         self._header: dict | None = _last_request_data(session, "request/header")
         self._context: dict | None = _last_request_data(session, "request/context")
         self._header_logged = False
@@ -419,6 +427,7 @@ class Agent:
         phase.turn = turn
         self._turn_started_at = time.monotonic()
         self._turn_tokens = 0
+        self._turn_tool_calls = 0
         budget_timer: threading.Timer | None = None
         if self.options.turn_time_budget_s is not None:
             budget_timer = threading.Timer(
@@ -433,6 +442,16 @@ class Agent:
         try:
             while True:
                 if token.cancelled and not self._has_committed_pending():
+                    raise AgentCancelled(self._current_cause())
+                if (
+                    self.options.max_steps is not None
+                    and phase.step >= self.options.max_steps
+                ):
+                    with self._lock:
+                        self._cancel_cause = AgentCancelCause(
+                            "hook", "turn-step-budget"
+                        )
+                    token.cancel(CancelReason.USER)
                     raise AgentCancelled(self._current_cause())
                 step = phase.step + 1
                 prepared = self._pre_step(target, turn, step, token)
@@ -599,11 +618,13 @@ class Agent:
         engine = self.loop.compaction
         if engine is None:
             return
-        route = self._plan().routes[0]
+        route_keys = {
+            (route.provider, route.model) for route in self._plan().routes
+        }
         switch = self._header is not None and (
             self._header.get("provider"),
             self._header.get("model"),
-        ) != (route.provider, route.model)
+        ) not in route_keys
         try:
             engine.compact_if_needed(
                 self.session,
@@ -612,12 +633,24 @@ class Agent:
                 header=self._header if switch else None,
                 require_below_threshold=switch,
                 tools=self.registry.model_schemas(),
+                signal=token,
+                deadline=self._turn_deadline(),
             )
         except CompactionError as error:
+            if token.cancelled:
+                raise AgentCancelled(self._current_cause()) from error
+            if switch:
+                raise
+            self._report_warning(error)
+        except LlmError as error:
+            if token.cancelled:
+                raise AgentCancelled(self._current_cause()) from error
             if switch:
                 raise
             self._report_warning(error)
         except Exception as error:
+            if token.cancelled:
+                raise AgentCancelled(self._current_cause()) from error
             if switch:
                 raise
             self._report_warning(error)
@@ -684,9 +717,17 @@ class Agent:
                             trigger="context-overflow",
                             owner=turn,
                             tools=tool_step.tool_schemas(),
+                            signal=token,
+                            deadline=self._turn_deadline(),
                         )
-                    except Exception:
+                    except Exception as compact_error:
+                        if token.cancelled:
+                            raise AgentCancelled(
+                                self._current_cause()
+                            ) from compact_error
                         raise error
+                if token.cancelled:
+                    raise AgentCancelled(self._current_cause())
                 if self.session.surface_generation <= generation:
                     raise
                 retries += 1
@@ -704,10 +745,17 @@ class Agent:
         first_attempt = not retry
         plan = self._plan()
         policy = self.loop.llm.provider_retry_policy(self.options.provider)
+        route_positions = {
+            (route.provider, route.model): index
+            for index, route in enumerate(plan.routes)
+        }
+        prompt_estimate = self._estimate_prompt_tokens(tool_step)
         last_failure = None
         attempt: AssistantStreamAttempt | None = None
 
         def attempt_factory(route: Route):
+            route_index = route_positions.get((route.provider, route.model), 0)
+
             def make(_state: RetryState) -> AttemptRun:
                 nonlocal first_attempt
                 if assembly.system_updates is not None and not first_attempt:
@@ -726,7 +774,46 @@ class Agent:
                 prepared = self.loop.llm.prepare_call(config, token)
                 self._log_request(prepared, tool_step, turn, step)
                 self._checkpoint()
-                options = self._generate_options(prepared, tool_step, token)
+                route_policy = route.retry_policy or policy
+                attempts_left = (
+                    max(1, route_policy.max_retries - _state.retry + 1)
+                    if route_policy.mode == "normal"
+                    else max(1, route_policy.timeout_max_retries + 1)
+                )
+                budget_s = attempt_timeout_budget_s(
+                    self._remaining_budget_s(),
+                    route_index=route_index,
+                    route_count=len(plan.routes),
+                    attempts_left=attempts_left,
+                    timeout_max_retries=route_policy.timeout_max_retries,
+                )
+                request_timeout_s: float | None = None
+                stream_idle_timeout_s: float | None = None
+                if budget_s is not None:
+                    base_request = (
+                        prepared.request_timeout_s
+                        if prepared.request_timeout_s is not None
+                        else budget_s
+                    )
+                    base_idle = (
+                        prepared.stream_idle_timeout_s
+                        if prepared.stream_idle_timeout_s is not None
+                        else budget_s
+                    )
+                    timeouts = bounded_timeouts(
+                        request_timeout_s=base_request,
+                        stream_idle_timeout_s=base_idle,
+                        attempt_budget_s=budget_s,
+                    )
+                    request_timeout_s = timeouts.request_timeout_s
+                    stream_idle_timeout_s = timeouts.stream_idle_timeout_s
+                options = self._generate_options(
+                    prepared,
+                    tool_step,
+                    token,
+                    request_timeout_s=request_timeout_s,
+                    stream_idle_timeout_s=stream_idle_timeout_s,
+                )
                 return AttemptRun(
                     provider=route.provider,
                     model=route.model,
@@ -745,6 +832,7 @@ class Agent:
             on_scheduled=self._on_retry_scheduled(turn, step),
             on_started=self._on_retry_started(turn, step),
             clock=now_ms,
+            circuit=self.loop.circuit_breaker,
         )
         for frame in frames:
             if isinstance(frame, AttemptStart):
@@ -769,33 +857,77 @@ class Agent:
             elif isinstance(frame, RetrySchedule | RetryStarted | FallbackSchedule):
                 continue
             elif isinstance(frame, AttemptEnd):
+                outcome = frame.outcome
+                usage_estimated = False
+                usage_estimate = None
+                if isinstance(outcome, SuccessOutcome) and outcome.usage is None:
+                    outcome = replace(
+                        outcome,
+                        usage=self._estimate_usage(
+                            prompt_estimate, outcome.message.content
+                        ),
+                    )
+                    usage_estimated = True
+                elif isinstance(outcome, AbortedOutcome) and outcome.usage is None:
+                    if outcome.visible_blocks:
+                        outcome = replace(
+                            outcome,
+                            usage=self._estimate_usage(
+                                prompt_estimate, outcome.visible_blocks
+                            ),
+                        )
+                        usage_estimated = True
+                    else:
+                        usage_estimate = {
+                            "inputTokens": prompt_estimate,
+                            "outputTokens": 0,
+                            "source": "cancelled_before_output",
+                        }
                 attempt = self._settle_attempt(
-                    attempt, frame.outcome, turn, step, token
+                    attempt,
+                    outcome,
+                    turn,
+                    step,
+                    token,
+                    usage_estimated=usage_estimated,
+                    usage_estimate=usage_estimate,
                 )
-                self._add_usage(frame.outcome)
+                self._add_usage(outcome)
                 self._check_budget(token)
-                if isinstance(frame.outcome, SuccessOutcome):
+                if isinstance(outcome, SuccessOutcome):
                     if token.cancelled:
                         raise AgentCancelled(self._current_cause())
-                    if frame.outcome.finish.kind == "max-tokens":
+                    if outcome.finish.kind == "max-tokens":
                         return {"kind": "max-tokens"}
                     calls = [
                         block
-                        for block in frame.outcome.message.content
+                        for block in outcome.message.content
                         if isinstance(block, ToolCallBlock)
                     ]
                     if not calls:
                         return {"kind": "completed"}
+                    if (
+                        self.options.max_tool_calls is not None
+                        and self._turn_tool_calls + len(calls)
+                        > self.options.max_tool_calls
+                    ):
+                        with self._lock:
+                            self._cancel_cause = AgentCancelCause(
+                                "hook", "turn-tool-call-budget"
+                            )
+                        token.cancel(CancelReason.USER)
+                        raise AgentCancelled(self._current_cause())
+                    self._turn_tool_calls += len(calls)
                     concluded = self._execute_tools(
                         calls, tool_step, turn, step, token
                     )
                     if concluded:
                         return {"kind": "completed"}
                     return None
-                elif isinstance(frame.outcome, FailureOutcome):
-                    last_failure = frame.outcome.failure
+                elif isinstance(outcome, FailureOutcome):
+                    last_failure = outcome.failure
                     attempt = None
-                elif isinstance(frame.outcome, AbortedOutcome):
+                elif isinstance(outcome, AbortedOutcome):
                     raise AgentCancelled(self._current_cause())
         if token.cancelled:
             raise AgentCancelled(self._current_cause())
@@ -867,6 +999,9 @@ class Agent:
         turn: int,
         step: int,
         token: CancelToken,
+        *,
+        usage_estimated: bool = False,
+        usage_estimate: dict[str, Any] | None = None,
     ) -> None:
         self._flush_stream_progress(turn, step)
         if attempt is None:
@@ -882,6 +1017,12 @@ class Agent:
                         "attemptId": attempt.attempt_id,
                         "message": outcome.message.to_record(),
                         **({"usage": outcome.usage.to_record()} if outcome.usage else {}),
+                        **({"usageEstimated": True} if usage_estimated else {}),
+                        **(
+                            {"usageEstimate": usage_estimate}
+                            if usage_estimate is not None
+                            else {}
+                        ),
                         "stream": list(attempt.stream),
                     },
 
@@ -902,6 +1043,12 @@ class Agent:
                         **(
                             {"usage": outcome.usage.to_record()}
                             if outcome.usage
+                            else {}
+                        ),
+                        **({"usageEstimated": True} if usage_estimated else {}),
+                        **(
+                            {"usageEstimate": usage_estimate}
+                            if usage_estimate is not None
                             else {}
                         ),
                         "stream": list(attempt.stream),
@@ -936,6 +1083,7 @@ class Agent:
                         "message": message.to_record(),
                         "interrupted": True,
                         **({"usage": outcome.usage.to_record()} if outcome.usage else {}),
+                        **({"usageEstimated": True} if usage_estimated else {}),
                         "stream": list(attempt.stream),
                     },
 
@@ -955,6 +1103,12 @@ class Agent:
                         **(
                             {"usage": outcome.usage.to_record()}
                             if outcome.usage
+                            else {}
+                        ),
+                        **({"usageEstimated": True} if usage_estimated else {}),
+                        **(
+                            {"usageEstimate": usage_estimate}
+                            if usage_estimate is not None
                             else {}
                         ),
                         "stream": list(attempt.stream),
@@ -1105,6 +1259,9 @@ class Agent:
         prepared: Any,
         tool_step: ToolStep,
         token: CancelToken,
+        *,
+        request_timeout_s: float | None = None,
+        stream_idle_timeout_s: float | None = None,
     ) -> GenerateOptions:
         records = self.session.derive_messages()
         if self.loop.outbound_transform is not None:
@@ -1126,6 +1283,64 @@ class Agent:
             cancel=token,
             session_id=self.id,
             purpose="agent",
+            request_timeout_s=request_timeout_s,
+            stream_idle_timeout_s=stream_idle_timeout_s,
+        )
+
+    def _turn_deadline(self) -> float | None:
+        if (
+            self._turn_started_at is None
+            or self.options.turn_time_budget_s is None
+        ):
+            return None
+        return self._turn_started_at + self.options.turn_time_budget_s
+
+    def _remaining_budget_s(self) -> float | None:
+        deadline = self._turn_deadline()
+        if deadline is None:
+            return None
+        return max(0.0, deadline - time.monotonic())
+
+    def _estimate_prompt_tokens(self, tool_step: ToolStep) -> int:
+        schemas = tool_step.tool_schemas()
+        meter = self.loop.token_meter
+        if meter is not None:
+            try:
+                return max(
+                    1,
+                    int(meter.measure(self.session, tools=schemas).total),
+                )
+            except Exception:
+                pass
+        records = self.session.derive_messages()
+        return max(1, estimate_messages(records) + estimate_tools(schemas))
+
+    def _estimate_usage(
+        self,
+        prompt_tokens: int,
+        blocks: Sequence[Any],
+    ) -> TokenUsage:
+        output_tokens = 0
+        reasoning_tokens = 0
+        for block in blocks:
+            record = (
+                block.to_record()
+                if hasattr(block, "to_record")
+                else block
+            )
+            if not isinstance(record, dict):
+                continue
+            output_tokens += estimate_block(record)
+            if record.get("type") == "reasoning":
+                reasoning_tokens += estimate_block(record)
+        prompt = max(1, int(prompt_tokens))
+        reasoning = min(reasoning_tokens, output_tokens)
+        return TokenUsage(
+            input_tokens=prompt,
+            output_tokens=output_tokens,
+            total_tokens=prompt + output_tokens,
+            cache_read_tokens=0,
+            reasoning_tokens=reasoning if reasoning > 0 else None,
         )
 
     def _execute_tools(

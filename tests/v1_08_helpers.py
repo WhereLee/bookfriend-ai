@@ -106,6 +106,8 @@ def make_env(
     max_active: int = 8,
     max_depth: int = 1,
     control_tools: bool = False,
+    max_active_total: int | None = 64,
+    allow_idle_wake: Callable[[Any], bool] | None = None,
 ) -> tuple[SubagentRuntime, RouterAdapter, JsonlSessionPersistence, ToolRegistry]:
     adapter = RouterAdapter()
     llm = LlmRuntime()
@@ -118,6 +120,8 @@ def make_env(
         persistence=persistence,
         max_active_subagents=max_active,
         max_depth=max_depth,
+        max_active_total=max_active_total,
+        allow_idle_wake=allow_idle_wake,
     )
     if control_tools:
         from bookfriend.harness.subagent import register_subagent_tools

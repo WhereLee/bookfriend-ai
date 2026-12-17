@@ -14,6 +14,7 @@ from .attempts import (
     SuccessOutcome,
 )
 from .cancel import CancelReason, CancelToken, IdleWatchdog
+from .circuit import CircuitConfig, ProviderCircuitBreaker
 from .config import LlmModelConfig, LlmProviderConfig
 from .errors import LlmError
 from .fallback import FallbackExecutor, FallbackSchedule, Route, RoutePlan
@@ -113,6 +114,7 @@ __all__ = [
     "CancelReason",
     "CancelToken",
     "CHAT_COMPLETIONS",
+    "CircuitConfig",
     "ContentBlock",
     "DeveloperMessage",
     "Error",
@@ -140,6 +142,7 @@ __all__ = [
     "PROTOCOL_ORDER",
     "ProtocolCapabilities",
     "ProtocolSelection",
+    "ProviderCircuitBreaker",
     "RawChunk",
     "ReasoningBlock",
     "ReasoningChunks",

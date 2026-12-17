@@ -189,14 +189,25 @@ class AgentInbox:
 
     def _state(self) -> InboxState:
         with self._session.lock:
-            seq, events = self._session.snapshot()
+            seq = self._session.seq
             if self._cache is not None and self._cache_seq == seq:
                 return self._cache
             projection = InboxProjection()
-            state = projection.init(
-                self._session.header, self._session.inherited_event_count
-            )
-            for event in events:
+            if self._cache is not None and 0 <= self._cache_seq < seq:
+                state = self._cache
+                start = self._cache_seq
+            else:
+                state = projection.init(
+                    self._session.header,
+                    self._session.inherited_event_count,
+                )
+                start = 0
+            for index in range(start, seq):
+                event = self._session.event_at(index)
+                if event is None:
+                    raise RuntimeError(
+                        f"session {self._session.id!r} event {index} is missing"
+                    )
                 state = projection.apply(state, event)
             self._cache = state
             self._cache_seq = seq

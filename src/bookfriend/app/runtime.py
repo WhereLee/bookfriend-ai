@@ -21,6 +21,7 @@ from bookfriend.app.legacy import (
     read_legacy_sessions,
 )
 from bookfriend.app.domain_assembly import mount_book_domain
+from bookfriend.app.gateway_principal import gateway_auth_configured
 from bookfriend.app.turn_hooks import BookfriendTurnHooks, TurnHooks
 from bookfriend.app.turn_coordinator import TurnCoordinator
 from bookfriend.app.runtime_types import AdmissionBusy, SessionBusy
@@ -44,6 +45,8 @@ from bookfriend.harness.jobs import JobRegistry
 from bookfriend.harness.llm import (
     LlmProviderConfig,
     LlmRuntime,
+    ProviderCircuitBreaker,
+    RetryPolicy,
     Route,
     RoutePlan,
 )
@@ -195,15 +198,34 @@ class ProductionHarness:
             self.provider = None
         self._session_models = self._saved_session_models()
         self.llm = LlmRuntime()
+        self.circuit_breaker = ProviderCircuitBreaker.from_env()
+        bind_circuit = getattr(self.metrics, "bind_circuit", None)
+        if callable(bind_circuit):
+            bind_circuit(self.circuit_breaker)
         self.route_plan = self._register_routes()
         self.jobs = JobRegistry(
             max_concurrent_per_owner=max(
+                1, _env_int("BOOKFRIEND_JOB_PER_OWNER_LIMIT", 10)
+            ),
+            max_concurrent_unowned=max(
                 1, _env_int("BOOKFRIEND_JOB_LIMIT", 64)
-            )
+            ),
+            max_concurrent_total=max(
+                1, _env_int("BOOKFRIEND_JOB_GLOBAL_LIMIT", 64)
+            ),
         )
         self.temperature = _env_float("BOOKFRIEND_TEMPERATURE", 0.5)
         self.max_tokens = _env_int("BOOKFRIEND_MAX_OUTPUT_TOKENS", 4096) or None
         self.time_budget_s = _env_float("BOOKFRIEND_TIME_BUDGET_S", 180.0)
+        self.turn_token_budget = max(
+            1, _env_int("BOOKFRIEND_TURN_TOKEN_BUDGET", 24_000_000)
+        )
+        self.max_steps_per_turn = max(
+            1, _env_int("BOOKFRIEND_MAX_STEPS_PER_TURN", 32)
+        )
+        self.max_tool_calls_per_turn = max(
+            1, _env_int("BOOKFRIEND_MAX_TOOL_CALLS_PER_TURN", 64)
+        )
         self.research_enabled = _flag("BOOKFRIEND_ENABLE_RESEARCH", "off")
         self._lock = threading.RLock()
         self._import_lock = threading.Lock()
@@ -613,6 +635,12 @@ class ProductionHarness:
             request_timeout_s=provider.timeout,
             stream_idle_timeout_s=provider.stream_timeout or provider.timeout,
             max_output_tokens=provider.max_output_tokens,
+            retry_policy=RetryPolicy(
+                max_retries=provider.max_retries,
+                timeout_max_retries=max(
+                    0, _env_int("BOOKFRIEND_LLM_TIMEOUT_RETRIES", 1)
+                ),
+            ),
             headers={"api-key": provider.api_key} if provider.name == "mimo" else {},
         )
 
@@ -686,10 +714,16 @@ class ProductionHarness:
             selection = self._select_protocols(target.provider)
             selections[target.provider] = selection
             for protocol in selection.protocols:
+                route_id = protocol_route_id(target.provider, protocol)
+                try:
+                    retry_policy = self.llm.provider_retry_policy(route_id)
+                except Exception:
+                    retry_policy = None
                 routes.append(
                     Route(
-                        provider=protocol_route_id(target.provider, protocol),
+                        provider=route_id,
                         model=target.model,
+                        retry_policy=retry_policy,
                     )
                 )
 
@@ -1430,7 +1464,27 @@ class ProductionHarness:
         pruned = self._prune_deleted_session_state()
         if pruned:
             self._save_model_alias(self.model_alias)
-        return {"sessions": sessions, "imported": imported}
+        repaired = self.persistence.repair_all_open_turns(
+            skip=self._is_deleted
+        )
+        repaired_sessions = sum(
+            1 for item in repaired if item.status == "repaired"
+        )
+        if repaired_sessions:
+            log.info(
+                "bootstrap repaired %d crashed open turn(s)",
+                repaired_sessions,
+            )
+        if not gateway_auth_configured(self):
+            log.warning(
+                "gateway signed context is not configured; "
+                "per-user admission limits are inactive"
+            )
+        return {
+            "sessions": sessions,
+            "imported": imported,
+            "repaired_open_turns": repaired_sessions,
+        }
 
     def open_runtime(self, session_id: str) -> "BookSessionRuntime":
         runtime = self._open_runtime_locked(session_id)
@@ -1892,6 +1946,8 @@ class BookSessionRuntime:
             provider=self.route_plan.routes[0].provider,
             model=self.route_plan.routes[0].model,
             max_tokens=2048,
+            route_plan=self.route_plan,
+            circuit_breaker=harness.circuit_breaker,
         )
         compaction = BasicCompactionEngine(
             ask_model=summarizer,
@@ -1919,12 +1975,14 @@ class BookSessionRuntime:
             live_stream_listener=lambda session_id, payload: (
                 harness.service.publish_live(session_id, payload)
             ),
+            circuit_breaker=harness.circuit_breaker,
         )
         self._subagents = SubagentRuntime(
             loop=self._loop,
             persistence=harness.persistence,
             max_active_subagents=4,
             max_depth=MAX_DEPTH,
+            allow_idle_wake=self._allow_subagent_wake,
         )
         self._subagents.add_session_listener(
             lambda session: harness.service.register(session)
@@ -1951,6 +2009,18 @@ class BookSessionRuntime:
         logging.getLogger("bookfriend.harness").warning(
             "session %s background error: %r", self.session.id, error
         )
+
+    def _allow_subagent_wake(self, _parent: Any) -> bool:
+        if self._closed:
+            return False
+        if self.harness.quota is not None:
+            return False
+        user_id = self.harness._session_users.get(self.session.id)
+        try:
+            self.harness._admit_submit(self.session.id, user_id)
+        except Exception:
+            return False
+        return True
 
     def _on_status(self, status: str) -> None:
         if status != "idle":
@@ -2274,6 +2344,9 @@ class BookSessionRuntime:
             temperature=self.harness.temperature,
             max_tokens=self.harness.max_tokens,
             turn_time_budget_s=self.harness.time_budget_s,
+            turn_token_budget=self.harness.turn_token_budget,
+            max_steps=self.harness.max_steps_per_turn,
+            max_tool_calls=self.harness.max_tool_calls_per_turn,
             route_plan=self.route_plan,
             tool_filter=tool_filter,
         )
@@ -2324,7 +2397,11 @@ class BookSessionRuntime:
             try:
                 self.handle.close()
             except Exception:
-                pass
+                log.warning(
+                    "failed to close session handle for %s",
+                    self.session.id,
+                    exc_info=True,
+                )
             if done is not None:
                 done.set()
 
@@ -2461,6 +2538,7 @@ class BookSessionRuntime:
             "\n请只查原文，返回章节/行号、关键原文和正反证据；"
             "不要写最终书友回答。"
         )
+        signal = getattr(context, "cancel", None)
         try:
             activation = self._subagents.start_activation(
                 SubagentActivationSpec(
@@ -2470,6 +2548,7 @@ class BookSessionRuntime:
                     provider="spawn",
                     delivery="caller",
                     tool_filter=RESEARCH_TOOLS,
+                    signal=signal,
                 )
             )
         except Exception as exc:
@@ -2478,7 +2557,7 @@ class BookSessionRuntime:
                 "note": f"研究子 Agent 启动失败：{type(exc).__name__}: {exc}",
             }
         try:
-            result = activation.wait(90)
+            result = activation.wait(90, cancel=signal)
         except Exception as exc:
             activation.dispose()
             return {

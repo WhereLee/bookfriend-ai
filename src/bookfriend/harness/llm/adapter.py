@@ -28,6 +28,9 @@ class LlmAdapter(ABC):
     def provider_retry_policy(self, provider: str) -> object | None:
         return None
 
+    def provider_timeouts(self, provider: str) -> tuple[float, float] | None:
+        return None
+
     def resolve_model(
         self,
         provider: str,

@@ -127,7 +127,7 @@ def get_provider_config(provider: str) -> ProviderConfig:
                 "MIMO_BASE_URL", "https://api.xiaomimimo.com/v1"
             ).rstrip("/"),
             timeout=timeout,
-            max_retries=_env_int("MIMO_MAX_RETRIES", 10),
+            max_retries=_env_int("MIMO_MAX_RETRIES", 5),
             max_output_tokens=_env_int("MIMO_MAX_OUTPUT_TOKENS", 65536),
             stream_timeout=_stream_timeout("MIMO_STREAM_TIMEOUT", timeout),
             protocols=PROVIDER_PROTOCOLS["mimo"],
@@ -141,7 +141,7 @@ def get_provider_config(provider: str) -> ProviderConfig:
                 "DEEPSEEK_BASE_URL", "https://api.deepseek.com"
             ).rstrip("/"),
             timeout=timeout,
-            max_retries=_env_int("DEEPSEEK_MAX_RETRIES", 10),
+            max_retries=_env_int("DEEPSEEK_MAX_RETRIES", 5),
             max_output_tokens=_env_int("DEEPSEEK_MAX_OUTPUT_TOKENS", 65536),
             stream_timeout=_stream_timeout("DEEPSEEK_STREAM_TIMEOUT", timeout),
             protocols=PROVIDER_PROTOCOLS["deepseek"],

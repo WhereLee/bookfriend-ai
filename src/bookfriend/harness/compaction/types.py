@@ -106,6 +106,7 @@ class SummaryInput:
     provider: str | None = None
     model: str | None = None
     max_tokens: int | None = None
+    deadline: float | None = None
 
 
 @dataclass(frozen=True)

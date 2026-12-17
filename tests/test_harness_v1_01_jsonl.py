@@ -267,7 +267,7 @@ def test_create_failure_after_write_quarantines_the_log(
     assert path.is_file()
 
 
-def test_close_failure_is_reachable_and_session_stays_open(tmp_path: Path) -> None:
+def test_close_failure_is_reported_and_session_is_closed(tmp_path: Path) -> None:
     class FailFlushSink:
         def __init__(self):
             self.fail = True
@@ -288,15 +288,15 @@ def test_close_failure_is_reachable_and_session_stays_open(tmp_path: Path) -> No
     session = Session(make_header("close-fail"), sink=sink)
     with pytest.raises(OSError):
         session.close()
-    assert session.closed is False
+    assert session.closed is True
     assert isinstance(session.close_error, OSError)
     sink.fail = False
     session.close()
     assert session.closed is True
-    assert session.close_error is None
+    assert isinstance(session.close_error, OSError)
 
 
-def test_close_failure_keeps_write_lease_until_retry_succeeds(
+def test_close_failure_releases_write_lease_and_allows_reopen(
     tmp_path: Path, monkeypatch
 ) -> None:
     from bookfriend.harness.session import jsonl
@@ -315,22 +315,25 @@ def test_close_failure_keeps_write_lease_until_retry_succeeds(
     monkeypatch.setattr(jsonl._JsonlSink, "flush", flaky_flush)
     with pytest.raises(OSError):
         handle.close()
-    assert handle.session.closed is False
-    assert handle._closed is False
-    assert handle._lease is not None
+    assert handle.session.closed is True
+    assert isinstance(handle.session.close_error, OSError)
+    assert handle._closed is True
+    assert handle._lease is None
 
-    with pytest.raises(SessionAlreadyOwnedError):
-        persistence.open(name, access="write")
     reader = persistence.open(name, access="read")
     reader.close()
 
     state["fail"] = False
-    handle.close()
-    assert handle.session.closed is True
-    assert handle.session.close_error is None
-    assert handle._closed is True
-    assert handle._lease is None
-
     writer = persistence.open(name, access="write")
     writer.session.append("turn/start", {"turn": 0})
     writer.close()
+
+    handle.close()
+    assert handle.session.closed is True
+    assert isinstance(handle.session.close_error, OSError)
+    assert handle._closed is True
+    assert handle._lease is None
+
+    reopened = persistence.open(name, access="read")
+    assert [event.type for event in reopened.read()] == ["turn/start"]
+    reopened.close()

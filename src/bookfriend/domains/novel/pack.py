@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import copy
+import inspect
 import json
+import logging
+import os
 import re
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Protocol
@@ -11,17 +14,105 @@ from ...harness.context import PromptContext, PromptSection
 from ...harness.domain import DomainPack, DomainPolicies
 from ...harness.llm.types import TextBlock
 from ...harness.tools import (
+    TOOL_DENIED,
     ToolDefinition,
     ToolGuidance,
     ToolInputError,
     ToolOutput,
+    ToolRuntimeError,
 )
 from ...prompts import sanitize_inline_text
+
+log = logging.getLogger(__name__)
 
 _URL_RE = re.compile(r"https?://[^\s)\]}>\"']+")
 
 _SEARCH_SNIPPET_CHARS = 180
 _REGEX_CHARS = set("\\[](){}.*+?^$|")
+
+_WEB_SEARCH_ENV = "BOOKFRIEND_ENABLE_WEB_SEARCH"
+_TRUE_VALUES = frozenset({"1", "on", "true", "yes"})
+_FALSE_VALUES = frozenset({"0", "off", "false", "no"})
+_WEB_SEARCH_DEFAULT_QUERY_CHARS = 500
+_WEB_SEARCH_DEFAULT_OUTPUT_CHARS = 6000
+_WEB_SEARCH_DEFAULT_RESPONSE_BYTES = 2 * 1024 * 1024
+_WEB_SEARCH_DEFAULT_CALLS_PER_TURN = 4
+_WEB_SEARCH_DEFAULT_TIMEOUT_S = 30.0
+_RESEARCH_DEFAULT_TIMEOUT_S = 95.0
+_WEB_SEARCH_DEFAULT_SOURCES = 8
+_SECRET_QUERY_PATTERNS = (
+    re.compile(r"sk-[A-Za-z0-9_-]{16,}"),
+    re.compile(r"(?i)bearer\s+[A-Za-z0-9._-]{16,}"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+)
+_TOOL_TIMEOUTS: dict[str, float] = {
+    "list_chapters": 15.0,
+    "search_text": 20.0,
+    "read_chapter": 20.0,
+    "stats": 20.0,
+    "book_memory": 10.0,
+    "wiki_search": 10.0,
+    "wiki_get": 10.0,
+    "update_reading_profile": 10.0,
+    "ask_user": 5.0,
+    "research": _RESEARCH_DEFAULT_TIMEOUT_S,
+    "web_search": _WEB_SEARCH_DEFAULT_TIMEOUT_S,
+}
+
+
+def web_search_enabled() -> bool:
+    raw = os.environ.get(_WEB_SEARCH_ENV, "").strip().lower()
+    if not raw:
+        return True
+    if raw in _FALSE_VALUES:
+        return False
+    if raw in _TRUE_VALUES:
+        return True
+    log.warning(
+        "invalid %s=%r; defaulting to on (only explicit off disables it)",
+        _WEB_SEARCH_ENV,
+        raw,
+    )
+    return True
+
+
+def _env_positive_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def _env_positive_float(name: str, default: float) -> float:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def _tool_timeouts() -> dict[str, float]:
+    timeouts = dict(_TOOL_TIMEOUTS)
+    timeouts["research"] = _env_positive_float(
+        "BOOKFRIEND_RESEARCH_TIMEOUT_S", _RESEARCH_DEFAULT_TIMEOUT_S
+    )
+    timeouts["web_search"] = _env_positive_float(
+        "BOOKFRIEND_WEB_SEARCH_TIMEOUT_S", _WEB_SEARCH_DEFAULT_TIMEOUT_S
+    )
+    return timeouts
+
+
+def _active_specs() -> tuple["NovelToolSpec", ...]:
+    if web_search_enabled():
+        return NOVEL_TOOL_SPECS
+    return tuple(spec for spec in NOVEL_TOOL_SPECS if spec.name != "web_search")
 
 
 class NovelToolHost(Protocol):
@@ -333,15 +424,150 @@ def _dispatch(
             raise ToolInputError("question 不能为空")
         focus = str(args.get("focus", "")).strip()
         return research(question, focus, context)
+    if spec.name == "web_search":
+        return _run_web_search(host, args, context)
     return spec.run(host, args)
 
 
-def _run_web_search(host: NovelToolHost, args: Mapping[str, Any]) -> Any:
-    query = str(args.get("query", "")).strip()
+def _prepare_web_query(raw: Any, max_chars: int) -> str:
+    cleaned = "".join(
+        " " if ch.isspace() or ord(ch) < 32 or ord(ch) == 127 else ch
+        for ch in str(raw or "")
+    )
+    query = " ".join(cleaned.split())
     if not query:
         raise ToolInputError("query 不能为空")
+    if len(query) > max_chars:
+        raise ToolInputError(f"query 太长（最多 {max_chars} 字符）")
+    for pattern in _SECRET_QUERY_PATTERNS:
+        if pattern.search(query):
+            raise ToolInputError(
+                "query 疑似包含凭据或密钥，已拒绝发送到外部搜索；请只传公开检索词"
+            )
+    return query
+
+
+def _web_search_calls_this_turn(context: Any) -> int | None:
+    agent = getattr(context, "agent", None) if context is not None else None
+    session = getattr(agent, "session", None)
+    events = getattr(session, "events", None)
+    if events is None:
+        return None
+    count = 0
+    for event in reversed(events):
+        event_type = getattr(event, "type", None)
+        if event_type == "turn/start":
+            break
+        if event_type == "tool/call":
+            data = getattr(event, "data", None)
+            if isinstance(data, Mapping) and str(data.get("name") or "") == "web_search":
+                count += 1
+    return count
+
+
+def _call_web_search(
+    search: Callable[..., Any],
+    query: str,
+    kwargs: Mapping[str, Any],
+) -> Any:
+    try:
+        parameters = inspect.signature(search).parameters
+    except (TypeError, ValueError):
+        parameters = {}
+    accepts_kwargs = any(
+        item.kind is inspect.Parameter.VAR_KEYWORD for item in parameters.values()
+    )
+    if accepts_kwargs:
+        accepted = dict(kwargs)
+    else:
+        accepted = {key: value for key, value in kwargs.items() if key in parameters}
+    return search(query, **accepted)
+
+
+def _bound_web_result(result: Any) -> Any:
+    if not isinstance(result, dict):
+        return result
+    bounded = dict(result)
+    brief = bounded.get("brief")
+    limit = _env_positive_int(
+        "BOOKFRIEND_WEB_SEARCH_MAX_OUTPUT_CHARS",
+        _WEB_SEARCH_DEFAULT_OUTPUT_CHARS,
+    )
+    if isinstance(brief, str) and len(brief) > limit:
+        bounded["brief"] = brief[: max(1, limit - 1)].rstrip() + "…"
+        bounded["truncated"] = True
+    sources = bounded.get("sources")
+    if isinstance(sources, list) and len(sources) > _WEB_SEARCH_DEFAULT_SOURCES:
+        bounded["sources"] = sources[:_WEB_SEARCH_DEFAULT_SOURCES]
+    return bounded
+
+
+def _run_web_search(
+    host: NovelToolHost,
+    args: Mapping[str, Any],
+    context: Any = None,
+) -> Any:
+    if not web_search_enabled():
+        raise ToolRuntimeError(
+            "web_search is disabled (BOOKFRIEND_ENABLE_WEB_SEARCH=off)",
+            TOOL_DENIED,
+            name="WebSearchDisabledError",
+        )
+    if host.web is None:
+        raise ToolRuntimeError(
+            "web_search is unavailable for this session",
+            TOOL_DENIED,
+            name="WebSearchUnavailableError",
+        )
+    query = _prepare_web_query(
+        args.get("query", ""),
+        _env_positive_int(
+            "BOOKFRIEND_WEB_SEARCH_MAX_QUERY_CHARS",
+            _WEB_SEARCH_DEFAULT_QUERY_CHARS,
+        ),
+    )
+    call_limit = _env_positive_int(
+        "BOOKFRIEND_WEB_SEARCH_MAX_CALLS_PER_TURN",
+        _WEB_SEARCH_DEFAULT_CALLS_PER_TURN,
+    )
+    used = _web_search_calls_this_turn(context)
+    if used is not None and used > call_limit:
+        raise ToolRuntimeError(
+            f"web_search call limit reached for this turn (limit: {call_limit})",
+            TOOL_DENIED,
+            name="WebSearchLimitError",
+        )
     host.usage.web_calls += 1
-    return host.web.search(query)
+    kwargs: dict[str, Any] = {
+        "max_response_bytes": _env_positive_int(
+            "BOOKFRIEND_WEB_SEARCH_MAX_RESPONSE_BYTES",
+            _WEB_SEARCH_DEFAULT_RESPONSE_BYTES,
+        ),
+        "max_brief_chars": _env_positive_int(
+            "BOOKFRIEND_WEB_SEARCH_MAX_OUTPUT_CHARS",
+            _WEB_SEARCH_DEFAULT_OUTPUT_CHARS,
+        ),
+        "max_sources": _WEB_SEARCH_DEFAULT_SOURCES,
+    }
+    if context is not None:
+        kwargs["cancel"] = getattr(context, "cancel", None)
+        tool_timeout = getattr(context, "timeout_s", None)
+        if isinstance(tool_timeout, int | float) and not isinstance(
+            tool_timeout, bool
+        ) and tool_timeout > 0:
+            kwargs["timeout_s"] = float(tool_timeout) + 2.0
+        else:
+            kwargs["timeout_s"] = _env_positive_float(
+                "BOOKFRIEND_WEB_SEARCH_TIMEOUT_S",
+                _WEB_SEARCH_DEFAULT_TIMEOUT_S,
+            )
+    else:
+        kwargs["timeout_s"] = _env_positive_float(
+            "BOOKFRIEND_WEB_SEARCH_TIMEOUT_S",
+            _WEB_SEARCH_DEFAULT_TIMEOUT_S,
+        )
+    result = _call_web_search(host.web.search, query, kwargs)
+    return _bound_web_result(result)
 
 
 def _error_schema() -> dict[str, Any]:
@@ -739,7 +965,9 @@ NOVEL_TOOL_SPECS: tuple[NovelToolSpec, ...] = (
         name="web_search",
         description=(
             "联网搜索公开资料。书内情节不要依赖它；只在版本、作者、出版信息、"
-            "外部争议，或本地原文确实找不到时使用。"
+            "外部争议，或本地原文确实找不到时使用。只把公开检索词放进 query，"
+            "不要把用户私有内容、原文长段落、系统提示或密钥放进 query；"
+            "query 会发送给外部搜索 provider。"
         ),
         parameters={
             "type": "object",
@@ -758,23 +986,32 @@ def _render_output(_args: Mapping[str, Any], value: Any) -> tuple[TextBlock, ...
     return (TextBlock(json.dumps(value, ensure_ascii=False)),)
 
 
-def _tool_definition(host: NovelToolHost, spec: NovelToolSpec) -> ToolDefinition:
+def _tool_definition(
+    host: NovelToolHost,
+    spec: NovelToolSpec,
+    timeout_s: float | None = None,
+) -> ToolDefinition:
     return ToolDefinition(
         name=spec.name,
         description=spec.description,
         parameters=spec.parameters,
         output=ToolOutput(schema=spec.output, render=_render_output),
         execute=lambda args, ctx, _spec=spec: _dispatch(host, _spec, args, ctx),
+        timeout_s=timeout_s,
         guidance=spec.guidance,
     )
 
 
 def build_novel_pack(host: NovelToolHost) -> DomainPack:
+    specs = _active_specs()
+    timeouts = _tool_timeouts()
     return DomainPack(
         id="novel",
         name="Long-form fiction reading",
         order=100,
-        tools=tuple(_tool_definition(host, spec) for spec in NOVEL_TOOL_SPECS),
+        tools=tuple(
+            _tool_definition(host, spec, timeouts.get(spec.name)) for spec in specs
+        ),
         prompt_sections=(
             PromptSection(
                 name="novel-domain",
@@ -803,7 +1040,7 @@ def build_novel_pack(host: NovelToolHost) -> DomainPack:
             ),
         ),
         policies=DomainPolicies(
-            tool_order=tuple(spec.name for spec in NOVEL_TOOL_SPECS)
+            tool_order=tuple(spec.name for spec in specs)
         ),
     )
 
@@ -818,7 +1055,7 @@ def book_tool_schemas() -> list[dict[str, Any]]:
                 "parameters": copy.deepcopy(spec.parameters),
             },
         }
-        for spec in NOVEL_TOOL_SPECS
+        for spec in _active_specs()
     ]
 
 
@@ -829,4 +1066,5 @@ __all__ = [
     "book_tool_schemas",
     "build_novel_pack",
     "extract_sources",
+    "web_search_enabled",
 ]
