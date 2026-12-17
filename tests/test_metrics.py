@@ -128,3 +128,10 @@ def test_cache_hit_ratio_is_zero_for_empty_cache_denominator() -> None:
     assert cache_hit_ratio(0, 0) == 0.0
     assert cache_hit_ratio(5, 0) == 1.0
     assert cache_hit_ratio(0, 5) == 0.0
+
+
+def test_empty_metrics_totals_expose_cache_fields() -> None:
+    totals = MetricsStore().snapshot()["totals"]
+    assert totals["cached_tokens"] == 0
+    assert totals["cache_miss_tokens"] == 0
+    assert totals["cache_hit_ratio"] == 0.0

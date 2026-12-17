@@ -73,6 +73,8 @@ class MetricsStore:
         with self._lock:
             recent = list(self._recent)
             totals = dict(self._totals)
+        totals.setdefault("cached_tokens", 0)
+        totals.setdefault("cache_miss_tokens", 0)
         totals["cache_hit_ratio"] = cache_hit_ratio(
             int(totals.get("cached_tokens", 0)),
             int(totals.get("cache_miss_tokens", 0)),
