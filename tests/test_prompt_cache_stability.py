@@ -252,3 +252,78 @@ def test_system_prompt_template_covers_runtime_context_boundary() -> None:
     assert "runtime-context" in prompt
     assert "阅读偏好、读者偏好、阅读先验、本书 Wiki" in prompt
     assert "不含 runtime-context" in prompt
+
+
+def test_consecutive_chat_payload_prefix_and_tool_order_stable() -> None:
+    import hashlib
+    from bookfriend.harness.llm import (
+        AssistantMessage,
+        GenerateOptions,
+        ModelMessageSource,
+        TextBlock,
+        ToolSchema,
+        UserMessage,
+    )
+    from bookfriend.harness.llm.adapters import OpenAIChatAdapter
+    from bookfriend.harness.llm.config import LlmProviderConfig
+
+    adapter = OpenAIChatAdapter(
+        LlmProviderConfig(
+            provider="mimo-chat",
+            display_name="MiMo",
+            base_url="https://example.test/v1",
+            api_key="test-key",
+        )
+    )
+    tools = (
+        ToolSchema("read_chapter", "read", {"type": "object"}),
+        ToolSchema("search_text", "search", {"type": "object"}),
+    )
+
+    def payload(messages):
+        return adapter._payload(
+            GenerateOptions(
+                provider="mimo-chat",
+                model="mimo-v2.6-flash",
+                system="STABLE SYSTEM",
+                tools=tools,
+                messages=tuple(messages),
+            )
+        )
+
+    first = payload([UserMessage((TextBlock("第一问"),))])
+    second = payload(
+        [
+            UserMessage((TextBlock("第一问"),)),
+            AssistantMessage(
+                (TextBlock("第一答"),),
+                source=ModelMessageSource("mimo-chat", "mimo-v2.6-flash"),
+            ),
+            UserMessage((TextBlock("第二问"),)),
+        ]
+    )
+    assert first["messages"] == second["messages"][: len(first["messages"])]
+    assert first["tools"] == second["tools"]
+    assert [tool["function"]["name"] for tool in first["tools"]] == [
+        "read_chapter",
+        "search_text",
+    ]
+    prefix = {
+        "system": first["messages"][0],
+        "tools": first["tools"],
+        "messages": first["messages"],
+    }
+    digest = hashlib.sha256(
+        json.dumps(prefix, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    assert digest == hashlib.sha256(
+        json.dumps(
+            {
+                "system": second["messages"][0],
+                "tools": second["tools"],
+                "messages": second["messages"][: len(first["messages"])],
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
