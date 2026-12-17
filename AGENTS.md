@@ -1,68 +1,47 @@
-# Bookfriend AI 指南
+# Local Harness 指南
 
-本仓库是 Bookfriend 的独立 Python AI 服务与 Agent 运行时。Java 平台和 React 前端是独立仓库，不在本仓库内；本仓库不依赖它们启动、开发或测试。
+作用域：`bookfriend-ai` 仓库的 `feat/local-single-user` 分支。
 
-## 项目结构
+## 分支定位
 
-- `src/bookfriend/server.py`：FastAPI 服务入口、HTTP/WS 路由、中间件、本地书籍/知识/健康接口
-- `src/bookfriend/__main__.py`：`bookfriend` 启动入口
-- `src/bookfriend/app/`：应用装配
-  - `compose.py`：组合根
-  - `settings.py`：环境配置
-  - `runtime.py`：`ProductionHarness`，会话运行时、模型路由、持久化、旧数据导入
-  - `routes.py`：生产会话/模型 HTTP 路由
-  - `legacy.py`、`citations.py`、`probe.py`
-- `src/bookfriend/harness/`：Agent 运行时、会话事件流、projection、mux 协议、上下文压缩、LLM 适配、工具、子 Agent、jobs、知识策略、评测（详见 `src/bookfriend/harness/AGENTS.md`）
-- `src/bookfriend/domains/`：novel/web/smoke 领域包
-- `src/bookfriend/library.py`、`ingest.py`、`book_map.py`、`memory.py`、`reader.py`、`profile.py`、`knowledge.py`、`knowledge_db.py`、`librarian.py`、`prior_selection.py`、`evaluation.py`、`evidence.py`：书籍、知识库、阅读档案与评测
-- `src/bookfriend/internal_auth.py`：可选内部 HMAC 验签（供外部 gateway 集成使用）
-- `src/novel_harness/`：模型/provider 配置与基础书籍模型
-- `tests/`：pytest 测试与 fixtures
-- `tests/fixtures/V1-06-contract.json`：HTTP/WS/投影契约 fixture
+- **本地单用户 + 本地网页前端**的通用 Agent harness；不是多用户在线服务，不是 Java 平台适配器，也不是旧 `bookfriend-web` 的前端配套。
+- 独立于 `bookfriend-platform`、`bookfriend-web` 和生产环境；不读 Java 配额/网关，不改旧前端契约，不部署生产。
+- 小说处理、书库/知识库/档案/证据/Journal 已移除；不要把 novel domain 或业务包重新加回。通用内核 + 长文本 domain 演进方向见 `README.md`。
+- 五百万字以内的长文本是设计目标；编码/IDE/桌面/插件生态能力不属于通用内核（见 `README.md` 的筛选表）。
 
-## 常用命令
+## 结构
 
-从仓库根目录运行：
-
-```bash
-python -m pytest -q
-ruff check src/bookfriend src/novel_harness tests
-python -m compileall -q src tests
-```
-
-启动本地服务：
-
-```bash
-bookfriend --host 127.0.0.1 --port 8000
-# 或
-PYTHONPATH=src python -m bookfriend --host 127.0.0.1 --port 8000
-```
-
-本地默认通过 `.env` 读取模型 API key；`.env` 与 `.env.deepseek.bak` 不提交、不输出内容。
+- `src/bookfriend/harness/`：通用 Agent harness。`agent`、`session`、`projection`、`llm`、`tools`、`compaction`、`context`、`meter`、`domain`、`jobs`、`subagent`。
+- `src/bookfriend/local/`：本地运行壳。`config.py`（`HARNESS_*` 环境配置）、`runtime.py`（本地会话/Agent 管理）、`server.py`（HTTP/SSE）、`web/`（独立网页 UI）。
+- `tests/`：通用 harness 测试 + 本地运行时/API/config 测试。
+- `.env.example`：本地配置示例；`.env` 不进仓库。
 
 ## 关键约束
 
-- 会话持久化为 append-only JSONL（`data/harness/sessions/`）；删除用 tombstone；旧会话通过 `app/legacy.py` 导入。
-- 会话事件与投影是纯 fold 关系；`harness/api/protocol.py` 的帧格式、错误码、projection key/stateVersion 是对外契约。
-- 原文证据与引用只来自本轮实际读取的 span；不要绕过 `evidence.py` 的校验。
-- `internal_auth.py` 仅在配置 `BOOKFRIEND_INTERNAL_AUTH_SECRET` 时启用，普通本地开发不需要设置。
-- `BOOKFRIEND_WEB_DIST` 可选指向构建好的前端静态目录；前端源码在独立仓库 `bookfriend-web`，本仓库不需要它即可运行 API/测试。
-- 不恢复大篇幅 wiki/过程文档/注释块；以代码、测试和本指南为准。
-- 不随意修改 `data/` 运行时数据、`target/`、`dist/` 或提交密钥。
+- **harness 边界**：`src/bookfriend/harness/` 只能导入 harness 内部标准库；不得导入 `bookfriend.local`、业务层或旧 app/domain/quota。`tests/test_harness_boundaries.py` 做静态检查。
+- **通用 harness 不做配额/计费/多用户/并发准入**：没有 24M 或单轮累计 token 预算；没有每用户/全局并发限制；没有账号/JWT/租户/归属/quota/gateway。成本/额度若未来需要，属于上层产品/平台，不属于本内核。
+- **可选工程护栏默认关闭**：`AgentOptions.max_steps=None`、`max_tool_calls=None`、`turn_time_budget_s=None`；需要时由本地配置显式开启，不要改回通用硬编码。`turn_token_budget` 已移除。
+- **保留运行时自保**：上下文压缩、LLM 请求/流超时、重试/回退/错误分类、熔断、工具超时、取消、会话恢复。它们不是 quota。
+- **本地单用户**：默认只绑定 `127.0.0.1`；不引入登录、鉴权、多租户或并发队列；不要暴露公网。
+- **前端独立**：`src/bookfriend/local/web/` 是独立轻量网页 UI；不引入旧 `V1-06` 契约或 `bookfriend-web` 代码。
+- **密钥与数据**：不输出/提交 `.env`、密钥；`data/` 是本地运行数据，不提交。
+- **通用 harness 保持业务无关**：文本源/切块/检索/引用等长文本能力放 domain/tools 扩展层；不要写进 `harness/`。
+- **代码风格**：harness 目录保持无注释/docstring；靠命名、类型和测试表达。不要堆大段过程文档；架构说明放 `README.md`。
+- **分支纪律**：只在 `feat/local-single-user` 工作；不修改 `main`、`bookfriend-platform`、`bookfriend-web`、生产或 ECS。
 
-## 工作方式
+## 常用命令
 
-1. 先用 `rg` / `git grep` 定位入口和调用链，再读相邻测试。
-2. 修改后至少运行受影响的 pytest；高风险区域跑完整 `python -m pytest -q` 和 ruff。
-3. 跨语言/前端契约变化通过独立集成流程验证，不在本仓库测试里启动 Java 或前端。
-4. 除用户明确要求外不要执行 `git commit` / `git push`。
+```bash
+python -m pytest tests -q
+ruff check src/bookfriend tests
+python -m compileall -q src tests
+bookfriend --host 127.0.0.1 --port 8000
+```
 
-## 通用 harness 边界与性能设置
+## 开发方式
 
-- `harness/` 是通用 Agent harness：会话事件/持久化、投影、mux 协议、AgentLoop、LLM 适配、工具管线、压缩、jobs/subagent。`app/`、`domains/`、`library`/`knowledge`/`evidence`/`legacy`/`quota` 是 Bookfriend 适配层。
-- 通用能力只放在 `harness/`；业务耦合放适配层。不要把 Java 平台的登录、JWT、账号、会话归属、配额规则复制进 Python；认证边界仍是网关，Python 只消费网关注入的签名上下文。
-- 新会话默认从轻量目录/摘要冷加载，冷会话按需激活；`_runtimes`、`_read_handles` 有 LRU 上限，活跃 turn 与 WS 订阅不会被淘汰。
-- 配额网络调用不持全局 harness 锁；Agent 回到 idle 的状态回调不持 Agent 锁做网络收口；提交容量默认全局 32、每用户 4（`BOOKFRIEND_MAX_ACTIVE_TURNS*`）。
-- 事件推送按会话订阅、outbox 有界、单连接 stream 有上限。生产路径中间流以 `live` 瞬态帧推送（open 时 `live: true` 协商）并合并到前端 `activeTurn` overlay，不再写入 `assistant/stream` 持久事件；`BOOKFRIEND_STREAM_PROGRESS_MS` 控制采样间隔。
-- `app/turn_hooks.py` 的 `TurnHooks` 注入 quota/evidence policy；`harness.api.principal.Principal` 可作为授权主体，默认仍由网关/owner 约束，不引入登录。
-- 相关配置见 `.env.example`；单 Python 进程仍依赖进程内会话/租约/nonce，未做多 worker 共享状态。
+1. 先用搜索定位入口、调用链和相邻测试，再修改。
+2. 改 harness 时保持事件只追加、投影纯 fold、session 可恢复；不要破坏 `AgentLoop`/`Session` 约定。
+3. 新增长文本能力时先判断属于 `harness`（通用机制）还是 `local`/domain（产品/业务）；能放外层就不要放内核。
+4. 不启动真实付费 LLM 的自动测试；用 scripted/fake adapter。真实浏览器/模型验证需用户配置 `.env` 后手工进行。
+5. 除用户明确要求外不要 commit/push；若授权，只推 `origin` 的当前分支，不推 `main` 或 `ecs`。

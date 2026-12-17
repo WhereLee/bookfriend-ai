@@ -139,7 +139,7 @@ def configured_protocol_order(
     env = os.environ if environ is None else environ
     explicit_raw = (
         env.get(f"{provider.upper()}_PROTOCOL")
-        or env.get("BOOKFRIEND_PROTOCOL")
+        or env.get("HARNESS_PROTOCOL")
         or ""
     ).strip()
     supported_normalized = tuple(normalize_protocol(item) for item in supported)
@@ -161,7 +161,7 @@ def protocol_preference(
     env = os.environ if environ is None else environ
     explicit_raw = (
         env.get(f"{provider.upper()}_PROTOCOL")
-        or env.get("BOOKFRIEND_PROTOCOL")
+        or env.get("HARNESS_PROTOCOL")
         or ""
     ).strip()
     order = configured_protocol_order(

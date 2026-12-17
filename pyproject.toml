@@ -1,12 +1,11 @@
 [project]
 name = "bookfriend-ai"
-version = "0.2.0"
-description = "Book Friend: an evidence-grounded novel companion"
+version = "0.3.0"
+description = "Local single-user agent harness for long-text work"
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.110",
     "uvicorn>=0.29",
-    "python-multipart>=0.0.9",
 ]
 
 [project.optional-dependencies]
@@ -21,6 +20,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"bookfriend.local" = ["web/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

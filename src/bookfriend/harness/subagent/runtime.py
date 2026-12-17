@@ -81,7 +81,7 @@ _DEFAULT_MAX_ACTIVE_TOTAL = object()
 
 def _configured_max_active_total(value: Any) -> int | None:
     if value is _DEFAULT_MAX_ACTIVE_TOTAL:
-        raw = os.environ.get("BOOKFRIEND_MAX_ACTIVE_SUBAGENTS", "").strip()
+        raw = os.environ.get("HARNESS_MAX_ACTIVE_SUBAGENTS", "").strip()
         if raw:
             try:
                 parsed = int(raw)

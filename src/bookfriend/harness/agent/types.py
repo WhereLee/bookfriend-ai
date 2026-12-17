@@ -40,13 +40,12 @@ class AgentOptions:
     max_tokens: int | None = None
     stop: tuple[str, ...] | None = None
     turn_time_budget_s: float | None = None
-    turn_token_budget: int | None = None
     max_parallel_tools: int = 10
     route_plan: RoutePlan | None = None
     tool_filter: tuple[str, ...] | None = None
     subagent_depth: int | None = None
-    max_steps: int | None = 32
-    max_tool_calls: int | None = 64
+    max_steps: int | None = None
+    max_tool_calls: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.provider, str) or not self.provider:
@@ -55,8 +54,6 @@ class AgentOptions:
             raise ValueError("model must be a non-empty string")
         if self.turn_time_budget_s is not None and self.turn_time_budget_s <= 0:
             raise ValueError("turn_time_budget_s must be positive")
-        if self.turn_token_budget is not None and self.turn_token_budget <= 0:
-            raise ValueError("turn_token_budget must be positive")
         if (
             isinstance(self.max_parallel_tools, bool)
             or not isinstance(self.max_parallel_tools, int)

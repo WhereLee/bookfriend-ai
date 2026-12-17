@@ -9,9 +9,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .venv/
-data/library/
-data/backups/
-data/harness/
-data/settings.json
+data/
 *.egg-info/
 *.tsbuildinfo

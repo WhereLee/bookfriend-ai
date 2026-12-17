@@ -12,7 +12,6 @@ from bookfriend.harness.llm import (
     FinishChunk,
     MaxTokens,
     TextDelta,
-    TokenUsage,
     ToolCallBlock,
 )
 from bookfriend.harness.tools import (
@@ -252,26 +251,6 @@ def test_approval_audit_pair_is_turn_enclosed_and_fail_closed() -> None:
     assert decided[0].data["outcome"] == "allowed-once"
     assert asked[0].data["toolName"] == "echo"
     assert executed == ["ran"]
-
-
-def test_token_budget_aborts_with_named_hook_reason() -> None:
-    adapter = ScriptedAdapter(
-        [text_script("big", usage=TokenUsage(input_tokens=5, output_tokens=5))]
-    )
-    session = make_session()
-    agent = make_loop(adapter).create(
-        session, AgentOptions("p", "m", turn_token_budget=1)
-    ).agent
-
-    agent.followup(user_text("hi"))
-    agent.when_idle()
-
-    reason = session.events[-1].data["reason"]
-    assert reason["kind"] == "aborted"
-    assert reason["reason"] == {
-        "kind": "hook",
-        "reason": "turn-token-budget",
-    }
 
 
 def test_max_tokens_is_sticky_at_turn_end() -> None:

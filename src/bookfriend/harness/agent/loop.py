@@ -191,7 +191,6 @@ class Agent:
         self._cancel_cause: AgentCancelCause | None = None
         self._committed: set[str] = set()
         self._turn_started_at: float | None = None
-        self._turn_tokens = 0
         self._turn_tool_calls = 0
         self._turn_prompt_estimate = 0
         self._header: dict | None = _last_request_data(session, "request/header")
@@ -213,7 +212,7 @@ class Agent:
                 50.0,
                 float(
                     os.environ.get(
-                        "BOOKFRIEND_STREAM_PROGRESS_MS", str(STREAM_PROGRESS_MIN_MS)
+                        "HARNESS_STREAM_PROGRESS_MS", str(STREAM_PROGRESS_MIN_MS)
                     )
                 ),
             )
@@ -426,7 +425,6 @@ class Agent:
         self.session.append("turn/start", {"turn": turn})
         phase.turn = turn
         self._turn_started_at = time.monotonic()
-        self._turn_tokens = 0
         self._turn_tool_calls = 0
         budget_timer: threading.Timer | None = None
         if self.options.turn_time_budget_s is not None:
@@ -892,7 +890,6 @@ class Agent:
                     usage_estimated=usage_estimated,
                     usage_estimate=usage_estimate,
                 )
-                self._add_usage(outcome)
                 self._check_budget(token)
                 if isinstance(outcome, SuccessOutcome):
                     if token.cancelled:
@@ -1178,29 +1175,11 @@ class Agent:
             if time.monotonic() - self._turn_started_at > self.options.turn_time_budget_s:
                 self._expire_time_budget(token)
                 return
-        if (
-            self.options.turn_token_budget is not None
-            and self._turn_tokens > self.options.turn_token_budget
-        ):
-            with self._lock:
-                self._cancel_cause = AgentCancelCause("hook", "turn-token-budget")
-            token.cancel(CancelReason.USER)
 
     def _expire_time_budget(self, token: CancelToken) -> None:
         with self._lock:
             self._cancel_cause = AgentCancelCause("hook", "turn-time-budget")
         token.cancel(CancelReason.USER)
-
-    def _add_usage(self, outcome: Any) -> None:
-        usage = outcome.usage
-        if usage is None:
-            return
-        self._turn_tokens += (
-            usage.input_tokens
-            + usage.output_tokens
-            + (usage.cache_read_tokens or 0)
-            + (usage.cache_write_tokens or 0)
-        )
 
     def _next_revision(self) -> int:
         self._assistant_revision += 1

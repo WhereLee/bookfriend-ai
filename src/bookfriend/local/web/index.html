@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>本地 Harness</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark">H</span>
+          <div>
+            <div class="brand-name">Local Harness</div>
+            <div class="brand-sub">本地单用户 · 长文本工作台</div>
+          </div>
+        </div>
+        <button id="new-chat" class="new-chat" type="button">＋ 新对话</button>
+        <div id="sessions" class="sessions" aria-label="会话列表"></div>
+        <div class="side-foot">
+          <div id="health" class="health">连接中…</div>
+          <div class="side-note">数据只保存在本机；无账号、无配额、无多用户并发限制。</div>
+        </div>
+      </aside>
+
+      <main class="chat">
+        <header class="topbar">
+          <div class="title-wrap">
+            <h1 id="session-title">本地 Harness</h1>
+            <div id="session-meta" class="meta"></div>
+          </div>
+          <div class="context-wrap" id="context-wrap">
+            <div class="context-label" id="context-label">上下文 —</div>
+            <div class="context-bar"><span id="context-fill"></span></div>
+          </div>
+          <div class="actions">
+            <button id="compact" type="button" class="ghost" disabled title="手动压缩上下文">压缩上下文</button>
+            <button id="cancel" type="button" class="danger" disabled>停止</button>
+          </div>
+        </header>
+
+        <div id="notice" class="notice hidden" role="alert"></div>
+        <section id="messages" class="messages" aria-live="polite"></section>
+
+        <form id="composer" class="composer">
+          <textarea
+            id="input"
+            rows="1"
+            placeholder="输入消息，Enter 发送，Shift+Enter 换行…"
+            autocomplete="off"
+          ></textarea>
+          <button id="send" type="submit">发送</button>
+        </form>
+      </main>
+    </div>
+    <script type="module" src="/static/app.js"></script>
+  </body>
+</html>

@@ -61,12 +61,12 @@ class CircuitConfig:
     @classmethod
     def from_env(cls) -> "CircuitConfig":
         return cls(
-            enabled=_env_flag("BOOKFRIEND_LLM_CIRCUIT_ENABLED", True),
+            enabled=_env_flag("HARNESS_LLM_CIRCUIT_ENABLED", True),
             failure_threshold=max(
-                1, _env_int("BOOKFRIEND_LLM_CIRCUIT_THRESHOLD", 3)
+                1, _env_int("HARNESS_LLM_CIRCUIT_THRESHOLD", 3)
             ),
             cooldown_s=max(
-                1.0, _env_float("BOOKFRIEND_LLM_CIRCUIT_COOLDOWN_S", 30.0)
+                1.0, _env_float("HARNESS_LLM_CIRCUIT_COOLDOWN_S", 30.0)
             ),
         )
 

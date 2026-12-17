@@ -132,7 +132,7 @@ class JobRegistry:
             else _positive_int(max_concurrent_unowned, "max_concurrent_unowned")
         )
         if max_concurrent_total is _UNSET:
-            raw = os.environ.get("BOOKFRIEND_JOB_GLOBAL_LIMIT", "").strip()
+            raw = os.environ.get("HARNESS_JOB_GLOBAL_LIMIT", "").strip()
             parsed = 0
             if raw:
                 try:
