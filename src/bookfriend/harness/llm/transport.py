@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import socket
 import threading
+import time
+import queue
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -68,17 +70,60 @@ class _StaticResponse:
 
 
 class _UrllibResponse:
-    def __init__(self, raw: object, cancel: CancelToken):
+    def __init__(
+        self,
+        raw: object,
+        cancel: CancelToken,
+        *,
+        read_timeout_s: float | None = None,
+    ):
         self._raw = raw
         self._cancel = cancel
+        self._read_timeout = read_timeout_s
         self.status = int(getattr(raw, "status", 0) or getattr(raw, "getcode")() or 0)
         headers = getattr(raw, "headers", None)
         self.headers = dict(headers.items()) if headers is not None else {}
         self._closed = False
+        self._reader_started = False
+        self._queue: queue.Queue[tuple[str, object]] = queue.Queue(maxsize=16)
         self._close_lock = threading.Lock()
         self._remove_cancel = cancel.add_callback(self.close)
 
+    def _start_reader(self) -> None:
+        with self._close_lock:
+            if self._reader_started or self._closed:
+                return
+            self._reader_started = True
+
+        def read_loop() -> None:
+            raw = self._raw
+            try:
+                reader = getattr(raw, "read1", None)
+                while not self._closed and not self._cancel.cancelled:
+                    chunk = (
+                        reader(8192)
+                        if callable(reader)
+                        else raw.read(8192)
+                    )
+                    if not chunk:
+                        self._queue.put(("eof", None))
+                        return
+                    self._queue.put(("chunk", bytes(chunk)))
+            except BaseException as exc:  # noqa: BLE001
+                try:
+                    self._queue.put(("error", exc), timeout=1.0)
+                except queue.Full:
+                    pass
+
+        threading.Thread(
+            target=read_loop,
+            name="llm-stream-reader",
+            daemon=True,
+        ).start()
+
     def iter_bytes(self) -> Iterator[bytes]:
+        self._start_reader()
+        last_activity = time.monotonic()
         try:
             while not self._cancel.cancelled:
                 if self._closed:
@@ -86,29 +131,40 @@ class _UrllibResponse:
                         "HTTP stream was closed before completion",
                         "cancelled",
                     )
-                raw = self._raw
-                try:
-                    reader = getattr(raw, "read1", None)
-                    chunk = (
-                        reader(8192)
-                        if callable(reader)
-                        else raw.read(8192)
+                if self._read_timeout is not None:
+                    remaining = self._read_timeout - (
+                        time.monotonic() - last_activity
                     )
-                except (TimeoutError, socket.timeout) as exc:
-                    raise TransportError("HTTP stream read timed out", "timeout") from exc
-                except (AttributeError, ValueError) as exc:
-                    if self._cancel.cancelled or self._closed:
+                    if remaining <= 0:
                         raise TransportError(
-                            "HTTP stream was cancelled", "cancelled"
-                        ) from exc
-                    raise TransportError("HTTP stream failed", "network") from exc
-                except OSError as exc:
-                    if self._cancel.cancelled or self._closed:
-                        raise TransportError("HTTP stream was cancelled", "cancelled") from exc
-                    raise TransportError("HTTP stream failed", "network") from exc
-                if not chunk:
+                            "HTTP stream read timed out", "timeout"
+                        )
+                    wait_s = min(0.2, remaining)
+                else:
+                    wait_s = 0.2
+                try:
+                    kind, payload = self._queue.get(timeout=wait_s)
+                except queue.Empty:
+                    continue
+                if kind == "chunk":
+                    last_activity = time.monotonic()
+                    yield payload  # type: ignore[misc]
+                    continue
+                if kind == "eof":
                     return
-                yield bytes(chunk)
+                assert kind == "error"
+                exc = payload
+                if self._cancel.cancelled or self._closed:
+                    raise TransportError(
+                        "HTTP stream was cancelled", "cancelled"
+                    ) from exc
+                if isinstance(exc, TimeoutError | socket.timeout):
+                    raise TransportError(
+                        "HTTP stream read timed out", "timeout"
+                    ) from exc
+                if isinstance(exc, OSError | AttributeError | ValueError):
+                    raise TransportError("HTTP stream failed", "network") from exc
+                raise TransportError("HTTP stream failed", "network") from exc
             raise TransportError("HTTP stream was cancelled", "cancelled")
         finally:
             self.close()
@@ -121,10 +177,32 @@ class _UrllibResponse:
         remove_cancel = getattr(self, "_remove_cancel", None)
         if remove_cancel is not None:
             remove_cancel()
+        _shutdown_raw_socket(self._raw)
         try:
             self._raw.close()
         except (OSError, AttributeError, ValueError):
             pass
+
+
+def _shutdown_raw_socket(raw: object) -> None:
+    candidates: list[object] = [raw]
+    fp = getattr(raw, "fp", None)
+    if fp is not None:
+        candidates.append(fp)
+        candidates.append(getattr(fp, "raw", None))
+    for candidate in candidates:
+        if candidate is None:
+            continue
+        sock = candidate if hasattr(candidate, "shutdown") else getattr(
+            candidate, "_sock", None
+        )
+        if sock is None or not hasattr(sock, "shutdown"):
+            continue
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        return
 
 
 class UrllibHttpTransport:
@@ -194,7 +272,11 @@ class UrllibHttpTransport:
             raise TransportError("HTTP connection returned no response", "network")
         if request.read_timeout_s is not None:
             _set_read_timeout(raw, request.read_timeout_s)
-        return _UrllibResponse(raw, cancel)
+        return _UrllibResponse(
+            raw,
+            cancel,
+            read_timeout_s=request.read_timeout_s,
+        )
 
     def _open_error(
         self,

@@ -172,7 +172,7 @@ def test_web_search_defaults_on_with_timeout_and_limits(monkeypatch) -> None:
     names = [tool.name for tool in pack.tools]
     assert "web_search" in names
     definition = next(tool for tool in pack.tools if tool.name == "web_search")
-    assert definition.timeout_s == 30.0
+    assert definition.timeout_s == 90.0
     assert "web_search" in [spec["function"]["name"] for spec in book_tool_schemas()]
 
     web = StubWeb(
@@ -186,7 +186,7 @@ def test_web_search_defaults_on_with_timeout_and_limits(monkeypatch) -> None:
     tools = BookTools(StubBook(), web, StubUsage())
     tool = web_tool(tools)
     assert tool is not None
-    assert tool.timeout_s == 30.0
+    assert tool.timeout_s == 90.0
     result = tools.execute("web_search", {"query": "  金庸   生平  "})
     assert web.queries == ["金庸 生平"]
     assert len(result["brief"]) <= 6000
@@ -318,7 +318,7 @@ def test_tool_web_search_forwards_cancel_timeout_and_runs_through_pipeline(
     tools = BookTools(StubBook(), searcher, usage)
     tool = web_tool(tools)
     assert tool is not None
-    assert tool.timeout_s == 30.0
+    assert tool.timeout_s == 90.0
     pipeline = ToolPipeline(tools.tool_registry)
     batch = execute_tool_batch(
         [

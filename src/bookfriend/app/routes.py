@@ -37,6 +37,7 @@ DEFAULT_MAX_MESSAGE_CHARS = 20_000
 MAX_MESSAGE_CHARS_ENV = "BOOKFRIEND_MAX_MESSAGE_CHARS"
 DEFAULT_MAX_JSON_BODY_BYTES = 8 * 1024 * 1024
 MAX_JSON_BODY_BYTES_ENV = "BOOKFRIEND_MAX_JSON_BODY_BYTES"
+BODY_REJECT_DRAIN_GRACE_BYTES = 16 * 1024 * 1024
 _BODY_LIMITED_PREFIXES = ("/api/", "/v1/")
 _BODY_LIMIT_EXEMPT_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -90,6 +91,27 @@ async def _send_json_error(
     await send({"type": "http.response.body", "body": payload})
 
 
+async def _drain_oversize_body(
+    receive: Callable[[], Awaitable[MutableMapping[str, Any]]],
+    *,
+    already_received: int,
+    declared: int | None,
+) -> None:
+    remaining_limit = BODY_REJECT_DRAIN_GRACE_BYTES
+    if declared is not None:
+        remaining_limit = min(
+            remaining_limit, max(0, declared - already_received)
+        )
+    drained = 0
+    while drained < remaining_limit:
+        message = await receive()
+        if message.get("type") == "http.disconnect":
+            return
+        drained += len(message.get("body", b"") or b"")
+        if not message.get("more_body"):
+            return
+
+
 class JsonBodyLimitMiddleware:
     """Limit body size for JSON/API routes before auth or route parsing."""
 
@@ -129,6 +151,12 @@ class JsonBodyLimitMiddleware:
             except ValueError:
                 declared = None
         if declared is not None and declared > limit:
+            if declared - limit <= BODY_REJECT_DRAIN_GRACE_BYTES:
+                await _drain_oversize_body(
+                    receive,
+                    already_received=0,
+                    declared=declared,
+                )
             await _send_json_error(
                 send,
                 413,
@@ -137,6 +165,7 @@ class JsonBodyLimitMiddleware:
             return
         chunks: list[bytes] = []
         received = 0
+        overflow = False
         while True:
             message = await receive()
             if message.get("type") == "http.disconnect":
@@ -144,15 +173,23 @@ class JsonBodyLimitMiddleware:
             chunk = message.get("body", b"") or b""
             if chunk:
                 received += len(chunk)
-                if received > limit:
-                    await _send_json_error(
-                        send,
-                        413,
-                        f"请求体过大：超过 {_format_bytes(limit)}"
-                        f"（{limit} 字节）上限",
-                    )
-                    return
-                chunks.append(chunk)
+                if not overflow and received > limit:
+                    overflow = True
+                    chunks.clear()
+                elif not overflow:
+                    chunks.append(chunk)
+            if overflow:
+                if received - limit <= BODY_REJECT_DRAIN_GRACE_BYTES and message.get(
+                    "more_body"
+                ):
+                    continue
+                await _send_json_error(
+                    send,
+                    413,
+                    f"请求体过大：超过 {_format_bytes(limit)}"
+                    f"（{limit} 字节）上限",
+                )
+                return
             if not message.get("more_body"):
                 break
         body = b"".join(chunks)
