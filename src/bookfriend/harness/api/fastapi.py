@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from ..callbacks import note_failure, run_callback
 from .controller import HarnessSessionService, ServiceError
 from .mux import MuxConnection
+from .outbox import Outbox, OutboxOverflow
 from .principal import Principal
 from .protocol import PROJECTION_KEYS, item_frame
 from .jobs import JobControlService, register_job_routes
@@ -123,41 +124,60 @@ def create_router(
             max_streams=int(os.environ.get("BOOKFRIEND_MUX_MAX_STREAMS", "64")),
         )
         loop = asyncio.get_running_loop()
-        outbox_limit = max(
-            1, int(os.environ.get("BOOKFRIEND_MUX_OUTBOX_MAX", "256"))
-        )
-        outbox: asyncio.Queue[dict | None] = asyncio.Queue(
-            maxsize=outbox_limit
-        )
+        closed = False
+        shutdown_task: asyncio.Task[None] | None = None
+        sender_task: asyncio.Task[None] | None = None
 
-        def enqueue(item: dict | None) -> None:
-            while True:
+        async def close_slow_consumer() -> None:
+            if sender_task is not None and not sender_task.done():
+                sender_task.cancel()
                 try:
-                    outbox.put_nowait(item)
-                    return
-                except asyncio.QueueFull:
-                    try:
-                        outbox.get_nowait()
-                    except asyncio.QueueEmpty:
-                        pass
-                    if item is None:
-                        continue
-                    try:
-                        outbox.put_nowait(item)
-                        return
-                    except asyncio.QueueFull:
-                        return
+                    await sender_task
+                except asyncio.CancelledError:
+                    pass
+                except Exception as error:
+                    note_failure("mux sender shutdown", error, logger=log)
+            log.warning(
+                "mux outbox overflow; closing slow consumer; %s",
+                outbox.snapshot(),
+            )
+            try:
+                await websocket.close()
+            except Exception as error:
+                note_failure("mux websocket close", error, logger=log)
+
+        def on_overflow() -> None:
+            nonlocal shutdown_task
+            if shutdown_task is None:
+                shutdown_task = loop.create_task(close_slow_consumer())
+
+        async def await_overflow_shutdown() -> None:
+            if shutdown_task is None:
+                return
+            try:
+                await shutdown_task
+            except asyncio.CancelledError:
+                if not shutdown_task.cancelled():
+                    raise
+            except Exception as error:
+                note_failure("mux overflow shutdown", error, logger=log)
+
+        outbox = Outbox.from_env(on_overflow=on_overflow)
 
         def push_emit(session_id: str) -> None:
+            if closed:
+                return
             for item in connection.emit(session_id):
-                enqueue(item)
+                outbox.enqueue(item)
 
         def on_session_event(session_id: str) -> None:
             loop.call_soon_threadsafe(push_emit, session_id)
 
         def push_live(session_id: str, payload: dict) -> None:
+            if closed:
+                return
             for item in connection.live(session_id, payload):
-                enqueue(item)
+                outbox.enqueue(item)
 
         def on_live_event(session_id: str, payload: dict) -> None:
             loop.call_soon_threadsafe(push_live, session_id, payload)
@@ -173,6 +193,10 @@ def create_router(
                         return
                     record("out", item)
                     await websocket.send_json(item)
+            except OutboxOverflow:
+                return
+            except asyncio.CancelledError:
+                raise
             except Exception as error:
                 note_failure("mux sender", error, logger=log)
                 try:
@@ -193,19 +217,22 @@ def create_router(
                 except Exception as error:
                     note_failure("mux receive loop", error, logger=log)
                     for item in connection.handle({"type": "__invalid__"}):
-                        enqueue(item)
+                        outbox.enqueue(item)
                     break
                 record("in", frame)
                 for item in connection.handle(frame):
-                    enqueue(item)
+                    outbox.enqueue(item)
                 for item in connection.emit_all():
-                    enqueue(item)
+                    outbox.enqueue(item)
         finally:
+            closed = True
             unsubscribe()
             unsubscribe_live()
+            await await_overflow_shutdown()
             for item in connection.close():
-                enqueue(item)
-            enqueue(None)
+                outbox.enqueue(item)
+            outbox.close()
+            await await_overflow_shutdown()
             try:
                 await asyncio.wait_for(sender_task, timeout=5)
             except asyncio.TimeoutError:
@@ -215,9 +242,10 @@ def create_router(
                 except asyncio.CancelledError:
                     pass
                 except Exception as error:
-                    note_failure(
-                        "mux sender shutdown", error, logger=log
-                    )
+                    note_failure("mux sender shutdown", error, logger=log)
+            except asyncio.CancelledError:
+                if not sender_task.cancelled():
+                    raise
             except Exception as error:
                 note_failure("mux sender shutdown", error, logger=log)
 

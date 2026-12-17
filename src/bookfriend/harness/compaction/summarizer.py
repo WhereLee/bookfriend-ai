@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from ..llm.assembler import BlockAssembler
@@ -18,10 +19,101 @@ from .types import CompactionError, SummaryInput, SummaryOutput
 
 INSTRUCTION = (
     "Summarize the conversation above for another assistant that will continue "
-    "the work. Preserve user goals, decisions, unresolved questions, file "
-    "paths, tool outcomes, and exact identifiers needed for continuity. "
-    "Return plain text only; do not call tools."
+    "the work. Preserve user goals, decisions, unresolved questions, file paths, "
+    "tool calls (tool name, call id, key arguments) and their outcomes or errors, "
+    "exact identifiers, and any facts later steps depend on. Never omit a tool "
+    "result that changed the plan. Return plain text only; do not call tools."
 )
+
+
+def _text_of(blocks: Any) -> str:
+    parts: list[str] = []
+    if not isinstance(blocks, (list, tuple)):
+        return ""
+    for block in blocks:
+        if not isinstance(block, dict) or block.get("type") != "text":
+            continue
+        text = block.get("text")
+        if isinstance(text, str) and text:
+            parts.append(text)
+    return "\n".join(parts)
+
+
+def _tool_calls_of(message: dict[str, Any]) -> list[dict[str, str]]:
+    calls: list[dict[str, str]] = []
+    content = message.get("content")
+    if isinstance(content, list):
+        for block in content:
+            if not isinstance(block, dict) or block.get("type") != "tool-call":
+                continue
+            calls.append(
+                {
+                    "id": str(block.get("id") or ""),
+                    "name": str(block.get("name") or ""),
+                    "arguments": str(block.get("arguments") or ""),
+                }
+            )
+    raw_calls = message.get("tool_calls")
+    if isinstance(raw_calls, list):
+        for call in raw_calls:
+            if not isinstance(call, dict):
+                continue
+            function = call.get("function")
+            if not isinstance(function, dict):
+                continue
+            name = function.get("name")
+            if not isinstance(name, str) or not name:
+                continue
+            arguments = function.get("arguments")
+            if not isinstance(arguments, str):
+                arguments = (
+                    ""
+                    if arguments is None
+                    else json.dumps(arguments, ensure_ascii=False)
+                )
+            calls.append(
+                {
+                    "id": str(call.get("id") or ""),
+                    "name": name,
+                    "arguments": arguments,
+                }
+            )
+    return calls
+
+
+def _render_message(message: Any) -> tuple[str, str] | None:
+    if not isinstance(message, dict):
+        return None
+    role = str(message.get("role") or "")
+    if role == "system":
+        text = _text_of(message.get("content"))
+        return ("system", text) if text.strip() else None
+    if role in {"user", "developer"}:
+        text = _text_of(message.get("content"))
+        return (role, text) if text.strip() else None
+    if role == "assistant":
+        parts: list[str] = []
+        text = _text_of(message.get("content"))
+        if text:
+            parts.append(text)
+        for call in _tool_calls_of(message):
+            label = f"[tool-call id={call['id']} name={call['name']}]"
+            if call["arguments"]:
+                label += f" arguments={call['arguments']}"
+            parts.append(label)
+        if not parts:
+            return None
+        return ("assistant", "\n".join(parts))
+    if role == "tool":
+        call_id = message.get("toolCallId") or message.get("tool_call_id") or ""
+        is_error = bool(message.get("isError") or message.get("is_error"))
+        header = (
+            f"[tool result id={call_id} error="
+            f"{'true' if is_error else 'false'}]"
+        )
+        text = _text_of(message.get("content"))
+        return ("tool", f"{header}\n{text}" if text else header)
+    return None
 
 
 class LlmSummarizer:
@@ -56,19 +148,20 @@ class LlmSummarizer:
         )
         messages: list[Any] = []
         for message in input_.messages:
-            role = message.get("role")
-            blocks = message.get("content")
-            content = tuple(
-                TextBlock(text=str(block.get("text") or ""))
-                for block in blocks or ()
-                if isinstance(block, dict) and block.get("type") == "text"
-            )
-            if not content:
+            rendered = _render_message(message)
+            if rendered is None:
                 continue
+            role, text = rendered
             if role == "system":
-                messages.append(SystemMessage(content=content))
-            elif role in {"user", "developer", "assistant"}:
-                messages.append(UserMessage(content=content))
+                messages.append(
+                    SystemMessage(content=(TextBlock(text=text),))
+                )
+            else:
+                messages.append(
+                    UserMessage(
+                        content=(TextBlock(text=f"[{role}]\n{text}"),)
+                    )
+                )
         if not messages:
             raise CompactionError(
                 "compaction span has no text to summarize", code="summary"

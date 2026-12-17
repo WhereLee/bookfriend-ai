@@ -11,6 +11,12 @@ from typing import Any, Callable
 from ..meter.estimate import estimate_message
 from ..session.session import Session
 from ..session.types import SurfaceOp
+from .evidence import (
+    EVIDENCE_BUDGETS,
+    collect_tool_evidence,
+    missing_tool_anchors,
+    render_tool_evidence,
+)
 from .pairing import (
     SurfaceEntry,
     assert_balanced_region,
@@ -211,6 +217,42 @@ def frame_summary(blocks: tuple[dict[str, Any], ...]) -> tuple[dict[str, Any], .
     return ({"type": "text", "text": framed},)
 
 
+def _summary_text(blocks: tuple[dict[str, Any], ...]) -> str:
+    return "\n".join(
+        str(block.get("text") or "")
+        for block in blocks
+        if isinstance(block, dict) and block.get("type") == "text"
+    )
+
+
+def _with_tool_evidence(
+    blocks: tuple[dict[str, Any], ...],
+    entries: tuple[SurfaceEntry, ...],
+    shadowed_token_count: int,
+) -> tuple[tuple[dict[str, Any], ...], tuple[dict[str, Any], ...]] | None:
+    evidence = collect_tool_evidence(entries)
+    if not evidence:
+        return None
+    missing = missing_tool_anchors(_summary_text(blocks), evidence)
+    if not missing:
+        return None
+    candidates = [
+        render_tool_evidence(missing, budget) for budget in EVIDENCE_BUDGETS
+    ]
+    candidates.append(
+        render_tool_evidence(missing, max(EVIDENCE_BUDGETS), compact=True)
+    )
+    for ledger in candidates:
+        if not ledger:
+            continue
+        candidate = (*blocks, {"type": "text", "text": ledger})
+        framed = frame_summary(candidate)
+        tokens = estimate_message({"role": "user", "content": list(framed)})
+        if tokens < shadowed_token_count:
+            return candidate, framed
+    return None
+
+
 def _close_once(
     session: Session,
     compaction_id: str,
@@ -349,10 +391,19 @@ def compact_region(
             tools=tuple(header.get("tools") or ()) if header else (),
         )
         output = summarize(input_)
-        framed = frame_summary(output.blocks)
+        blocks = tuple(output.blocks)
+        framed = frame_summary(blocks)
         framed_tokens = estimate_message(
             {"role": "user", "content": list(framed)}
         )
+        fitted = _with_tool_evidence(
+            blocks, range_.entries, range_.shadowed_token_count
+        )
+        if fitted is not None:
+            blocks, framed = fitted
+            framed_tokens = estimate_message(
+                {"role": "user", "content": list(framed)}
+            )
         if framed_tokens >= range_.shadowed_token_count:
             raise CompactionError(
                 "summary is not smaller than the shadowed span", code="summary"
@@ -367,7 +418,7 @@ def compact_region(
             "compaction/summary",
             {
                 "compactionId": compaction_id,
-                "summary": list(output.blocks),
+                "summary": list(blocks),
                 "shadowedRange": {
                     "start": range_.start_seq,
                     "end": range_.end_seq,

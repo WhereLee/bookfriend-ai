@@ -5,7 +5,7 @@ import json
 from typing import Any
 
 from ..projection.registry import ProjectionRegistry, default_registry
-from .protocol import ERROR_CODES
+from .protocol import ERROR_CODES, live_frame
 
 CONTRACT_VERSION = 1
 EXTENSIONS = {
@@ -96,6 +96,11 @@ def fixture_frames(
     snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     minimal = {"contractVersion": CONTRACT_VERSION, "seq": 4, "projections": {}}
+    live_deltas = (
+        (0, "reasoning", "先确认"),
+        (0, "text", "H"),
+        (0, "text", "i"),
+    )
     return {
         "client": [
             {
@@ -124,6 +129,29 @@ def fixture_frames(
             {"type": "error", "streamId": "st1", "generation": 1,
              "error": {"code": "ACCESS_DENIED", "message": "denied"}},
         ],
+        "live": {
+            "client": [
+                {
+                    "type": "open",
+                    "streamId": "st1",
+                    "sessionId": "contract-session",
+                    "afterSeq": 0,
+                    "live": True,
+                }
+            ],
+            "server": [
+                live_frame(
+                    "st1",
+                    1,
+                    "contract-session",
+                    turn=1,
+                    step=step,
+                    kind=kind,
+                    delta=delta,
+                )
+                for step, kind, delta in live_deltas
+            ],
+        },
     }
 
 

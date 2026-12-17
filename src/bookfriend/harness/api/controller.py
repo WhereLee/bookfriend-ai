@@ -48,6 +48,7 @@ class HarnessSessionService:
         self._cache_lock = threading.Lock()
         self._fold_cache: dict[str, tuple[int, dict[str, Any]]] = {}
         self._cache_epochs: dict[str, int] = {}
+        self._epoch_counter = 0
         self._interests: dict[str, int] = {}
 
     def set_loader(self, loader: Callable[[str], Session | None] | None) -> None:
@@ -80,9 +81,8 @@ class HarnessSessionService:
     def register(self, session: Session) -> None:
         with self._cache_lock:
             self._fold_cache.pop(session.id, None)
-            self._cache_epochs[session.id] = (
-                self._cache_epochs.get(session.id, 0) + 1
-            )
+            self._epoch_counter += 1
+            self._cache_epochs[session.id] = self._epoch_counter
         with self._lock:
             previous = self._session_listeners.pop(session.id, None)
             self._sessions[session.id] = session
@@ -95,18 +95,33 @@ class HarnessSessionService:
             self._session_listeners[session.id] = unsubscribe
         self._notify(session.id)
 
-    def unregister(self, session_id: str) -> None:
+    def unregister(self, session_id: str, *, notify: bool = True) -> None:
         with self._cache_lock:
             self._fold_cache.pop(session_id, None)
-            self._cache_epochs[session_id] = (
-                self._cache_epochs.get(session_id, 0) + 1
-            )
+            self._cache_epochs.pop(session_id, None)
         with self._lock:
             self._sessions.pop(session_id, None)
             unsubscribe = self._session_listeners.pop(session_id, None)
         if unsubscribe is not None:
             unsubscribe()
-        self._notify(session_id)
+        if notify:
+            self._notify(session_id)
+
+    def close(self) -> None:
+        with self._cache_lock:
+            self._fold_cache.clear()
+            self._cache_epochs.clear()
+        with self._lock:
+            unsubscribes = list(self._session_listeners.values())
+            self._sessions.clear()
+            self._session_listeners.clear()
+            self._interests.clear()
+            self._loader = None
+        for unsubscribe in unsubscribes:
+            try:
+                unsubscribe()
+            except Exception:
+                log.warning("session listener unsubscribe failed", exc_info=True)
 
     def subscribe(self, listener: Callable[[str], None]) -> Callable[[], None]:
 

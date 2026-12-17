@@ -57,6 +57,30 @@ class InboxState:
     )
 
 
+def _without_message(state: InboxState, message_id: str) -> InboxState | None:
+    def keep(messages: list[dict]) -> tuple[list[dict], bool]:
+        kept = [
+            message for message in messages if _message_id(message) != message_id
+        ]
+        return kept, len(kept) != len(messages)
+
+    queues: dict[str, list[dict]] = {}
+    changed = False
+    for target in _TARGETS:
+        kept, removed = keep(state.queues[target])
+        queues[target] = kept
+        changed = changed or removed
+    pending, removed_pending = keep(state.claim["pending"])
+    interrupted, removed_interrupted = keep(state.claim["interrupted"])
+    changed = changed or removed_pending or removed_interrupted
+    if not changed:
+        return None
+    return InboxState(
+        queues=queues,
+        claim={"pending": pending, "interrupted": interrupted},
+    )
+
+
 class InboxProjection:
     key = "inbox"
     state_version = 1
@@ -67,6 +91,12 @@ class InboxProjection:
     def apply(self, state: InboxState, event: SessionEvent) -> InboxState:
         if event.type == "agent/inbox/spliced":
             return _fold_splice(state, event)
+        if event.type == "user/message":
+            message_id = event.data.get("id")
+            if not isinstance(message_id, str) or not message_id:
+                return state
+            updated = _without_message(state, message_id)
+            return state if updated is None else updated
         if event.type == "step/start":
             if not state.claim["pending"]:
                 return state
@@ -303,15 +333,32 @@ class AgentInbox:
         if restored:
             self.splice("next-turn", 0, 0, restored, discard_removed=False)
 
-    def clear(self) -> None:
+    def clear(self, *, keep_ids: frozenset[str] = frozenset()) -> None:
+        with self._lock:
+            self.claim_discarded = not keep_ids
+            state = self._state()
+            for target in _TARGETS:
+                queue = state.queues[target]
+                if not queue:
+                    continue
+                keep = [
+                    message
+                    for message in queue
+                    if _message_id(message) in keep_ids
+                ]
+                if len(keep) == len(queue):
+                    continue
+                self.splice(
+                    target,
+                    0,
+                    len(queue),
+                    keep,
+                    discard_removed=True,
+                )
+
+    def commit_claims(self) -> None:
         with self._lock:
             self.claim_discarded = True
-            self.splice(
-                "next-step", 0, len(self.next_step), [], discard_removed=True
-            )
-            self.splice(
-                "next-turn", 0, len(self.next_turn), [], discard_removed=True
-            )
 
 
 __all__ = [

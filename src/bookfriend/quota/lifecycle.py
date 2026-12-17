@@ -90,26 +90,172 @@ def _event_turn(event: Any) -> int | None:
         return None
 
 
+def _event_seq(event: Any) -> int | None:
+    seq = getattr(event, "seq", None)
+    if isinstance(seq, bool) or not isinstance(seq, int):
+        return None
+    return seq
+
+
+def _attempt_key(data: Mapping[str, Any]) -> str | None:
+    value = data.get("attemptId")
+    return value if isinstance(value, str) and value else None
+
+
+def _compaction_turns(events: list[Any]) -> dict[str, int]:
+    turns: dict[str, int] = {}
+    for event in events:
+        event_type = getattr(event, "type", "")
+        if event_type not in ("compaction/start", "compaction/end"):
+            continue
+        data = getattr(event, "data", None)
+        if not isinstance(data, dict):
+            continue
+        compaction_id = data.get("compactionId")
+        if not isinstance(compaction_id, str) or not compaction_id:
+            continue
+        turn = _event_turn(event)
+        if turn is None:
+            continue
+        if event_type == "compaction/start" or compaction_id not in turns:
+            turns[compaction_id] = turn
+    return turns
+
+
+def _seq_in_window(
+    seq: int | None,
+    start_seq: int | None,
+    end_seq: int | None,
+) -> bool:
+    if seq is None:
+        return False
+    if start_seq is not None and seq < start_seq:
+        return False
+    if end_seq is not None and seq >= end_seq:
+        return False
+    return True
+
+
+def _turn_bounds(
+    turn_number: int,
+    turn_start: int | None,
+    turn_end: int | None,
+    *,
+    seq_mode: bool,
+) -> tuple[int | None, int | None]:
+    if seq_mode:
+        if turn_start is not None or turn_end is not None:
+            return turn_start, turn_end
+        return None, None
+    low = turn_start if turn_start is not None else turn_number
+    high = turn_end if turn_end is not None else turn_number
+    return low, high
+
+
+def _within_turn(
+    turn: int | None,
+    low: int | None,
+    high: int | None,
+) -> bool:
+    if low is None and high is None:
+        return True
+    if turn is None:
+        return False
+    if low is not None and turn < low:
+        return False
+    if high is not None and turn > high:
+        return False
+    return True
+
+
+def _snapshot_end_seq(events: list[Any]) -> int | None:
+    seqs = [seq for event in events if (seq := _event_seq(event)) is not None]
+    if not seqs:
+        return None
+    return max(seqs) + 1
+
+
+def _snapshot_turn_end(events: list[Any], fallback: int) -> int:
+    turns = [
+        turn
+        for event in events
+        if (turn := _event_turn(event)) is not None
+    ]
+    return max([fallback, *turns])
+
+
 def extract_turn_usage(
     events: Iterable[Any],
     turn_number: int,
     web_usage: Mapping[str, Any] | None = None,
+    *,
+    start_seq: int | None = None,
+    end_seq: int | None = None,
+    turn_start: int | None = None,
+    turn_end: int | None = None,
 ) -> TurnUsage:
+    snapshot = list(events)
+    compaction_turns = _compaction_turns(snapshot)
+    seq_mode = start_seq is not None or end_seq is not None
+    low, high = _turn_bounds(
+        turn_number, turn_start, turn_end, seq_mode=seq_mode
+    )
     prompt = completion = reasoning = cached = 0
     llm_calls = tool_calls = web_calls = 0
-    for event in events:
+    seen_seqs: set[Any] = set()
+    seen_attempts: set[str] = set()
+    for event in snapshot:
         event_type = getattr(event, "type", "")
-        if event_type not in ("assistant/message", "assistant/attempt", "tool/call"):
+        if event_type not in (
+            "assistant/message",
+            "assistant/attempt",
+            "tool/call",
+            "compaction/summary",
+        ):
             continue
         data = getattr(event, "data", None)
-        if not isinstance(data, dict) or _event_turn(event) != turn_number:
+        if not isinstance(data, dict):
+            continue
+        seq = _event_seq(event)
+        if seq_mode and not _seq_in_window(seq, start_seq, end_seq):
+            continue
+        if seq is not None:
+            if seq in seen_seqs:
+                continue
+            seen_seqs.add(seq)
+        if event_type == "compaction/summary":
+            compaction_id = data.get("compactionId")
+            if not isinstance(compaction_id, str):
+                continue
+            owner = compaction_turns.get(compaction_id)
+            if seq_mode:
+                if (low is not None or high is not None) and not _within_turn(
+                    owner, low, high
+                ):
+                    continue
+            elif not _within_turn(owner, low, high):
+                continue
+            record = data.get("usage")
+            if isinstance(record, dict):
+                prompt += _int(record.get("inputTokens"))
+                completion += _int(record.get("outputTokens"))
+                reasoning += _int(record.get("reasoningTokens"))
+                cached += _int(record.get("cacheReadTokens"))
+                llm_calls += 1
+            continue
+        if not _within_turn(_event_turn(event), low, high):
             continue
         if event_type == "tool/call":
             tool_calls += 1
             continue
+        attempt = _attempt_key(data)
+        if attempt is not None and attempt in seen_attempts:
+            continue
         record = data.get("usage")
         if event_type == "assistant/message":
             llm_calls += 1
+            if attempt is not None:
+                seen_attempts.add(attempt)
         if isinstance(record, dict):
             prompt += _int(record.get("inputTokens"))
             completion += _int(record.get("outputTokens"))
@@ -117,6 +263,8 @@ def extract_turn_usage(
             cached += _int(record.get("cacheReadTokens"))
             if event_type == "assistant/attempt":
                 llm_calls += 1
+                if attempt is not None:
+                    seen_attempts.add(attempt)
     web = web_usage or {}
     prompt += _int(web.get("prompt_tokens"))
     completion += _int(web.get("completion_tokens"))
@@ -143,18 +291,38 @@ def classify_turn(
     *,
     fallback_outcome: str = "ERROR",
     fallback_reason: str = "turn_not_started",
+    start_seq: int | None = None,
+    end_seq: int | None = None,
+    turn_start: int | None = None,
+    turn_end: int | None = None,
 ) -> TurnOutcome:
+    seq_mode = start_seq is not None or end_seq is not None
+    low, high = _turn_bounds(
+        turn_number, turn_start, turn_end, seq_mode=seq_mode
+    )
     kind: str | None = None
+    open_turn = False
     for event in events:
-        if getattr(event, "type", "") != "turn/end":
+        event_type = getattr(event, "type", "")
+        if event_type not in ("turn/start", "turn/end"):
             continue
         data = getattr(event, "data", None)
-        if not isinstance(data, dict) or _event_turn(event) != turn_number:
+        if not isinstance(data, dict):
+            continue
+        if seq_mode and not _seq_in_window(
+            _event_seq(event), start_seq, end_seq
+        ):
+            continue
+        if not _within_turn(_event_turn(event), low, high):
+            continue
+        if event_type == "turn/start":
+            open_turn = True
             continue
         reason = data.get("reason")
         if isinstance(reason, dict):
+            open_turn = False
             kind = str(reason.get("kind") or "completed")
-    if kind is None:
+    if kind is None or open_turn:
         return TurnOutcome(fallback_outcome, fallback_reason)
     if kind in ("completed", "max-tokens"):
         return TurnOutcome("SUCCESS", "")
@@ -178,21 +346,41 @@ def resolve_model_info(
     turn_number: int,
     provider: str | None,
     model: str | None,
+    *,
+    start_seq: int | None = None,
+    end_seq: int | None = None,
+    turn_start: int | None = None,
+    turn_end: int | None = None,
 ) -> tuple[str | None, str | None]:
+    seq_mode = start_seq is not None or end_seq is not None
+    low, high = _turn_bounds(
+        turn_number, turn_start, turn_end, seq_mode=seq_mode
+    )
     resolved_provider = normalize_provider(provider)
     resolved_model = model
     for event in events:
-        if getattr(event, "type", "") != "assistant/message":
+        event_type = getattr(event, "type", "")
+        if event_type not in ("assistant/message", "assistant/attempt"):
             continue
         data = getattr(event, "data", None)
-        if not isinstance(data, dict) or _event_turn(event) != turn_number:
+        if not isinstance(data, dict):
             continue
-        message = data.get("message")
-        source = message.get("source") if isinstance(message, dict) else None
-        if not isinstance(source, dict):
+        if seq_mode and not _seq_in_window(
+            _event_seq(event), start_seq, end_seq
+        ):
             continue
-        raw_provider = source.get("provider")
-        raw_model = source.get("model")
+        if not _within_turn(_event_turn(event), low, high):
+            continue
+        if event_type == "assistant/message":
+            message = data.get("message")
+            source = message.get("source") if isinstance(message, dict) else None
+            if not isinstance(source, dict):
+                continue
+            raw_provider = source.get("provider")
+            raw_model = source.get("model")
+        else:
+            raw_provider = data.get("provider")
+            raw_model = data.get("model")
         if isinstance(raw_provider, str) and raw_provider:
             resolved_provider = normalize_provider(raw_provider)
         if isinstance(raw_model, str) and raw_model:
@@ -242,6 +430,9 @@ class QuotaTurn:
         provider: str | None = None,
         model: str | None = None,
         usage_base: Any = None,
+        start_seq: int | None = None,
+        end_seq: int | None = None,
+        turn_end: int | None = None,
     ) -> None:
         self.client = client
         self.user_id = user_id
@@ -254,6 +445,9 @@ class QuotaTurn:
         self.provider = normalize_provider(provider)
         self.model = model
         self.usage_base = usage_base
+        self.start_seq = start_seq
+        self.end_seq = end_seq
+        self.turn_end = turn_end
         self.usage_request_id = source_request_id(client_message_id, "usage")
         self.finalize_request_id = source_request_id(client_message_id, "finalize")
         self._lock = threading.Lock()
@@ -345,21 +539,46 @@ class QuotaTurn:
         *,
         fallback_outcome: str = "ERROR",
         fallback_reason: str = "turn_not_started",
+        end_seq: int | None = None,
     ) -> CompletionResult:
         with self._finish_lock:
             if self._result is not None:
                 return self._result
             self.stop_renewals()
             snapshot = list(events)
+            scope_start = self.start_seq
+            scope_end = end_seq if end_seq is not None else self.end_seq
+            turn_end = self.turn_end
+            if scope_start is not None and scope_end is None:
+                scope_end = _snapshot_end_seq(snapshot)
+                if scope_end is None:
+                    scope_start = None
+                    turn_end = _snapshot_turn_end(snapshot, self.turn_number)
             classification = classify_turn(
                 snapshot,
                 self.turn_number,
                 fallback_outcome=fallback_outcome,
                 fallback_reason=fallback_reason,
+                start_seq=scope_start,
+                end_seq=scope_end,
+                turn_end=turn_end,
             )
-            usage = extract_turn_usage(snapshot, self.turn_number, web_usage)
+            usage = extract_turn_usage(
+                snapshot,
+                self.turn_number,
+                web_usage,
+                start_seq=scope_start,
+                end_seq=scope_end,
+                turn_end=turn_end,
+            )
             provider, model = resolve_model_info(
-                snapshot, self.turn_number, self.provider, self.model
+                snapshot,
+                self.turn_number,
+                self.provider,
+                self.model,
+                start_seq=scope_start,
+                end_seq=scope_end,
+                turn_end=turn_end,
             )
             try:
                 if classification.outcome == "SUCCESS" or usage.consumed:

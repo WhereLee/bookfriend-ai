@@ -406,12 +406,21 @@ def validate_event_data(event_type: str, data: dict[str, Any]) -> None:
         _validate_stream(data.get("stream"))
         if data.get("usage") is not None:
             _validate_usage(data.get("usage"))
+        if data.get("attemptId") is not None:
+            _require_str(data.get("attemptId"), "attemptId")
         if data.get("interrupted") is not None and data.get("interrupted") is not True:
             raise SessionValidationError("assistant/message interrupted must be true")
     elif event_type == "assistant/attempt":
         _require_int(data.get("turn"), "turn")
         _require_int(data.get("step"), "step")
         _validate_stream(data.get("stream"))
+        if data.get("attemptId") is not None:
+            _require_str(data.get("attemptId"), "attemptId")
+        for key in ("provider", "model"):
+            if data.get(key) is not None:
+                _require_str(data.get(key), key)
+        if data.get("usage") is not None:
+            _validate_usage(data.get("usage"))
     elif event_type == "assistant/stream":
         _require_int(data.get("turn"), "turn")
         _require_int(data.get("step"), "step")

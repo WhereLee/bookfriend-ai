@@ -6,13 +6,8 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from bookfriend.app.gateway_principal import resolve_gateway_principal
 from bookfriend.app.runtime import AdmissionBusy, ProductionHarness, SessionBusy
-from bookfriend.internal_auth import (
-    HEADER_CONTEXT,
-    HEADER_CONTEXT_SIGNATURE,
-    GatewayIdentity,
-    verify_gateway_context,
-)
 from bookfriend.quota import (
     QuotaConflictError,
     QuotaContextError,
@@ -35,22 +30,6 @@ _INSUFFICIENT_CREDITS_DETAIL = "额度不足，无法开始本轮对话"
 _QUOTA_CONFLICT_DETAIL = "配额预留冲突，请稍后重试"
 _QUOTA_VALIDATION_DETAIL = "配额请求校验失败"
 _QUOTA_UNAVAILABLE_DETAIL = "配额服务暂不可用"
-
-
-def _gateway_identity(
-    request: Request,
-    harness: ProductionHarness,
-) -> GatewayIdentity | None:
-    client = getattr(harness, "quota", None)
-    if client is None:
-        return None
-    config = getattr(client, "config", None)
-    secret = getattr(config, "secret", "") or ""
-    return verify_gateway_context(
-        secret,
-        request.headers.get(HEADER_CONTEXT, ""),
-        request.headers.get(HEADER_CONTEXT_SIGNATURE, ""),
-    )
 
 
 def _corrupt_error(
@@ -80,7 +59,7 @@ def create_production_router(harness: ProductionHarness) -> APIRouter:
         if not text:
             raise HTTPException(status_code=400, detail="text must not be empty")
         client_message_id = body.get("clientMessageId")
-        identity = _gateway_identity(request, harness)
+        gateway = resolve_gateway_principal(harness, request.headers)
         submit_kwargs: dict[str, object] = {
             "client_message_id": (
                 client_message_id
@@ -88,9 +67,9 @@ def create_production_router(harness: ProductionHarness) -> APIRouter:
                 else None
             )
         }
-        if identity is not None:
-            submit_kwargs["user_id"] = identity.user_id
-            submit_kwargs["context_error"] = identity.reason
+        if gateway is not None:
+            submit_kwargs["user_id"] = gateway.user_id
+            submit_kwargs["context_error"] = gateway.context_error
         try:
             harness.submit(session_id, text, **submit_kwargs)
         except QuotaContextError:

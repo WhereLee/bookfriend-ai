@@ -52,41 +52,67 @@ def _as_int(value: Any, default: int = 0) -> int:
         return default
 
 
+def _numbered_lines(text: str) -> list[int]:
+    numbers: list[int] = []
+    for line in text.splitlines():
+        line_no, _body = _number_and_body(line)
+        if line_no is not None:
+            numbers.append(line_no)
+    return numbers
+
+
+def _read_observation(
+    args: dict[str, Any],
+    observation: dict[str, Any],
+) -> EvidenceSpan | None:
+    requested_chapter = _as_int(args.get("chapter"))
+    observed_chapter = _as_int(observation.get("chapter"))
+    if requested_chapter and observed_chapter:
+        if requested_chapter != observed_chapter:
+            return None
+    chapter = observed_chapter or requested_chapter
+    if not chapter:
+        return None
+    requested_start = max(1, _as_int(args.get("start"), 1))
+    start = max(1, _as_int(observation.get("start"), requested_start))
+    if start < requested_start:
+        return None
+    requested_end = _as_int(args.get("end"), 0)
+    end = max(start, _as_int(observation.get("end"), start))
+    if requested_end and end > requested_end:
+        return None
+    text = observation.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return None
+    numbers = _numbered_lines(text)
+    if numbers and numbers != list(range(start, end + 1)):
+        return None
+    return EvidenceSpan(
+        chapter=chapter,
+        start=start,
+        end=end,
+        text=text,
+        kind="read",
+        title=str(observation.get("title", "")),
+    )
+
+
 def spans_from_observation(
     name: str,
     args: dict[str, Any],
     observation: Any,
 ) -> list[EvidenceSpan]:
 
-    if not isinstance(observation, dict):
+    if not isinstance(observation, dict) or observation.get("error"):
         return []
     if name == "read_chapter":
-        chapter = _as_int(args.get("chapter"))
-        start = max(
-            1,
-            _as_int(
-                observation.get("start"),
-                _as_int(args.get("start"), 1),
-            ),
-        )
-        text = observation.get("text")
-        if not chapter or not isinstance(text, str) or not text.strip():
-            return []
-        end = max(start, _as_int(observation.get("end"), start))
-        return [
-            EvidenceSpan(
-                chapter=chapter,
-                start=start,
-                end=end,
-                text=text,
-                kind="read",
-                title=str(observation.get("title", "")),
-            )
-        ]
+        span = _read_observation(args, observation)
+        return [span] if span is not None else []
     if name == "search_text":
         hits = observation.get("hits")
         if not isinstance(hits, list):
             return []
+        requested_chapter = _as_int(args.get("chapter"))
         out: list[EvidenceSpan] = []
         for hit in hits:
             if not isinstance(hit, dict):
@@ -95,6 +121,8 @@ def spans_from_observation(
             line = _as_int(hit.get("line"))
             text = hit.get("text")
             if not chapter or not line or not isinstance(text, str) or not text:
+                continue
+            if requested_chapter and chapter != requested_chapter:
                 continue
             out.append(
                 EvidenceSpan(

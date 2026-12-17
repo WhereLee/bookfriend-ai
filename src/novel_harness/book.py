@@ -5,6 +5,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from .safe_regex import SafeRegexError, compile_safe, looks_like_regex
+
 
 @dataclass(frozen=True)
 class Section:
@@ -122,8 +124,7 @@ class Book:
         max_hits: int = 60,
         chapter: int | None = None,
     ) -> dict:
-        regex_chars = set("\\[](){}.*+?^$|")
-        is_regex = any(char in pattern for char in regex_chars)
+        is_regex = looks_like_regex(pattern)
         terms = [
             term
             for term in re.split(r"\s+", pattern.strip())
@@ -139,8 +140,8 @@ class Book:
 
         if is_regex:
             try:
-                rx = re.compile(pattern)
-            except re.error as exc:
+                rx = compile_safe(pattern)
+            except SafeRegexError as exc:
                 return {"error": f"正则错误：{exc}"}
             for section in sections:
                 for line_no, line in enumerate(self.lines(section), 1):
@@ -148,15 +149,15 @@ class Book:
                     if not match:
                         continue
                     total += 1
-                    left = max(0, match.start() - 40)
-                    right = min(len(line), match.end() + 120)
+                    left = max(0, match.start - 40)
+                    right = min(len(line), match.end + 120)
                     candidates.append(
                         (
                             1.0,
                             int(section.seq or 0),
                             line_no,
                             line[left:right],
-                            match.start(),
+                            match.start,
                         )
                     )
         else:
@@ -222,8 +223,8 @@ class Book:
     ) -> dict:
         section = self.section(seq)
         try:
-            rx = re.compile(pattern)
-        except re.error as exc:
+            rx = compile_safe(pattern)
+        except SafeRegexError as exc:
             return {"error": f"正则错误：{exc}"}
         hits: list[dict] = []
         total = 0
@@ -234,8 +235,8 @@ class Book:
             total += 1
             if len(hits) >= max_hits:
                 continue
-            left = max(0, match.start() - 40)
-            right = min(len(line), match.end() + 120)
+            left = max(0, match.start - 40)
+            right = min(len(line), match.end + 120)
             hits.append(
                 {
                     "chapter": seq,
@@ -260,14 +261,24 @@ class Book:
         }
 
     def stats(self, pattern: str) -> dict:
-        try:
-            rx = re.compile(pattern)
-        except re.error as exc:
-            return {"error": f"正则错误：{exc}"}
+        literal = not looks_like_regex(pattern)
+        rx = None
+        if not literal:
+            try:
+                rx = compile_safe(pattern)
+            except SafeRegexError as exc:
+                return {"error": f"正则错误：{exc}"}
         rows: list[dict] = []
         total = 0
         for section in self.chapters():
-            count = sum(1 for line in self.lines(section) if rx.search(line))
+            if literal:
+                count = sum(
+                    1 for line in self.lines(section) if pattern in line
+                )
+            else:
+                count = sum(
+                    1 for line in self.lines(section) if rx.search(line)
+                )
             if count:
                 rows.append(
                     {"chapter": section.seq, "title": section.title, "hits": count}

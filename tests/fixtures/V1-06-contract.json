@@ -221,7 +221,50 @@
           "message": "denied"
         }
       }
-    ]
+    ],
+    "live": {
+      "client": [
+        {
+          "type": "open",
+          "streamId": "st1",
+          "sessionId": "contract-session",
+          "afterSeq": 0,
+          "live": true
+        }
+      ],
+      "server": [
+        {
+          "type": "live",
+          "streamId": "st1",
+          "generation": 1,
+          "sessionId": "contract-session",
+          "turn": 1,
+          "step": 0,
+          "kind": "reasoning",
+          "delta": "先确认"
+        },
+        {
+          "type": "live",
+          "streamId": "st1",
+          "generation": 1,
+          "sessionId": "contract-session",
+          "turn": 1,
+          "step": 0,
+          "kind": "text",
+          "delta": "H"
+        },
+        {
+          "type": "live",
+          "streamId": "st1",
+          "generation": 1,
+          "sessionId": "contract-session",
+          "turn": 1,
+          "step": 0,
+          "kind": "text",
+          "delta": "i"
+        }
+      ]
+    }
   },
   "snapshot": {
     "contractVersion": 1,

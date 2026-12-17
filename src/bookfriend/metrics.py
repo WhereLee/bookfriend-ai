@@ -4,6 +4,7 @@ import threading
 from collections import Counter, deque
 from dataclasses import asdict, dataclass
 
+from .harness.api.outbox import outbox_metrics
 from .harness.llm.compat import circuit_snapshot, llm_counters
 
 
@@ -87,5 +88,6 @@ class MetricsStore:
             },
             "llm": llm_counters(),
             "circuits": circuit_snapshot(),
+            "mux": outbox_metrics(),
             "recent": [asdict(item) for item in recent[-20:]],
         }

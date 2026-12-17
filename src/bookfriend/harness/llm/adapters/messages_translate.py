@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import Any, Iterator, Mapping
 
 from ..errors import (
-    CONTENT_REFUSED,
     EMPTY_RESPONSE,
     MALFORMED_RESPONSE,
     STREAM_CLOSED,
@@ -27,10 +26,10 @@ from ..types import (
     TokenUsage,
     ToolCallBlock,
     ToolCallDelta,
-    ToolCalls,
     UsageChunk,
 )
 from .common import ensure_object, provider_error, sse_json, tool_text
+from .finish import MESSAGES_FINISH_POLICY
 from .messages_replay import MessagesReplayBlock, make_replay_envelope
 
 
@@ -269,12 +268,14 @@ def translate_messages(
                 )
             if payload.get("usage") is not None:
                 usage = merge_messages_usage(usage, payload["usage"])
-            if stop_reason in {"refusal", "content_filter"}:
+            failure = (
+                MESSAGES_FINISH_POLICY.failure(stop_reason)
+                if stop_reason is not None
+                else None
+            )
+            if failure is not None:
                 yield UsageChunk(usage=usage)
-                raise LlmError.create(
-                    "Messages response was refused or filtered",
-                    CONTENT_REFUSED,
-                )
+                raise failure
             if any(not block.closed for block in ordered):
                 raise LlmError.create(
                     "Messages stopped with an open content block",
@@ -362,16 +363,7 @@ def _start_block(index: int, native: Mapping[str, Any]) -> _Block:
 
 
 def _finish_reason(raw: str) -> Any:
-    if raw in {"end_turn", "stop_sequence", "repetition_truncation"}:
-        return Stop()
-    if raw == "tool_use":
-        return ToolCalls()
-    if raw == "max_tokens":
-        return MaxTokens()
-    raise LlmError.create(
-        f"Messages returned unsupported stop reason {raw!r}",
-        MALFORMED_RESPONSE,
-    )
+    return MESSAGES_FINISH_POLICY.resolve(raw)
 
 
 def _open_block(blocks: Mapping[int, _Block], index: int) -> _Block:

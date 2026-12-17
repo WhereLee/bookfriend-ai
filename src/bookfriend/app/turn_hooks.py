@@ -83,6 +83,8 @@ class BookfriendTurnHooks:
             if client_message_id and len(client_message_id) <= 128
             else f"srv-{uuid.uuid4().hex}"
         )
+        start_seq = runtime.session.snapshot()[0]
+        usage_base = runtime.usage.snapshot()
         try:
             reservation = quota.reserve(
                 user_id=user_id,
@@ -147,7 +149,8 @@ class BookfriendTurnHooks:
             reservation=reservation,
             provider=getattr(runtime.model, "provider", None),
             model=getattr(runtime.model, "model", None),
-            usage_base=runtime.usage.snapshot(),
+            usage_base=usage_base,
+            start_seq=start_seq,
         )
 
     def finish(
@@ -159,41 +162,37 @@ class BookfriendTurnHooks:
     ) -> None:
         if runtime.harness.quota is None:
             return
-        with runtime._lock:
-            if runtime._quota_turn is None:
-                return
-            runtime._settling = True
-            runtime._settle_done.clear()
-            with runtime._quota_lock:
-                turn = runtime._quota_turn
-                runtime._quota_turn = None
+        turn = runtime._quota_turn
         if turn is None:
-            with runtime._lock:
-                runtime._settling = False
-                runtime._settle_done.set()
             return
         try:
-            web_usage: dict[str, int] | None = None
-            try:
-                web_usage = snapshot_to_quota_usage(
-                    runtime.usage.delta(turn.usage_base)
-                )
-            except Exception:
-                web_usage = None
-            try:
-                events = list(runtime.session.events)
-            except Exception:
-                events = []
-            turn.finish(
-                events,
-                web_usage,
-                fallback_outcome=fallback_outcome,
-                fallback_reason=fallback_reason,
+            end_seq, events = runtime.session.snapshot()
+        except Exception as error:
+            log.warning(
+                "session %s: failed to snapshot events for quota finish: %r",
+                runtime.session.id,
+                error,
             )
-        finally:
-            with runtime._lock:
-                runtime._settling = False
-                runtime._settle_done.set()
+            end_seq, events = None, ()
+        web_usage: dict[str, int] | None = None
+        try:
+            web_usage = snapshot_to_quota_usage(
+                runtime.usage.delta(turn.usage_base)
+            )
+        except Exception as error:
+            log.warning(
+                "session %s: failed to compute web usage delta: %r",
+                runtime.session.id,
+                error,
+            )
+            web_usage = None
+        turn.finish(
+            events,
+            web_usage,
+            fallback_outcome=fallback_outcome,
+            fallback_reason=fallback_reason,
+            end_seq=end_seq,
+        )
 
     def abort(
         self,
@@ -203,11 +202,19 @@ class BookfriendTurnHooks:
         fallback_outcome: str,
         fallback_reason: str,
     ) -> None:
+        try:
+            seq, events = runtime.session.snapshot()
+        except Exception:
+            events = tuple(runtime.session.events)
+            seq = (int(events[-1].seq) + 1) if events else 0
+        start_seq = getattr(turn, "start_seq", None)
+        end_seq = start_seq if start_seq is not None else seq
         turn.finish(
-            list(runtime.session.events),
+            events,
             None,
             fallback_outcome=fallback_outcome,
             fallback_reason=fallback_reason,
+            end_seq=end_seq,
         )
 
 

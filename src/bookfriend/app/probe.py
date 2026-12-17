@@ -5,20 +5,14 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from bookfriend.app.domain_assembly import mount_book_domain
 from bookfriend.app.runtime import build_book_system_text
-from bookfriend.book_map import BookMap
-from bookfriend.domains.novel.pack import build_novel_pack
-from bookfriend.domains.web import WebSearcher
+from bookfriend.app.untrusted import wrap_untrusted_records
 from bookfriend.harness.agent import AgentLoop, AgentOptions, new_user_message
-from bookfriend.harness.context import SystemPrompt
-from bookfriend.harness.domain import DomainPackRegistry
 from bookfriend.harness.knowledge import ProbeAnswer, knowledge_tool_filter
 from bookfriend.harness.knowledge.probe import fold_events
 from bookfriend.harness.session import Session, SessionHeader
-from bookfriend.harness.tools import ToolRegistry
 from bookfriend.knowledge import KnowledgeStore
-from bookfriend.memory import BookMemory
-from bookfriend.tools import BookTools
 from bookfriend.usage import Usage
 
 if TYPE_CHECKING:
@@ -122,25 +116,19 @@ class HarnessProbeRunner:
         harness = self.harness
         if harness.provider is None:
             raise RuntimeError("未配置模型 API key")
-        if self._book is None:
-            self._book = self.record.book(harness.library.root)
-        web = WebSearcher(harness.provider, harness.model, usage)
-        host = BookTools(
-            self._book,
-            web,
-            usage,
-            memory=BookMemory(self.record.memory_root),
-            book_map=BookMap(self.record.root, self.record.memory_root),
+        domain = mount_book_domain(
+            record=self.record,
+            library_root=harness.library.root,
+            provider=harness.provider,
+            model=harness.model,
+            usage=usage,
             knowledge=self._knowledge,
             research_runner=None,
             profile_update=None,
+            book=self._book,
         )
-        registry = DomainPackRegistry()
-        registry.register(build_novel_pack(host))
-        tools = ToolRegistry()
-        prompt = SystemPrompt()
-        unmount = registry.mount(tools=tools, prompt=prompt)
-        section_dispose = prompt.section(
+        self._book = domain.book
+        section_dispose = domain.prompt.section(
             "knowledge-system",
             build_book_system_text(self.record, prior_text=self.prior_text),
             order=-1000,
@@ -149,7 +137,7 @@ class HarnessProbeRunner:
 
         def cleanup() -> None:
             section_dispose()
-            unmount()
+            domain.unmount()
 
         route = harness.route_plan.routes[0]
         options = AgentOptions(
@@ -160,13 +148,14 @@ class HarnessProbeRunner:
             turn_time_budget_s=harness.time_budget_s,
             route_plan=harness.route_plan,
             tool_filter=knowledge_tool_filter(
-                tool.name for tool in tools.get_all()
+                tool.name for tool in domain.tools.get_all()
             ),
         )
         loop = AgentLoop(
             llm=harness.llm,
-            tool_registry=tools,
-            system_prompt=prompt,
+            tool_registry=domain.tools,
+            system_prompt=domain.prompt,
+            outbound_transform=wrap_untrusted_records,
         )
         agent = loop.create(session, options).agent
         return agent, cleanup

@@ -66,6 +66,7 @@ from .common import (
     tool_text,
     transport_failure,
 )
+from .finish import RESPONSES_INCOMPLETE_FINISH_POLICY
 
 
 @dataclass
@@ -303,6 +304,7 @@ class OpenAIResponsesAdapter(LlmAdapter):
         blocks: dict[int, _Block] = {}
         item_index: dict[str, int] = {}
         finished = False
+        refused = False
         usage = None
 
         def ensure(index: int, kind: str) -> _Block:
@@ -339,6 +341,8 @@ class OpenAIResponsesAdapter(LlmAdapter):
                 index = self._index(payload, item_index, item)
                 item_type = item.get("type")
                 if item_type == "message":
+                    if self._has_refusal(item):
+                        refused = True
                     text = self._content_text(item)
                     if text:
                         block = ensure(index, "text")
@@ -400,6 +404,16 @@ class OpenAIResponsesAdapter(LlmAdapter):
                     block.text += text
                     yield ReasoningDelta(index=index, text=text)
                 continue
+            if kind == "response.refusal.delta":
+                delta = payload.get("delta")
+                if not isinstance(delta, str):
+                    raise LlmError.create(
+                        "Responses refusal delta must be a string",
+                        MALFORMED_RESPONSE,
+                    )
+                if delta:
+                    refused = True
+                continue
             if kind == "response.function_call_arguments.delta":
                 index = self._index(payload, item_index, None)
                 block = ensure(index, "tool-call")
@@ -427,6 +441,8 @@ class OpenAIResponsesAdapter(LlmAdapter):
                 item_type = item.get("type")
                 block = blocks.get(index)
                 if item_type == "message":
+                    if self._has_refusal(item):
+                        refused = True
                     if block is None:
                         text = self._content_text(item)
                         if text:
@@ -478,20 +494,34 @@ class OpenAIResponsesAdapter(LlmAdapter):
                         )
                 continue
             if kind in ("response.completed", "response.incomplete"):
+                response = payload.get("response")
+                tool_blocks = [
+                    block for block in blocks.values() if block.kind == "tool-call"
+                ]
+                try:
+                    reason = self._finish_reason(
+                        kind,
+                        response,
+                        bool(tool_blocks),
+                        refused,
+                    )
+                except LlmError:
+                    if (
+                        isinstance(response, Mapping)
+                        and response.get("usage") is not None
+                    ):
+                        usage = normalize_responses_usage(response["usage"])
+                        yield UsageChunk(usage=usage)
+                    raise
                 open_blocks = [block for block in blocks.values() if not block.closed]
                 if open_blocks:
                     raise LlmError.create(
                         "Responses completed with an open content block",
                         MALFORMED_RESPONSE,
                     )
-                response = payload.get("response")
                 if isinstance(response, Mapping) and response.get("usage") is not None:
                     usage = normalize_responses_usage(response.get("usage"))
                     yield UsageChunk(usage=usage)
-                tool_blocks = [
-                    block for block in blocks.values() if block.kind == "tool-call"
-                ]
-                reason = self._finish_reason(kind, response, bool(tool_blocks))
                 if not isinstance(reason, MaxTokens):
                     for block in tool_blocks:
                         tool_text(
@@ -559,18 +589,47 @@ class OpenAIResponsesAdapter(LlmAdapter):
                         texts.append(part["text"])
         return "".join(texts)
 
-    def _finish_reason(self, kind: str, response: Any, has_tools: bool) -> Any:
+    def _has_refusal(self, item: Mapping[str, Any]) -> bool:
+        parts = item.get("content")
+        if not isinstance(parts, list):
+            return False
+        for part in parts:
+            if isinstance(part, Mapping) and part.get("type") == "refusal":
+                value = part.get("refusal")
+                if isinstance(value, str) and value.strip():
+                    return True
+        return False
+
+    def _finish_reason(
+        self,
+        kind: str,
+        response: Any,
+        has_tools: bool,
+        refused: bool = False,
+    ) -> Any:
+        mapping = response if isinstance(response, Mapping) else None
+        if mapping is not None and (
+            mapping.get("error") is not None
+            or mapping.get("status") in {"failed", "cancelled"}
+        ):
+            raise provider_error(mapping)
+        if refused:
+            raise LlmError.create("Responses content was refused", CONTENT_REFUSED)
+        details = mapping.get("incomplete_details") if mapping is not None else None
+        incomplete = (
+            kind == "response.incomplete"
+            or isinstance(details, Mapping)
+            or (mapping is not None and mapping.get("status") == "incomplete")
+        )
+        if incomplete:
+            if isinstance(details, Mapping) and isinstance(details.get("reason"), str):
+                return RESPONSES_INCOMPLETE_FINISH_POLICY.resolve(details["reason"])
+            raise LlmError.create(
+                "Responses completed without a supported finish reason",
+                INVALID_RESPONSE,
+            )
         if kind == "response.completed":
             return ToolCalls() if has_tools else Stop()
-        if isinstance(response, Mapping):
-            details = response.get("incomplete_details")
-            if isinstance(details, Mapping) and details.get("reason") == "max_output_tokens":
-                return MaxTokens()
-            if isinstance(details, Mapping) and details.get("reason") == "content_filter":
-                raise LlmError.create(
-                    "Responses content was filtered",
-                    CONTENT_REFUSED,
-                )
         raise LlmError.create(
             "Responses completed without a supported finish reason",
             INVALID_RESPONSE,

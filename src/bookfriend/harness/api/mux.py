@@ -11,6 +11,7 @@ from .protocol import (
     end_frame,
     error_frame,
     item_frame,
+    live_frame,
     open_frame,
 )
 
@@ -276,16 +277,15 @@ class MuxConnection:
             if handle.keys is not None and "activeTurn" not in handle.keys:
                 continue
             frames.append(
-                {
-                    "type": "live",
-                    "streamId": handle.stream_id,
-                    "generation": self.generation,
-                    "sessionId": session_id,
-                    "turn": turn,
-                    "step": step,
-                    "kind": kind,
-                    "delta": delta,
-                }
+                live_frame(
+                    handle.stream_id,
+                    self.generation,
+                    session_id,
+                    turn=turn,
+                    step=step,
+                    kind=kind,
+                    delta=delta,
+                )
             )
         return frames
 

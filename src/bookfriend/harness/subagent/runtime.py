@@ -334,6 +334,8 @@ class SubagentRuntime:
         self._wait_seen: dict[str, set[str]] = {}
         self._settling: dict[str, threading.Event] = {}
         self._session_listeners: list[Callable[[Session], None]] = []
+        self._session_end_listeners: list[Callable[[str], None]] = []
+        self._announced_sessions: set[str] = set()
         self._wait_cond = threading.Condition(self._lock)
 
 
@@ -367,9 +369,25 @@ class SubagentRuntime:
 
         return remove
 
+    def add_session_end_listener(
+        self, listener: Callable[[str], None]
+    ) -> Callable[[], None]:
+        with self._lock:
+            self._session_end_listeners.append(listener)
+
+        def remove() -> None:
+            with self._lock:
+                try:
+                    self._session_end_listeners.remove(listener)
+                except ValueError:
+                    return
+
+        return remove
+
     def _announce_session(self, session: Session) -> None:
         with self._lock:
             listeners = tuple(self._session_listeners)
+            self._announced_sessions.add(session.id)
         for listener in listeners:
             try:
                 listener(session)
@@ -377,6 +395,22 @@ class SubagentRuntime:
                 _log.warning(
                     "subagent session listener failed for %s",
                     session.id,
+                    exc_info=True,
+                )
+
+    def _announce_session_end(self, session_id: str) -> None:
+        with self._lock:
+            if session_id not in self._announced_sessions:
+                return
+            self._announced_sessions.discard(session_id)
+            listeners = tuple(self._session_end_listeners)
+        for listener in listeners:
+            try:
+                listener(session_id)
+            except Exception:
+                _log.warning(
+                    "subagent session end listener failed for %s",
+                    session_id,
                     exc_info=True,
                 )
 
@@ -878,6 +912,7 @@ class SubagentRuntime:
                 handle.close()
             except Exception:
                 pass
+            self._announce_session_end(child_id)
             raise
 
 
@@ -989,6 +1024,7 @@ class SubagentRuntime:
                 if self._settling.get(act.child_id) is settling_event:
                     del self._settling[act.child_id]
             settling_event.set()
+            self._announce_session_end(act.child_id)
             act.event.set()
 
     def _notify(self, act: _Activation, terminal: SubagentResult) -> None:
@@ -1528,6 +1564,10 @@ class SubagentRuntime:
             watcher = act.watcher
             if watcher is not None and watcher is not threading.current_thread():
                 watcher.join(timeout=5)
+        with self._lock:
+            remaining = list(self._announced_sessions)
+        for session_id in remaining:
+            self._announce_session_end(session_id)
 
 
 def _closing_omission_stands(events: Sequence[SessionEvent]) -> bool:
@@ -1573,7 +1613,3 @@ __all__ = [
     "SubagentRuntime",
     "settlement_summary",
 ]
-
-
-
-

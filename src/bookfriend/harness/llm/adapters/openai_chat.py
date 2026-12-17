@@ -12,7 +12,6 @@ from ..errors import (
     CONTENT_REFUSED,
     EMPTY_RESPONSE,
     INVALID_REQUEST,
-    INVALID_RESPONSE,
     MALFORMED_RESPONSE,
     MISSING_CREDENTIAL,
     STREAM_CLOSED,
@@ -40,14 +39,12 @@ from ..types import (
     MaxTokens,
     ReasoningBlock,
     ReasoningDelta,
-    Stop,
     StreamChunk,
     SystemMessage,
     TextBlock,
     TextDelta,
     ToolCallBlock,
     ToolCallDelta,
-    ToolCalls,
     ToolResultMessage,
     UsageChunk,
     UserMessage,
@@ -66,6 +63,7 @@ from .common import (
     tool_text,
     transport_failure,
 )
+from .finish import CHAT_FINISH_POLICY
 
 
 @dataclass
@@ -304,6 +302,7 @@ class OpenAIChatAdapter(LlmAdapter):
         tools_by_id: dict[str, _Block] = {}
         tools_by_wire_index: dict[int, _Block] = {}
         finish_reason: str | None = None
+        refused = False
         usage = None
 
         for event in events:
@@ -320,6 +319,7 @@ class OpenAIChatAdapter(LlmAdapter):
                     tools,
                     finish_reason,
                     usage,
+                    refused=refused,
                 )
                 return
             payload = ensure_object(sse_json(event))
@@ -341,11 +341,15 @@ class OpenAIChatAdapter(LlmAdapter):
                         or delta.get("reasoning_content")
                         or delta.get("reasoning")
                         or delta.get("tool_calls")
+                        or delta.get("refusal")
                     ):
                         raise LlmError.create(
                             "Chat completions emitted content after finish",
                             MALFORMED_RESPONSE,
                         )
+                    refusal_text = delta.get("refusal")
+                    if isinstance(refusal_text, str) and refusal_text:
+                        refused = True
                     reasoning_text = delta.get("reasoning_content")
                     if not isinstance(reasoning_text, str):
                         reasoning_text = delta.get("reasoning")
@@ -440,7 +444,14 @@ class OpenAIChatAdapter(LlmAdapter):
                 "Chat completions stream ended before finish",
                 STREAM_CLOSED,
             )
-        yield from self._settle(text, reasoning, tools, finish_reason, usage)
+        yield from self._settle(
+            text,
+            reasoning,
+            tools,
+            finish_reason,
+            usage,
+            refused=refused,
+        )
 
     def _settle(
         self,
@@ -449,6 +460,8 @@ class OpenAIChatAdapter(LlmAdapter):
         tools: Mapping[int, _Block],
         finish_reason: str,
         usage: Any,
+        *,
+        refused: bool = False,
     ) -> Iterator[StreamChunk]:
         if text is not None and not text.closed:
             text.closed = True
@@ -471,11 +484,17 @@ class OpenAIChatAdapter(LlmAdapter):
                         arguments=block.args,
                     ),
                 )
-        if finish_reason == "content_filter":
+        failure = CHAT_FINISH_POLICY.failure(finish_reason)
+        if failure is None and refused:
+            failure = LlmError.create(
+                "Chat completions refused the request",
+                CONTENT_REFUSED,
+            )
+        if failure is not None:
             if usage is not None:
                 yield UsageChunk(usage=usage)
-            self._finish_reason(finish_reason)
-        reason = self._finish_reason(finish_reason)
+            raise failure
+        reason = CHAT_FINISH_POLICY.resolve(finish_reason)
         if usage is not None:
             yield UsageChunk(usage=usage)
         if not isinstance(reason, MaxTokens):
@@ -495,21 +514,7 @@ class OpenAIChatAdapter(LlmAdapter):
         yield FinishChunk(reason)
 
     def _finish_reason(self, raw: str) -> Any:
-        if raw == "stop":
-            return Stop()
-        if raw == "tool_calls":
-            return ToolCalls()
-        if raw == "length":
-            return MaxTokens()
-        if raw == "content_filter":
-            raise LlmError.create(
-                "Chat completions content was filtered",
-                CONTENT_REFUSED,
-            )
-        raise LlmError.create(
-            f"Chat completions returned unsupported finish reason {raw!r}",
-            INVALID_RESPONSE,
-        )
+        return CHAT_FINISH_POLICY.resolve(raw)
 
 
 __all__ = ["OpenAIChatAdapter"]

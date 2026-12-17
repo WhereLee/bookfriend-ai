@@ -8,10 +8,18 @@ from typing import Any, Callable, Protocol
 
 from .adapters import OpenAIChatAdapter, OpenAIResponsesAdapter
 from .config import LlmProviderConfig
-from .errors import LlmError
+from .errors import (
+    ABORTED,
+    CONTENT_REFUSED,
+    CONTEXT_WINDOW_EXCEEDED,
+    INVALID_RESPONSE,
+    LlmError,
+)
 from .runtime import LlmRuntime
 from .types import (
+    Aborted,
     AssistantMessage,
+    Error,
     GenerateOptions,
     ModelMessageSource,
     ReasoningDelta,
@@ -59,6 +67,10 @@ _COUNTERS: dict[str, int] = {
     "protocol_fallback_skipped": 0,
 }
 _COUNTER_LOCK = threading.Lock()
+
+_PROTOCOL_FALLBACK_SKIP_CODES = frozenset(
+    {ABORTED, CONTENT_REFUSED, CONTEXT_WINDOW_EXCEEDED}
+)
 
 
 def _inc_counter(name: str, amount: int = 1) -> None:
@@ -285,13 +297,18 @@ class _Client:
             if getattr(block, "type", "") == "reasoning"
         )
         finish = assembler.finish
+        if isinstance(finish, Error | Aborted):
+            raise LlmError.from_failure(finish.failure)
         finish_reason = {
             "stop": "stop",
             "tool-calls": "tool_calls",
             "max-tokens": "length",
-            "aborted": "aborted",
-            "error": "error",
-        }.get(getattr(finish, "kind", "stop"), "stop")
+        }.get(finish.kind)
+        if finish_reason is None:
+            raise LlmError.create(
+                f"compat client received unsupported finish {finish.kind!r}",
+                INVALID_RESPONSE,
+            )
         return LLMResponse(
             content=text,
             tool_calls=tool_calls,
@@ -362,7 +379,7 @@ class _Client:
             )
         except LlmError as primary_error:
             _inc_counter("primary_failures")
-            if emitted:
+            if emitted or primary_error.failure.code in _PROTOCOL_FALLBACK_SKIP_CODES:
                 _inc_counter("protocol_fallback_skipped")
                 raise
             _inc_counter("protocol_fallback_attempts")

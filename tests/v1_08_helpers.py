@@ -72,9 +72,29 @@ class RouterAdapter(LlmAdapter):
 
 
 def gated_text(gate: threading.Event, text: str, timeout: float = 5.0):
-    def script(_options):
-        if not gate.wait(timeout):
-            raise AssertionError("gate was not opened")
+    def script(options):
+        cancel = getattr(options, "cancel", None)
+        if cancel is None:
+            if not gate.wait(timeout):
+                raise AssertionError("gate was not opened")
+        else:
+            wake = threading.Event()
+            remove = cancel.add_callback(wake.set)
+
+            def watch_gate() -> None:
+                if gate.wait(timeout):
+                    wake.set()
+
+            watcher = threading.Thread(target=watch_gate, daemon=True)
+            watcher.start()
+            try:
+                wake.wait(timeout)
+            finally:
+                remove()
+            if cancel.cancelled:
+                return
+            if not gate.is_set():
+                raise AssertionError("gate was not opened")
         yield from text_script(text)
 
     return script

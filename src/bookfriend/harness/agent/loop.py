@@ -120,6 +120,7 @@ class AgentLoop:
         error_listener: Callable[[BaseException], None] | None = None,
         stream_listener: Callable[[dict], None] | None = None,
         live_stream_listener: Callable[[str, dict[str, Any]], None] | None = None,
+        outbound_transform: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
         persist_stream_events: bool = True,
     ) -> None:
         self.llm = llm
@@ -140,6 +141,7 @@ class AgentLoop:
         self.error_listener = error_listener
         self.stream_listener = stream_listener
         self.live_stream_listener = live_stream_listener
+        self.outbound_transform = outbound_transform
         self.persist_stream_events = persist_stream_events
 
     def create(
@@ -181,6 +183,7 @@ class Agent:
         self._activity: threading.Thread | None = None
         self._disposed = False
         self._cancel_cause: AgentCancelCause | None = None
+        self._committed: set[str] = set()
         self._turn_started_at: float | None = None
         self._turn_tokens = 0
         self._header: dict | None = _last_request_data(session, "request/header")
@@ -230,8 +233,18 @@ class Agent:
             if wakeup:
                 self._wake_driver(waking_after_abort)
 
-    def followup(self, message: dict) -> None:
-        self.send(message, "next-turn", True)
+    def followup(self, message: dict, *, committed: bool = False) -> None:
+        message_id = message.get("id") if isinstance(message, dict) else None
+        if committed and isinstance(message_id, str) and message_id:
+            with self._lock:
+                self._committed.add(message_id)
+        try:
+            self.send(message, "next-turn", True)
+        except BaseException:
+            if committed and isinstance(message_id, str):
+                with self._lock:
+                    self._committed.discard(message_id)
+            raise
 
     def steer(self, message: dict) -> None:
         self.send(message, "next-step", True)
@@ -242,13 +255,28 @@ class Agent:
     def cancel(self, cause: AgentCancelCause, *, keep_inbox: bool = False) -> None:
         with self._lock:
             if not keep_inbox:
-                self.inbox.clear()
+                if self._committed:
+                    self.inbox.clear(
+                        keep_ids=frozenset(self._committed)
+                    )
+                else:
+                    self.inbox.clear()
             self._cancel_cause = cause
             phase = self._phase
             if isinstance(phase, RunningPhase | MaintenancePhase):
                 if not keep_inbox:
                     phase.wake_requested = False
                 phase.token.cancel(_cancel_reason(cause))
+
+    def _has_committed_pending(self) -> bool:
+        with self._lock:
+            committed = set(self._committed)
+        if not committed:
+            return False
+        return any(
+            message.get("id") in committed
+            for message in self.inbox.next_turn
+        )
 
     def run_maintenance(self, job: Callable[[CancelToken], Any]) -> Any:
         with self._lock:
@@ -401,27 +429,27 @@ class Agent:
         target = "next-turn"
         try:
             while True:
-                if token.cancelled:
+                if token.cancelled and not self._has_committed_pending():
                     raise AgentCancelled(self._current_cause())
                 step = phase.step + 1
-                prepared = self._pre_step(target, turn, step)
+                prepared = self._pre_step(target, turn, step, token)
                 if prepared is None:
                     turn_ends = {"kind": "blocked"}
                     return False
                 messages, assembly, tool_step = prepared
+                if token.cancelled:
+                    raise AgentCancelled(self._current_cause())
                 if turn_ends is not None and not messages:
                     break
                 if phase.step == 0 and not messages:
                     turn_ends = {"kind": "completed"}
                     return False
-                if token.cancelled:
-                    raise AgentCancelled(self._current_cause())
                 self.session.append("step/start", {"turn": turn, "step": step})
                 phase.step = step
                 recovery_start = self.session.seq
                 try:
                     step_end = self._step(
-                        messages, assembly, tool_step, turn, step, token
+                        assembly, tool_step, turn, step, token
                     )
                     if turn_ends is None or turn_ends.get("kind") != "max-tokens":
                         turn_ends = step_end
@@ -474,10 +502,14 @@ class Agent:
         return True
 
     def _pre_step(
-        self, target: str, turn: int, step: int
+        self,
+        target: str,
+        turn: int,
+        step: int,
+        token: CancelToken,
     ) -> tuple[tuple[dict, ...], PromptAssembly, ToolStep] | None:
         self._checkpoint()
-        self._compact_before_step(turn)
+        self._compact_before_step(turn, token)
         claimed = self.inbox.claim(target, turn)
         messages: tuple[dict, ...] = tuple(claimed)
         if self.loop.pre_step_hook is not None:
@@ -500,9 +532,53 @@ class Agent:
             )
             if context is not None:
                 messages = (*messages, context)
+        if messages:
+            self._prepare_step_side_effects(assembly, messages, turn, step)
         return messages, assembly, tool_step
 
-    def _compact_before_step(self, turn: int) -> None:
+    def _prepare_step_side_effects(
+        self,
+        assembly: PromptAssembly,
+        messages: tuple[dict, ...],
+        turn: int,
+        step: int,
+    ) -> None:
+        if assembly.system_updates is None:
+            self._admit_system(assembly.system_messages, turn, step)
+        else:
+            self._apply_system_update(assembly.system_updates(False), turn, step)
+        self._persist_user_messages(messages)
+
+    def _persist_user_messages(self, messages: tuple[dict, ...]) -> None:
+        persisted = {
+            event.data.get("id")
+            for event in self.session.events
+            if event.type == "user/message"
+        }
+        for message in messages:
+            message_id = message.get("id")
+            if isinstance(message_id, str) and message_id in persisted:
+                self._release_committed(message_id)
+                continue
+            self.session.append("user/message", message)
+            if isinstance(message_id, str):
+                persisted.add(message_id)
+                self._release_committed(message_id)
+            source = message.get("source")
+            if (
+                isinstance(source, dict)
+                and source.get("kind") == "runtime-context"
+            ):
+                self._runtime_projection.commit()
+        self.inbox.commit_claims()
+
+    def _release_committed(self, message_id: str) -> None:
+        with self._lock:
+            self._committed.discard(message_id)
+
+    def _compact_before_step(self, turn: int, token: CancelToken) -> None:
+        if token.cancelled:
+            return
         engine = self.loop.compaction
         if engine is None:
             return
@@ -541,7 +617,6 @@ class Agent:
 
     def _step(
         self,
-        messages: tuple[dict, ...],
         assembly: PromptAssembly,
         tool_step: ToolStep,
         turn: int,
@@ -558,14 +633,12 @@ class Agent:
         while True:
             try:
                 return self._step_attempts(
-                    messages,
                     assembly,
                     tool_step,
                     turn,
                     step,
                     token,
                     retry=retries > 0,
-                    append_messages=retries == 0,
                 )
             except LlmError as error:
                 if (
@@ -603,7 +676,6 @@ class Agent:
 
     def _step_attempts(
         self,
-        messages: tuple[dict, ...],
         assembly: PromptAssembly,
         tool_step: ToolStep,
         turn: int,
@@ -611,21 +683,7 @@ class Agent:
         token: CancelToken,
         *,
         retry: bool = False,
-        append_messages: bool = True,
     ) -> dict | None:
-        if assembly.system_updates is None and not retry:
-            self._admit_system(assembly.system_messages, turn, step)
-        if assembly.system_updates is not None and not retry:
-            self._apply_system_update(assembly.system_updates(False), turn, step)
-        if append_messages:
-            for message in messages:
-                self.session.append("user/message", message)
-                source = message.get("source")
-                if (
-                    isinstance(source, dict)
-                    and source.get("kind") == "runtime-context"
-                ):
-                    self._runtime_projection.commit()
         first_attempt = not retry
         plan = self._plan()
         policy = self.loop.llm.provider_retry_policy(self.options.provider)
@@ -697,9 +755,9 @@ class Agent:
                 attempt = self._settle_attempt(
                     attempt, frame.outcome, turn, step, token
                 )
+                self._add_usage(frame.outcome)
+                self._check_budget(token)
                 if isinstance(frame.outcome, SuccessOutcome):
-                    self._add_usage(frame.outcome)
-                    self._check_budget(token)
                     if token.cancelled:
                         raise AgentCancelled(self._current_cause())
                     if frame.outcome.finish.kind == "max-tokens":
@@ -804,6 +862,7 @@ class Agent:
                     {
                         "turn": turn,
                         "step": step,
+                        "attemptId": attempt.attempt_id,
                         "message": outcome.message.to_record(),
                         **({"usage": outcome.usage.to_record()} if outcome.usage else {}),
                         "stream": list(attempt.stream),
@@ -817,7 +876,19 @@ class Agent:
                 "assistant/attempt",
                 lambda: self.session.append(
                     "assistant/attempt",
-                    {"turn": turn, "step": step, "stream": list(attempt.stream)},
+                    {
+                        "turn": turn,
+                        "step": step,
+                        "attemptId": attempt.attempt_id,
+                        "provider": attempt.provider,
+                        "model": attempt.model,
+                        **(
+                            {"usage": outcome.usage.to_record()}
+                            if outcome.usage
+                            else {}
+                        ),
+                        "stream": list(attempt.stream),
+                    },
                 ).seq,
             )
             return None
@@ -844,6 +915,7 @@ class Agent:
                     {
                         "turn": turn,
                         "step": step,
+                        "attemptId": attempt.attempt_id,
                         "message": message.to_record(),
                         "interrupted": True,
                         **({"usage": outcome.usage.to_record()} if outcome.usage else {}),
@@ -857,7 +929,19 @@ class Agent:
                 "assistant/attempt",
                 lambda: self.session.append(
                     "assistant/attempt",
-                    {"turn": turn, "step": step, "stream": list(attempt.stream)},
+                    {
+                        "turn": turn,
+                        "step": step,
+                        "attemptId": attempt.attempt_id,
+                        "provider": attempt.provider,
+                        "model": attempt.model,
+                        **(
+                            {"usage": outcome.usage.to_record()}
+                            if outcome.usage
+                            else {}
+                        ),
+                        "stream": list(attempt.stream),
+                    },
                 ).seq,
             )
         return None
@@ -936,7 +1020,7 @@ class Agent:
             self._cancel_cause = AgentCancelCause("hook", "turn-time-budget")
         token.cancel(CancelReason.USER)
 
-    def _add_usage(self, outcome: SuccessOutcome) -> None:
+    def _add_usage(self, outcome: Any) -> None:
         usage = outcome.usage
         if usage is None:
             return
@@ -1005,7 +1089,10 @@ class Agent:
         tool_step: ToolStep,
         token: CancelToken,
     ) -> GenerateOptions:
-        messages = request_messages(self.session.derive_messages())
+        records = self.session.derive_messages()
+        if self.loop.outbound_transform is not None:
+            records = self.loop.outbound_transform(records)
+        messages = request_messages(records)
         if not messages:
             raise AgentError("model request requires at least one message")
         config = prepared.config

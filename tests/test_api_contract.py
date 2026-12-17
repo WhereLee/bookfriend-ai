@@ -93,6 +93,73 @@ def test_fixture_frames_are_client_applicable() -> None:
     assert stream.last_seq == 5
 
 
+def test_fixture_live_examples_are_additive_and_negotiated() -> None:
+    from bookfriend.harness.api import MuxConnection
+
+    fixture = _fixture()
+    assert fixture["contractVersion"] == 1
+    assert [frame["type"] for frame in fixture["frames"]["server"]] == [
+        "open",
+        "item",
+        "end",
+        "error",
+    ]
+    assert "live" not in fixture["frames"]["client"][0]
+    live = fixture["frames"]["live"]
+    assert live["client"] == [
+        {
+            "type": "open",
+            "streamId": "st1",
+            "sessionId": "contract-session",
+            "afterSeq": 0,
+            "live": True,
+        }
+    ]
+    decoded = [decode_server_frame(frame) for frame in live["server"]]
+    assert [frame["kind"] for frame in decoded] == [
+        "reasoning",
+        "text",
+        "text",
+    ]
+    assert "".join(
+        frame["delta"] for frame in decoded if frame["kind"] == "text"
+    ) == "Hi"
+    assert decode_client_frame(live["client"][0])["live"] is True
+    assert decode_client_frame(fixture["frames"]["client"][0])["live"] is False
+
+    service = HarnessSessionService()
+    service.register(contract_session())
+    streamed = MuxConnection(service)
+    opened = streamed.handle(live["client"][0])[0]
+    assert opened["snapshot"] == fixture["snapshot"]
+    assert streamed.handle(fixture["frames"]["client"][1]) == []
+    payloads = [
+        {
+            "turn": frame["turn"],
+            "step": frame["step"],
+            "kind": frame["kind"],
+            "delta": frame["delta"],
+        }
+        for frame in live["server"]
+    ]
+    for payload, expected in zip(payloads, live["server"]):
+        assert streamed.live("contract-session", payload) == [expected]
+    streamed.close()
+
+    legacy = MuxConnection(service)
+    legacy_opened = legacy.handle(fixture["frames"]["client"][0])[0]
+    legacy.handle(
+        {
+            "type": "accept",
+            "streamId": "st1",
+            "generation": legacy_opened["generation"],
+            "seq": legacy_opened["seq"],
+        }
+    )
+    assert legacy.live("contract-session", payloads[0]) == []
+    legacy.close()
+
+
 def test_snapshot_values_are_projection_views() -> None:
     fixture = _fixture()
     snapshot = fixture["snapshot"]

@@ -242,6 +242,28 @@ def end_frame(
     }
 
 
+def live_frame(
+    stream_id: str,
+    generation: int,
+    session_id: str,
+    *,
+    turn: int,
+    step: int,
+    kind: str,
+    delta: str,
+) -> dict[str, Any]:
+    return {
+        "type": "live",
+        "streamId": stream_id,
+        "generation": generation,
+        "sessionId": session_id,
+        "turn": turn,
+        "step": step,
+        "kind": kind,
+        "delta": delta,
+    }
+
+
 def error_frame(
     stream_id: str,
     generation: int,
@@ -275,5 +297,6 @@ __all__ = [
     "end_frame",
     "error_frame",
     "item_frame",
+    "live_frame",
     "open_frame",
 ]

@@ -1,5 +1,13 @@
 
 from .engine import BasicCompactionEngine, MODEL_SWITCH_COMPACTION_FAILED
+from .evidence import (
+    EVIDENCE_BUDGETS,
+    EVIDENCE_HEADER,
+    ToolCallEvidence,
+    collect_tool_evidence,
+    missing_tool_anchors,
+    render_tool_evidence,
+)
 from .pairing import (
     SurfaceEntry,
     UnbalancedSurfaceError,
@@ -38,6 +46,8 @@ __all__ = [
     "CompactSpec",
     "CompactionError",
     "CompactionResult",
+    "EVIDENCE_BUDGETS",
+    "EVIDENCE_HEADER",
     "INSTRUCTION",
     "LlmSummarizer",
     "MARKER",
@@ -52,16 +62,20 @@ __all__ = [
     "SummaryOutput",
     "SurfaceEntry",
     "TargetPressureConfigError",
+    "ToolCallEvidence",
     "UnbalancedSurfaceError",
     "assert_balanced_region",
     "balance_profile",
     "compact_region",
+    "collect_tool_evidence",
     "frame_summary",
     "inspect_open_turn",
     "open_calls_without_results",
+    "missing_tool_anchors",
     "prune_content",
     "prune_session",
     "recover_stale_compaction",
+    "render_tool_evidence",
     "select_range",
     "surface_entries",
     "unmatched_compaction_start",

@@ -14,17 +14,7 @@ ILLEGAL_EDGES = {
     ("bookfriend.domains", "bookfriend.server"),
 }
 
-ACCEPTED_BASELINE = frozenset(
-    {
-        "cycle: bookfriend.book_map -> bookfriend.profile -> bookfriend.harness"
-        " -> bookfriend.tools -> bookfriend.book_map",
-        "cycle: bookfriend.harness -> bookfriend.tools -> bookfriend.domains"
-        " -> bookfriend.harness",
-        "cycle: bookfriend.harness -> bookfriend.tools -> bookfriend.harness",
-        "cycle: bookfriend.harness -> bookfriend.tools -> bookfriend.usage"
-        " -> bookfriend.harness",
-    }
-)
+ACCEPTED_BASELINE = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,10 +74,12 @@ def scan(root: Path) -> list[Edge]:
             continue
         relative = path.relative_to(root).with_suffix("")
         parts = list(relative.parts)
-        if parts[-1] == "__init__":
+        is_package = parts[-1] == "__init__"
+        if is_package:
             parts = parts[:-1]
         source = ".".join(parts)
-        for target in _imports(path, source):
+        resolution_source = f"{source}.__init__" if is_package else source
+        for target in _imports(path, resolution_source):
             if not target.startswith("bookfriend"):
                 continue
             edge = Edge(_node(source), _node(target))

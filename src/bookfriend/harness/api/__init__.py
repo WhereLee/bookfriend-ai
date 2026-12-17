@@ -12,6 +12,7 @@ from .contract import (
 from .controller import HarnessSessionService, ServiceError
 from .jobs import JobControlService, register_job_routes
 from .mux import MuxConnection, StreamHandle
+from .outbox import Outbox, OutboxOverflow, outbox_metrics
 from .principal import Principal, principal_is_owner, principal_subject
 from .protocol import (
     BASE_PROJECTION_KEYS,
@@ -26,6 +27,7 @@ from .protocol import (
     end_frame,
     error_frame,
     item_frame,
+    live_frame,
     open_frame,
 )
 from .stream import ProjectionStream, StreamProtocolError
@@ -45,6 +47,8 @@ __all__ = [
     "HarnessSessionService",
     "JobControlService",
     "MuxConnection",
+    "Outbox",
+    "OutboxOverflow",
     "PROJECTION_KEYS",
     "Principal",
     "ProjectionStream",
@@ -60,7 +64,9 @@ __all__ = [
     "end_frame",
     "error_frame",
     "item_frame",
+    "live_frame",
     "open_frame",
+    "outbox_metrics",
     "patch_entries",
     "projection_entries",
     "principal_is_owner",
