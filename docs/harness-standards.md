@@ -111,6 +111,7 @@ M       = usable - headroom
 
 - 仅允许 loopback：`HARNESS_HOST` 只接受 `127.0.0.1/localhost/::1`；`--host 0.0.0.0` 启动失败。默认端口 8000。
 - 请求边界：Host 必须在 loopback allowlist（否则 `421 HOST_NOT_ALLOWED`）；跨站 `Origin` 或 `Sec-Fetch-Site` 拒绝（`403`）；`Origin` 端口必须匹配本地服务；请求体超过 `HARNESS_MAX_BODY_BYTES`（默认 8 MiB）返回 `413 REQUEST_TOO_LARGE`。
+- 顶层链接导航：浏览器从其它页面点击本机工作台链接时会带 `Sec-Fetch-Site: same-site/cross-site` + `Sec-Fetch-Mode: navigate` + `Sec-Fetch-Dest: document`。仅对非 `/api` 路径的 `GET`/`HEAD` 文档导航放行（`index` 响应附带 `X-Frame-Options: DENY` 与 `Content-Security-Policy: frame-ancestors 'none'`）；跨站 API 请求、表单提交、iframe 嵌套与子资源加载仍返回 `403 CROSS_SITE_BLOCKED`，`Origin` 检查不变。回归：`tests/test_local_security.py::test_cross_site_top_level_navigation_is_allowed_but_actions_remain_blocked`。
 - `GET /api/health` 只暴露模式、路由/能力、压缩生效值和本地策略，并含 `instructions`（files/chars/maxBytes，不含正文）、`circuit`、`approval`、`orchestration`；不返回 `dataDir`、路径或密钥。`--host`/配置错误在启动时退出码 2，不创建数据目录。
 - `HARNESS_SSE_QUEUE_MAX_EVENTS` 默认 `1024`；订阅者队列有界，溢出时移除订阅并发送 `SSE_OVERFLOW`（可重连），内存不随慢客户端增长。
 - SSE：每条事件带单调递增 `seq` 与 `id:`；snapshot 携带 `streamSeq` 水位、`liveText`、`pendingApprovals`、`presentations`、`jobs`、`subagents` 等完整视图；连接先收到 snapshot，随后只发送 `seq > snapshot.streamSeq` 的 live/event/status/error/approval/approval_resolved/job_event/subagent_event；事件顺序为事件先于状态；`closed` 终止流；心跳 `HARNESS_SSE_HEARTBEAT_S`（10s）、轮询 `HARNESS_SSE_POLL_S`（0.05s）可配。
@@ -185,7 +186,7 @@ pnpm build
 pnpm e2e
 ```
 
-当前套件共 **683 个 Python 测试**（`tests/`）与 **67 个前端 Vitest + 13 个 Playwright E2E**，全部使用 scripted/fake LLM、本机回环假 provider 或前端 fixture server 的脚本化模型；真实 uvicorn SSE 测试不访问外网、不调用真实付费 API。新增标准时至少包含：默认值/公式、非法配置 fail-fast、边界行为、HTTP/SSE/恢复集成测试各一条；修改压缩/工具/恢复/安全行为时优先跑对应测试文件，再跑全量。本轮新增覆盖固定用 `tests/test_local_approval.py`、`tests/test_local_presentation.py`、`tests/test_local_instructions.py`、`tests/test_local_orchestration.py`、`tests/test_local_web_ui.py`；真实审批流与 snapshot 重放在 `tests/test_local_sse.py`。真实 HTTP（本机假 provider）故障矩阵在 `tests/test_local_http_provider.py`，10k 事件规模预算在 `tests/test_local_scale.py`。前端：`frontend/src/**/*.test.{ts,tsx}` 覆盖流协议/reducer/API/Markdown 安全/工具卡/审批区/Composer/Sidebar/Topbar/Inspector/子代理/Thread；`frontend/e2e/*.spec.ts` 以真实 FastAPI + `LocalRuntime` + SSE + 脚本化 LLM 覆盖主流程、取消/中断、错误、审批、搜索/删除/深链、长标题布局、移动端、主题、axe 与界面基调反回归。真实模型/浏览器手工验收、性能基线与未覆盖边界见 [harness-verification.md](harness-verification.md)；前端工程说明见 [frontend/README.md](../frontend/README.md)。
+当前套件共 **684 个 Python 测试**（`tests/`）与 **67 个前端 Vitest + 13 个 Playwright E2E**，全部使用 scripted/fake LLM、本机回环假 provider 或前端 fixture server 的脚本化模型；真实 uvicorn SSE 测试不访问外网、不调用真实付费 API。新增标准时至少包含：默认值/公式、非法配置 fail-fast、边界行为、HTTP/SSE/恢复集成测试各一条；修改压缩/工具/恢复/安全行为时优先跑对应测试文件，再跑全量。本轮新增覆盖固定用 `tests/test_local_approval.py`、`tests/test_local_presentation.py`、`tests/test_local_instructions.py`、`tests/test_local_orchestration.py`、`tests/test_local_web_ui.py`；真实审批流与 snapshot 重放在 `tests/test_local_sse.py`。真实 HTTP（本机假 provider）故障矩阵在 `tests/test_local_http_provider.py`，10k 事件规模预算在 `tests/test_local_scale.py`。前端：`frontend/src/**/*.test.{ts,tsx}` 覆盖流协议/reducer/API/Markdown 安全/工具卡/审批区/Composer/Sidebar/Topbar/Inspector/子代理/Thread；`frontend/e2e/*.spec.ts` 以真实 FastAPI + `LocalRuntime` + SSE + 脚本化 LLM 覆盖主流程、取消/中断、错误、审批、搜索/删除/深链、长标题布局、移动端、主题、axe 与界面基调反回归。真实模型/浏览器手工验收、性能基线与未覆盖边界见 [harness-verification.md](harness-verification.md)；前端工程说明见 [frontend/README.md](../frontend/README.md)。
 
 ## 12. 已知边界
 

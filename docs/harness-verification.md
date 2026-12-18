@@ -1,6 +1,6 @@
 # 通用 Harness 验证记录（feat/local-single-user）
 
-验证日期：2026-12-18 / 2026-12-19（Asia/Shanghai）。验证对象：本地单用户通用 Agent harness（`src/bookfriend/harness/` + `src/bookfriend/local/`）与网页前端工作台（`frontend/` + 构建产物 `src/bookfriend/local/web/`）；本轮为提交 `4f33818` 之后的界面“去 AI 味”重做与复验（后端未改）。标准与数字见 [harness-standards.md](harness-standards.md)。
+验证日期：2026-12-18 / 2026-12-19（Asia/Shanghai）。验证对象：本地单用户通用 Agent harness（`src/bookfriend/harness/` + `src/bookfriend/local/`）与网页前端工作台（`frontend/` + 构建产物 `src/bookfriend/local/web/`）；本轮为提交 `4f33818` 之后的界面“去 AI 味”重做与复验，并包含手动试用时发现的跨站顶层链接导航修复（后端安全中间件）。标准与数字见 [harness-standards.md](harness-standards.md)。
 
 这份记录回答三个问题：**自动测试覆盖了什么、真实模型/浏览器实际跑通了什么、还有哪些明确边界**。它不是“零缺陷”或“生产可用”承诺；范围是本地单用户 harness。
 
@@ -12,9 +12,9 @@ cd frontend
 pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && pnpm e2e
 ```
 
-本轮（界面重做后）结果：**683 passed**（41.39s，2 个第三方 `websockets` DeprecationWarning）；前端 **67 个 Vitest + 13 个 Playwright E2E** 全部通过（全新 fixture server 下 E2E 29.7s，含 axe 扫描、移动端/浅色/长标题布局回归与新增 `tone.spec.ts` 界面基调回归）；`eslint --max-warnings=0`、`tsc --noEmit`、`prettier --check`、`vite build` 全部通过；`ruff check src/bookfriend tests`（All checks passed）与 `compileall` 通过。后端未改，Python 测试保持 683；前端测试文件仍为 15 个 / 67 个 Vitest，E2E 由上轮 12 个增至 13 个（新增界面基调反 AI 味用例，并把 Topbar/Sidebar/Thread/Composer/Approval/Inspector 断言改为新界面文案与动态状态语义）。
+本轮（界面重做 + 跨站导航修复）结果：**684 passed**（40.07s，2 个第三方 `websockets` DeprecationWarning）；前端 **67 个 Vitest + 13 个 Playwright E2E** 全部通过（全新 fixture server 下 E2E 29.7s，含 axe 扫描、移动端/浅色/长标题布局回归与新增 `tone.spec.ts` 界面基调回归）；`eslint --max-warnings=0`、`tsc --noEmit`、`prettier --check`、`vite build` 全部通过；`ruff check src/bookfriend tests`（All checks passed）与 `compileall` 通过。界面重做未改后端，Python 测试原为 683；随后手动试用发现“从外部页面点击工作台链接被 `CROSS_SITE_BLOCKED` 拦截”，修复安全中间件并新增 1 个回归测试，Python 测试增至 684（前端无改动）。前端测试文件仍为 15 个 / 67 个 Vitest，E2E 由上轮 12 个增至 13 个（新增界面基调反 AI 味用例，并把 Topbar/Sidebar/Thread/Composer/Approval/Inspector 断言改为新界面文案与动态状态语义）。
 
-稳定性观察：上一轮一次全量 Python 运行中 `tests/test_local_http_provider.py::test_local_http_truncated_stream_with_partial_does_not_fall_back_or_duplicate` 曾偶发失败（682 passed / 1 failed），单跑通过、随后全量 683 passed；本轮多次全量运行均为 683 passed（包括最终 41.39s 的一次）。该用例属于已有本机回环 HTTP 时序用例的偶发不稳定，后端未改；记录在此，不宣称零偶发。后续可为 `_wait`/事件排空增加确定性同步条件。另：本轮手工调试时有一个长驻 fixture server 跨多次运行累积了同名会话，导致一次 `chat.spec.ts` 的“标题匹配会话行”严格模式歧义；已停掉长驻进程并用全新 fixture server 重跑 13/13 通过，同时把该断言收窄为 `[aria-current="page"]` 行。正常 `pnpm e2e`/CI 每次启动新 fixture server，不共享旧数据。
+稳定性观察：上一轮一次全量 Python 运行中 `tests/test_local_http_provider.py::test_local_http_truncated_stream_with_partial_does_not_fall_back_or_duplicate` 曾偶发失败（682 passed / 1 failed），单跑通过、随后全量通过；本轮多次全量运行均为全绿（最终 684 passed，40.07s）。该用例属于已有本机回环 HTTP 时序用例的偶发不稳定；记录在此，不宣称零偶发。后续可为 `_wait`/事件排空增加确定性同步条件。另：本轮手工调试时有一个长驻 fixture server 跨多次运行累积了同名会话，导致一次 `chat.spec.ts` 的“标题匹配会话行”严格模式歧义；已停掉长驻进程并用全新 fixture server 重跑 13/13 通过，同时把该断言收窄为 `[aria-current="page"]` 行。正常 `pnpm e2e`/CI 每次启动新 fixture server，不共享旧数据。
 
 上一轮（harness 基线 670）新增的 Python 测试仍保留：
 
@@ -90,6 +90,16 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && p
 - `desktop-inspector.png`：该 Markdown 会话的运行状态面板。
 
 观察：MiMo 在真实调用中会把较长的分析性文字输出到 reasoning 块和/或可见文本里（本轮短 Markdown 请求的折叠思考过程含额外代码；审批后最终可见文本末尾为“已保存”并夹带模型自己的分析句）。UI 将 `reasoning` 块折叠为“思考过程”（不再显示字符数），对正常文本按 Markdown 渲染；折叠区的代码块/列表仍在 DOM 中，自动测试与统计时需区分可见回答与折叠内容。长 reasoning 会显著延迟可见正文出现（取消场景 55.62s 才看到流式正文）；这是 provider 输出行为，不是前端丢弃消息。取消/关闭时若尚无任何可见内容，仍不产生中断消息（见已知边界）。自动测试继续使用确定性 fixture，不把随机模型输出纳入断言。
+
+### 2.2 手动试用发现并修复：跨站顶层链接被拦截（2026-12-19）
+
+启动默认配置服务供网页试用后，从外部页面点击 `http://127.0.0.1:8000` 链接时浏览器收到 `403 CROSS_SITE_BLOCKED`（JSON：`cross-site requests are not allowed`）。原因是安全中间件原先对所有带 `Sec-Fetch-Site: same-site/cross-site` 的请求一律拒绝，没有区分“跨站 API/表单/子资源”与“用户点击链接打开的顶层页面导航”：链接点击会带 `Sec-Fetch-Site: cross-site`（或同站不同端口的 `same-site`）+ `Sec-Fetch-Mode: navigate` + `Sec-Fetch-Dest: document`，而直接粘贴地址/刷新带 `none`，所以此前自动 E2E 与手工直连没有暴露。
+
+修复与验证：
+
+- 中间件仅对 **非 `/api` 路径的 `GET`/`HEAD` 顶层文档导航**（`Sec-Fetch-Mode: navigate` + `Sec-Fetch-Dest: document`）放行；`/` 的 HTML 响应增加 `X-Frame-Options: DENY` 与 `Content-Security-Policy: frame-ancestors 'none'`。跨站 API、跨站表单 POST、iframe 嵌套（`Sec-Fetch-Dest: iframe`）与子资源加载（`script`/`no-cors` 等）仍返回 403；`Origin`/Host 检查不变。
+- 新增回归测试 `tests/test_local_security.py::test_cross_site_top_level_navigation_is_allowed_but_actions_remain_blocked`（覆盖放行、API、表单、iframe、子资源、非法 Origin 与安全响应头）；`tests/test_local_security.py` 7 passed，Python 全量 `684 passed`（40.07s），`ruff check`、`compileall` 通过。
+- 对运行中的默认服务用 `curl` 复验：跨站顶层导航请求 `/` 返回 `200 text/html`（带 `x-frame-options: DENY`、`content-security-policy: frame-ancestors 'none'`），同一组导航头请求 `/api/sessions` 仍返回 `403 CROSS_SITE_BLOCKED`，普通 `/api/health` 返回 200。修复后重启服务，默认入口仍为 `http://127.0.0.1:8000`。
 
 ## 3. 性能基线
 

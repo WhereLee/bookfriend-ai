@@ -86,6 +86,62 @@ def test_cross_site_origin_and_fetch_metadata_are_rejected(tmp_path: Path) -> No
         runtime.close()
 
 
+def test_cross_site_top_level_navigation_is_allowed_but_actions_remain_blocked(
+    tmp_path: Path,
+) -> None:
+    runtime, client = _client(tmp_path)
+    try:
+        navigation_headers = {
+            "sec-fetch-site": "cross-site",
+            "sec-fetch-mode": "navigate",
+            "sec-fetch-dest": "document",
+            "sec-fetch-user": "?1",
+        }
+        page = client.get("/", headers=navigation_headers)
+        assert page.status_code == 200
+        assert "text/html" in page.headers["content-type"]
+        assert page.headers["x-frame-options"] == "DENY"
+        assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
+        same_site = client.get(
+            "/", headers={**navigation_headers, "sec-fetch-site": "same-site"}
+        )
+        assert same_site.status_code == 200
+
+        # API calls, state-changing form posts and framed/subresource loads stay
+        # blocked even when the browser labels them as cross-site navigations.
+        api_navigation = client.get("/api/sessions", headers=navigation_headers)
+        assert api_navigation.status_code == 403
+        assert api_navigation.json()["error"]["code"] == "CROSS_SITE_BLOCKED"
+        form_post = client.post(
+            "/api/sessions", json={"title": "x"}, headers=navigation_headers
+        )
+        assert form_post.status_code == 403
+        assert form_post.json()["error"]["code"] == "CROSS_SITE_BLOCKED"
+        framed = client.get(
+            "/", headers={**navigation_headers, "sec-fetch-dest": "iframe"}
+        )
+        assert framed.status_code == 403
+        asset = re.search(r'(?:src|href)="(/static/[^"]+)"', page.text)
+        assert asset is not None
+        subresource = client.get(
+            asset.group(1),
+            headers={
+                "sec-fetch-site": "cross-site",
+                "sec-fetch-mode": "no-cors",
+                "sec-fetch-dest": "script",
+            },
+        )
+        assert subresource.status_code == 403
+        assert subresource.json()["error"]["code"] == "CROSS_SITE_BLOCKED"
+        evil_origin = client.get(
+            "/", headers={**navigation_headers, "origin": "http://evil.example"}
+        )
+        assert evil_origin.status_code == 403
+        assert evil_origin.json()["error"]["code"] == "ORIGIN_NOT_ALLOWED"
+    finally:
+        runtime.close()
+
+
 def test_request_body_limit_returns_413(tmp_path: Path) -> None:
     runtime, client = _client(tmp_path, max_body_bytes=1024)
     try:

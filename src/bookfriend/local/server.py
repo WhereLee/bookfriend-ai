@@ -90,6 +90,18 @@ def _port(value: str, scheme: str) -> int | None:
     return None
 
 
+def _is_cross_site_document_navigation(scope: dict[str, Any]) -> bool:
+    method = str(scope.get("method", "GET")).upper()
+    if method not in {"GET", "HEAD"}:
+        return False
+    path = str(scope.get("path", "/"))
+    if path == "/api" or path.startswith("/api/"):
+        return False
+    mode = (_header(scope, "sec-fetch-mode") or "").strip().lower()
+    dest = (_header(scope, "sec-fetch-dest") or "").strip().lower()
+    return mode == "navigate" and dest == "document"
+
+
 class _SecurityMiddleware:
     def __init__(self, app: Any, *, settings: LocalSettings) -> None:
         self.app = app
@@ -146,7 +158,11 @@ class _SecurityMiddleware:
             )
             return
         site = _header(scope, "sec-fetch-site")
-        if site is not None and site.strip().lower() not in {"same-origin", "none"}:
+        if (
+            site is not None
+            and site.strip().lower() not in {"same-origin", "none"}
+            and not _is_cross_site_document_navigation(scope)
+        ):
             await self._reject(
                 send,
                 403,
@@ -525,7 +541,13 @@ def create_app(
 
         @app.get("/")
         def index() -> FileResponse:
-            return FileResponse(WEB_DIR / "index.html")
+            return FileResponse(
+                WEB_DIR / "index.html",
+                headers={
+                    "X-Frame-Options": "DENY",
+                    "Content-Security-Policy": "frame-ancestors 'none'",
+                },
+            )
 
         app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
     else:
