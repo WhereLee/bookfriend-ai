@@ -90,7 +90,7 @@ export function SubagentDialog({ parentSessionId, childId, onClose }: SubagentDi
       side="center"
       size="xl"
       title={title}
-      description="只读快照 · 不提供子会话直接输入或继续"
+      description="只读快照"
       headerActions={
         <IconButton
           label="刷新子代理记录"
@@ -121,7 +121,7 @@ export function SubagentDialog({ parentSessionId, childId, onClose }: SubagentDi
             子代理记录加载失败
           </div>
           <p className="text-fg-muted mt-1.5 text-xs leading-5 break-words">{error.message}</p>
-          <p className="text-fg-subtle mt-1 font-mono text-[10.5px]">
+          <p className="text-fg-subtle mt-1 font-mono text-xs">
             {error.code}
             {error.status ? ` · HTTP ${error.status}` : ""}
           </p>
@@ -146,11 +146,9 @@ export function SubagentDialog({ parentSessionId, childId, onClose }: SubagentDi
                   {run.label}
                 </span>
               ) : null}
-              <span className="text-fg-subtle ml-auto font-mono text-[10.5px]">
-                {detail.childId}
-              </span>
+              <span className="text-fg-subtle ml-auto font-mono text-xs">{detail.childId}</span>
             </div>
-            <dl className="mt-3 grid grid-cols-1 gap-x-5 gap-y-1.5 text-[11.5px] sm:grid-cols-2">
+            <dl className="mt-3 grid grid-cols-1 gap-x-5 gap-y-1.5 text-xs sm:grid-cols-2">
               {run.mode ? (
                 <div className="flex justify-between gap-3">
                   <dt className="text-fg-subtle">模式</dt>
@@ -160,7 +158,7 @@ export function SubagentDialog({ parentSessionId, childId, onClose }: SubagentDi
               {run.stopReason ? (
                 <div className="flex justify-between gap-3">
                   <dt className="text-fg-subtle">停止原因</dt>
-                  <dd className="text-fg font-mono text-[10.5px]">{run.stopReason}</dd>
+                  <dd className="text-fg font-mono text-xs">{run.stopReason}</dd>
                 </div>
               ) : null}
               {run.startedAt ? (
@@ -177,13 +175,13 @@ export function SubagentDialog({ parentSessionId, childId, onClose }: SubagentDi
               ) : null}
               <div className="flex justify-between gap-3">
                 <dt className="text-fg-subtle">调用 / tokens</dt>
-                <dd className="text-fg font-mono text-[10.5px] tabular-nums">
+                <dd className="text-fg font-mono text-xs tabular-nums">
                   {formatNumber(detail.usage.calls)} 次 · {formatNumber(detail.usage.totalTokens)}
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
                 <dt className="text-fg-subtle">父会话</dt>
-                <dd className="text-fg max-w-[60%] truncate font-mono text-[10.5px]">
+                <dd className="text-fg max-w-[60%] truncate font-mono text-xs">
                   {detail.parentSessionId}
                 </dd>
               </div>
@@ -204,7 +202,7 @@ export function SubagentDialog({ parentSessionId, childId, onClose }: SubagentDi
             </div>
           ) : null}
 
-          <div className="border-line bg-canvas/35 space-y-5 rounded-xl border p-4">
+          <div className="border-line bg-canvas/35 space-y-5 rounded-lg border p-4">
             {visibleMessages.map((message, index) => (
               <MessageItem
                 key={
@@ -221,9 +219,7 @@ export function SubagentDialog({ parentSessionId, childId, onClose }: SubagentDi
             ))}
             {unmatched.length ? (
               <section aria-label="子代理工具记录" className="space-y-2">
-                <h3 className="text-fg-subtle text-[11px] font-semibold tracking-[0.1em] uppercase">
-                  工具记录
-                </h3>
+                <h3 className="text-fg-subtle text-xs font-medium">工具记录</h3>
                 {unmatched.map((presentation) => (
                   <ToolCard key={presentation.callId} presentation={presentation} />
                 ))}
@@ -233,9 +229,7 @@ export function SubagentDialog({ parentSessionId, childId, onClose }: SubagentDi
               <InterruptedDraft draft={detail.interruptedDraft} />
             ) : null}
           </div>
-          <p className="text-fg-subtle text-[10.5px] leading-4">
-            这是打开时拉取的只读快照；子代理不会接收来自此对话框的输入。刷新按钮可重新读取最新记录。
-          </p>
+          <p className="text-fg-subtle text-xs leading-4">只读快照，不接收输入。</p>
         </div>
       ) : (
         <div className="text-fg-muted py-10 text-center text-xs">没有可显示的记录。</div>

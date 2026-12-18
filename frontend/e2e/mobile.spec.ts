@@ -19,7 +19,7 @@ test.describe("移动端布局", () => {
     await expect(sidebarDialog.getByText("Local Harness")).toBeVisible();
     await sidebarDialog.getByRole("button", { name: "新对话" }).click();
     await expect(sidebarDialog).toBeHidden();
-    await expect(page.getByRole("heading", { name: /把复杂任务/ })).toBeVisible();
+    await expect(page.getByTestId("welcome")).toBeVisible();
 
     await sendMessage(page, "请保存一条笔记");
     const allow = page.getByRole("button", { name: "允许一次" });

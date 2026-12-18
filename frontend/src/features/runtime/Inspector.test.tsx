@@ -109,7 +109,7 @@ describe("InspectorPanel", () => {
     expect(screen.getByRole("heading", { name: "运行状态" })).toBeInTheDocument();
     expect(screen.getByText("模型与路由")).toBeInTheDocument();
     expect(screen.getByText("fixture / fixture-markdown")).toBeInTheDocument();
-    expect(screen.getByText("网页审批面板")).toBeInTheDocument();
+    expect(screen.getByText("网页审批")).toBeInTheDocument();
     expect(screen.getByText("实时连接正常")).toBeInTheDocument();
     expect(screen.getByText("超过阈值")).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "上下文占用" })).toHaveAttribute(

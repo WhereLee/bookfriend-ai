@@ -24,9 +24,9 @@ test.describe("可访问性与键盘操作", () => {
     ).toEqual([]);
 
     // Suggestion fills the composer without auto-sending.
-    await page.getByRole("button", { name: /拆解复杂任务/ }).click();
+    await page.getByRole("button", { name: "把这份长文档整理成要点和待办" }).click();
     await expect(page.locator(COMPOSER)).toBeFocused();
-    await expect(page.locator(COMPOSER)).toHaveValue(/帮我把一个复杂任务/);
+    await expect(page.locator(COMPOSER)).toHaveValue("把这份长文档整理成要点和待办");
     await expect(page.locator("article.message.user")).toHaveCount(0);
 
     await sendMessage(page, "可访问性验收");

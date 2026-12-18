@@ -1,23 +1,9 @@
 import { useState, type ReactNode } from "react";
-import {
-  Activity,
-  BookOpen,
-  CircleDot,
-  Cpu,
-  FileCode2,
-  Gauge,
-  ListTodo,
-  RefreshCw,
-  ShieldCheck,
-  Square,
-  Users,
-  X,
-} from "lucide-react";
+import { RefreshCw, Square, X } from "lucide-react";
 
 import type { HealthPayload, JobSummary, SessionView, SubagentSummary } from "@/api/types";
-import { Badge, type BadgeTone } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/AlertDialog";
+import { Button } from "@/components/ui/Button";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { Dialog } from "@/components/ui/Dialog";
 import { IconButton } from "@/components/ui/IconButton";
@@ -26,11 +12,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import type { ConnectionState } from "@/features/thread/useThread";
 import { cn } from "@/lib/cn";
 import {
+  formatClock,
   formatDateTime,
   formatNumber,
   formatPercent,
   formatSessionTime,
-  formatClock,
 } from "@/lib/format";
 import {
   jobStatusLabel,
@@ -66,26 +52,31 @@ const CONNECTION_LABEL: Record<ConnectionState, string> = {
   error: "连接失败",
 };
 
+const TONE_TEXT: Record<string, string> = {
+  neutral: "text-fg-muted",
+  accent: "text-fg-muted",
+  success: "text-success",
+  warning: "text-warning",
+  danger: "text-danger",
+  info: "text-info",
+};
+
 function Section({
   title,
-  icon,
   action,
   children,
   className,
 }: {
   title: string;
-  icon: ReactNode;
+  icon?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
   return (
-    <section className={cn("border-line bg-surface/65 rounded-xl border p-3.5", className)}>
-      <div className="mb-2.5 flex items-center gap-2">
-        <span aria-hidden="true" className="text-fg-subtle">
-          {icon}
-        </span>
-        <h3 className="text-fg text-[12px] font-semibold">{title}</h3>
+    <section className={cn("border-line border-t pt-3 first:border-t-0 first:pt-0", className)}>
+      <div className="mb-1.5 flex items-center gap-2">
+        <h3 className="text-fg-subtle text-xs font-medium">{title}</h3>
         {action ? <span className="ml-auto">{action}</span> : null}
       </div>
       {children}
@@ -103,12 +94,12 @@ function DefRow({
   mono?: boolean;
 }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 py-0.5 text-[11.5px]">
+    <div className="flex items-baseline justify-between gap-3 py-0.5 text-xs">
       <dt className="text-fg-subtle shrink-0">{label}</dt>
       <dd
         className={cn(
           "text-fg min-w-0 text-right break-words",
-          mono && "font-mono text-[10.5px] tabular-nums",
+          mono && "font-mono text-xs tabular-nums",
         )}
       >
         {children}
@@ -118,11 +109,7 @@ function DefRow({
 }
 
 function EmptyHint({ children }: { children: ReactNode }) {
-  return (
-    <p className="border-line text-fg-muted rounded-lg border border-dashed px-3 py-2.5 text-[11.5px] leading-5">
-      {children}
-    </p>
-  );
+  return <p className="text-fg-subtle text-xs leading-5">{children}</p>;
 }
 
 function OverviewTab({
@@ -156,18 +143,18 @@ function OverviewTab({
   const circuitConfig = circuit?.config ?? {};
   const circuitCounters = circuit?.counters ?? {};
   const providers = Object.entries(circuit?.providers ?? {});
-  const stateTone: Record<string, { tone: BadgeTone; label: string }> = {
-    closed: { tone: "success", label: "正常" },
-    open: { tone: "danger", label: "熔断" },
-    "half-open": { tone: "warning", label: "探测中" },
+  const stateTone: Record<string, { textClass: string; label: string }> = {
+    closed: { textClass: "text-success", label: "正常" },
+    open: { textClass: "text-danger", label: "熔断" },
+    "half-open": { textClass: "text-warning", label: "探测中" },
   };
 
   return (
-    <div className="space-y-3">
-      <Section title="模型与路由" icon={<Cpu aria-hidden="true" className="size-3.5" />}>
+    <div className="space-y-5">
+      <Section title="模型与路由">
         {healthError ? (
           <div className="space-y-2">
-            <div role="alert" className="text-danger text-[11.5px] leading-5">
+            <div role="alert" className="text-danger text-xs leading-5">
               无法读取运行配置：{healthError}
             </div>
             <Button variant="secondary" size="sm" onClick={onRetryHealth}>
@@ -178,34 +165,32 @@ function OverviewTab({
         ) : healthLoading && !health ? (
           <Spinner label="正在读取运行配置…" />
         ) : health ? (
-          <div className="space-y-2.5">
+          <div>
             {health.routes.length ? (
-              health.routes.map((route, index) => (
-                <div
-                  key={`${route.provider}:${route.model}:${index}`}
-                  className="border-line bg-canvas/45 rounded-lg border px-2.5 py-2"
-                >
-                  <div className="flex items-center gap-2">
-                    <Badge tone={index === 0 ? "accent" : "neutral"}>
-                      {index === 0 ? "主路由" : `备用 ${index}`}
-                    </Badge>
-                    <span className="text-fg min-w-0 truncate font-mono text-[11px]">
-                      {route.provider} / {route.model}
-                    </span>
+              <div className="mb-2 space-y-2">
+                {health.routes.map((route, index) => (
+                  <div key={`${route.provider}:${route.model}:${index}`}>
+                    <div className="flex items-center gap-2">
+                      <span className="text-fg-subtle w-7 shrink-0 text-xs">
+                        {index === 0 ? "主" : "备用"}
+                      </span>
+                      <span className="text-fg min-w-0 truncate font-mono text-xs">
+                        {route.provider} / {route.model}
+                      </span>
+                    </div>
+                    <div className="text-fg-subtle mt-0.5 pl-9 text-xs">
+                      {route.protocol} · 窗口 {formatNumber(route.contextWindow ?? undefined)} ·
+                      输出 {formatNumber(route.maxOutputTokens ?? undefined)}
+                    </div>
                   </div>
-                  <div className="text-fg-subtle mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[10.5px]">
-                    <span>协议 {route.protocol}</span>
-                    <span>窗口 {formatNumber(route.contextWindow ?? undefined)}</span>
-                    <span>输出上限 {formatNumber(route.maxOutputTokens ?? undefined)}</span>
-                  </div>
-                </div>
-              ))
+                ))}
+              </div>
             ) : (
               <EmptyHint>尚未配置模型路由。</EmptyHint>
             )}
             <dl>
               <DefRow label="审批模式">
-                {health.approval.mode === "web" ? "网页审批面板" : "自定义审批 provider"}
+                {health.approval.mode === "web" ? "网页审批" : "自定义审批 provider"}
               </DefRow>
               <DefRow label="并行工具上限">{formatNumber(health.maxParallelTools)}</DefRow>
               <DefRow label="请求体上限">
@@ -218,16 +203,16 @@ function OverviewTab({
         )}
       </Section>
 
-      <Section title="会话" icon={<CircleDot aria-hidden="true" className="size-3.5" />}>
+      <Section title="会话">
         {sessionId ? (
           <dl>
             <DefRow label="会话 ID">
               <span className="inline-flex items-center gap-1">
-                <span className="truncate font-mono text-[10.5px]">{sessionId}</span>
+                <span className="truncate font-mono text-xs">{sessionId}</span>
                 <CopyButton text={sessionId} label="复制会话 ID" iconOnly />
               </span>
             </DefRow>
-            <DefRow label="连接状态">
+            <DefRow label="连接">
               <span
                 className={cn(
                   connection === "live"
@@ -261,34 +246,33 @@ function OverviewTab({
               </>
             ) : (
               <DefRow label="会话">
-                <span className="text-fg-muted">尚未创建（新对话）</span>
+                <span className="text-fg-muted">尚未创建</span>
               </DefRow>
             )}
           </dl>
         ) : (
-          <EmptyHint>当前尚未创建会话；发送第一条消息后会创建一个本地会话。</EmptyHint>
+          <EmptyHint>当前尚未创建会话。</EmptyHint>
         )}
       </Section>
 
       <Section
         title="上下文与压缩"
-        icon={<Gauge aria-hidden="true" className="size-3.5" />}
         action={
           contextWarn ? (
-            <Badge tone={contextOver ? "danger" : "warning"}>
+            <span className={cn("text-xs", contextOver ? "text-danger" : "text-warning")}>
               {contextOver ? "超过窗口" : "超过阈值"}
-            </Badge>
+            </span>
           ) : undefined
         }
       >
         {view ? (
           <>
             <div className="mb-2 flex items-baseline justify-between gap-2">
-              <span className="text-fg font-mono text-[13px] tabular-nums">
+              <span className="text-fg font-mono text-[12.5px] tabular-nums">
                 {formatNumber(tokens ?? undefined)}
                 <span className="text-fg-subtle"> / {formatNumber(windowSize ?? undefined)}</span>
               </span>
-              <span className="text-fg-muted font-mono text-[11px] tabular-nums">
+              <span className="text-fg-subtle font-mono text-xs tabular-nums">
                 {hasContext ? formatPercent(tokens!, windowSize!) : "—"}
               </span>
             </div>
@@ -298,7 +282,7 @@ function OverviewTab({
               aria-valuemax={100}
               aria-valuenow={percent ?? 0}
               aria-label="上下文占用"
-              className="bg-surface-strong h-2 overflow-hidden rounded-full"
+              className="bg-surface-strong h-1.5 overflow-hidden rounded-full"
             >
               <div
                 className={cn(
@@ -311,11 +295,11 @@ function OverviewTab({
               />
             </div>
             {contextWarn ? (
-              <p className="text-warning mt-2 text-[11px] leading-5">
-                当前上下文已达到或超过自动压缩阈值；下一次可压缩时服务端会尝试生成摘要 checkpoint。
+              <p className="text-warning mt-1.5 text-xs leading-5">
+                已达到自动压缩阈值，下次压缩时生成摘要。
               </p>
             ) : null}
-            <dl className="mt-2.5">
+            <dl className="mt-2">
               <DefRow label="自动压缩">{view.compactEnabled ? "已启用" : "未启用"}</DefRow>
               {view.compactEnabled && threshold !== null ? (
                 <DefRow label="压缩阈值" mono>
@@ -328,7 +312,7 @@ function OverviewTab({
                 </DefRow>
               ) : null}
               {view.compactSummaryMaxTokens !== null ? (
-                <DefRow label="摘要输出上限" mono>
+                <DefRow label="摘要上限" mono>
                   {formatNumber(view.compactSummaryMaxTokens)}
                 </DefRow>
               ) : null}
@@ -338,64 +322,44 @@ function OverviewTab({
             </dl>
           </>
         ) : (
-          <EmptyHint>开始对话后显示上下文占用与压缩生效值。</EmptyHint>
+          <EmptyHint>开始对话后显示上下文占用与压缩设置。</EmptyHint>
         )}
       </Section>
 
-      <Section title="用量统计" icon={<Activity aria-hidden="true" className="size-3.5" />}>
+      <Section title="用量统计">
         {usage && usage.calls > 0 ? (
-          <>
-            <div className="grid grid-cols-2 gap-2">
-              {[
-                {
-                  label: "模型调用",
-                  value: `${formatNumber(usage.calls)} 次${
-                    usage.estimatedCalls ? `（估算 ${usage.estimatedCalls}）` : ""
-                  }`,
-                },
-                { label: "合计 tokens", value: formatNumber(usage.totalTokens) },
-                { label: "输入 tokens", value: formatNumber(usage.inputTokens) },
-                { label: "输出 tokens", value: formatNumber(usage.outputTokens) },
-                {
-                  label: "缓存读",
-                  value: formatNumber(usage.cacheReadTokens),
-                },
-                {
-                  label: "缓存写",
-                  value: formatNumber(usage.cacheWriteTokens),
-                },
-                {
-                  label: "推理 tokens",
-                  value: formatNumber(usage.reasoningTokens),
-                },
-              ].map((item) => (
-                <div
-                  key={item.label}
-                  className="border-line bg-canvas/45 rounded-lg border px-2.5 py-2"
-                >
-                  <div className="text-fg-subtle text-[10px]">{item.label}</div>
-                  <div className="text-fg mt-0.5 font-mono text-[12px] tabular-nums">
-                    {item.value}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <p className="text-fg-subtle mt-2 text-[10.5px] leading-4">
-              用于本机观察与诊断，不做计费或配额。
-            </p>
-          </>
+          <dl className="grid grid-cols-2 gap-x-5">
+            {[
+              {
+                label: "模型调用",
+                value: `${formatNumber(usage.calls)} 次${
+                  usage.estimatedCalls ? `（估算 ${usage.estimatedCalls}）` : ""
+                }`,
+              },
+              { label: "合计 tokens", value: formatNumber(usage.totalTokens) },
+              { label: "输入", value: formatNumber(usage.inputTokens) },
+              { label: "输出", value: formatNumber(usage.outputTokens) },
+              { label: "缓存读", value: formatNumber(usage.cacheReadTokens) },
+              { label: "缓存写", value: formatNumber(usage.cacheWriteTokens) },
+              { label: "推理", value: formatNumber(usage.reasoningTokens) },
+            ].map((item) => (
+              <DefRow key={item.label} label={item.label} mono>
+                {item.value}
+              </DefRow>
+            ))}
+          </dl>
         ) : (
           <EmptyHint>尚无模型调用记录。</EmptyHint>
         )}
       </Section>
 
-      <Section title="Provider 熔断" icon={<ShieldCheck aria-hidden="true" className="size-3.5" />}>
+      <Section title="Provider 熔断">
         {circuit ? (
           circuitConfig.enabled === false ? (
             <EmptyHint>熔断未启用。</EmptyHint>
           ) : (
             <>
-              <dl className="mb-2">
+              <dl>
                 <DefRow label="策略">
                   连续失败 {formatNumber(circuitConfig.failureThreshold ?? 0)} 次打开 · 冷却{" "}
                   {formatNumber(circuitConfig.cooldownS ?? 0)}s
@@ -409,25 +373,24 @@ function OverviewTab({
                 </DefRow>
               </dl>
               {providers.length ? (
-                <div className="space-y-1.5">
+                <div className="mt-2 space-y-1.5">
                   {providers.map(([name, info]) => {
                     const state = info.state || "unknown";
                     const badge = stateTone[state] ?? {
-                      tone: "neutral" as BadgeTone,
+                      textClass: "text-fg-muted",
                       label: state,
                     };
                     return (
-                      <div
-                        key={name}
-                        className="border-line bg-canvas/45 rounded-lg border px-2.5 py-2"
-                      >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-fg min-w-0 flex-1 truncate font-mono text-[11px]">
+                      <div key={name}>
+                        <div className="flex items-center gap-2">
+                          <span className="text-fg min-w-0 flex-1 truncate font-mono text-xs">
                             {name}
                           </span>
-                          <Badge tone={badge.tone}>{badge.label}</Badge>
+                          <span className={cn("text-xs font-medium", badge.textClass)}>
+                            {badge.label}
+                          </span>
                         </div>
-                        <div className="text-fg-subtle mt-1 text-[10.5px]">
+                        <div className="text-fg-subtle mt-0.5 text-xs">
                           连续失败 {formatNumber(info.consecutiveFailures ?? 0)} · 打开{" "}
                           {formatNumber(info.opens ?? 0)} 次
                           {info.cooldownRemainingS
@@ -439,7 +402,7 @@ function OverviewTab({
                   })}
                 </div>
               ) : (
-                <div className="text-fg-subtle text-[11px]">尚无 provider 熔断记录。</div>
+                <div className="text-fg-subtle mt-1.5 text-xs">尚无熔断记录。</div>
               )}
             </>
           )
@@ -448,22 +411,18 @@ function OverviewTab({
         )}
       </Section>
 
-      <Section title="指令文件" icon={<FileCode2 aria-hidden="true" className="size-3.5" />}>
+      <Section title="指令文件">
         {instructions ? (
           instructions.files.length ? (
             <>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-x-3 gap-y-1">
                 {instructions.files.map((file) => (
-                  <span
-                    key={file}
-                    className="border-line bg-surface-strong text-fg-muted inline-flex max-w-full items-center gap-1 rounded-md border px-2 py-1 font-mono text-[10.5px]"
-                  >
-                    <BookOpen aria-hidden="true" className="size-3 shrink-0" />
-                    <span className="truncate">{file}</span>
+                  <span key={file} className="text-fg-muted max-w-full truncate font-mono text-xs">
+                    {file}
                   </span>
                 ))}
               </div>
-              <dl className="mt-2.5">
+              <dl className="mt-1.5">
                 <DefRow label="注入字符" mono>
                   {formatNumber(instructions.chars)}
                 </DefRow>
@@ -473,17 +432,12 @@ function OverviewTab({
               </dl>
             </>
           ) : (
-            <EmptyHint>
-              未加载指令文件。可在 .env 配置 HARNESS_INSTRUCTIONS_FILES，或依赖工作目录的
-              AGENTS.md。
-            </EmptyHint>
+            <EmptyHint>未加载指令文件。</EmptyHint>
           )
         ) : (
           <EmptyHint>暂无指令信息。</EmptyHint>
         )}
-        <p className="text-fg-subtle mt-2 text-[10.5px] leading-4">
-          指令仅在启动时加载；修改文件后需重启本地服务。
-        </p>
+        <p className="text-fg-subtle mt-1.5 text-xs leading-4">启动时加载，修改后需重启服务。</p>
       </Section>
     </div>
   );
@@ -504,41 +458,29 @@ function SubagentsTab({
 
   return (
     <div className="space-y-3">
-      <div className="border-line bg-surface/65 text-fg-muted flex flex-wrap items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[11.5px]">
-        <Users aria-hidden="true" className="text-fg-subtle size-3.5" />
+      <div className="text-fg-muted flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         <span>
           并行运行 {formatNumber(active)} / {formatNumber(limit ?? undefined)} · 本会话{" "}
           {formatNumber(forSession)}
         </span>
-        <Badge tone={enabled ? "success" : "neutral"} className="ml-auto">
+        <span className={cn("ml-auto", enabled ? "text-success" : "text-fg-subtle")}>
           {enabled ? "已启用" : "未启用"}
-        </Badge>
+        </span>
       </div>
       {!enabled ? (
-        <EmptyHint>
-          子代理未启用：请检查 HARNESS_SUBAGENTS_ENABLED 与模型配置。未启用时模型不会看到 subagent
-          控制工具。
-        </EmptyHint>
+        <EmptyHint>子代理未启用。检查 HARNESS_SUBAGENTS_ENABLED 后重启服务。</EmptyHint>
       ) : children.length === 0 ? (
-        <EmptyHint>
-          当前会话暂无子代理记录。模型可通过 subagent
-          工具委派独立子任务；每个子代理会话单独持久化，但不会出现在主会话列表。
-        </EmptyHint>
+        <EmptyHint>暂无子代理记录。</EmptyHint>
       ) : (
-        <>
-          <div className="space-y-2">
-            {children.map((child) => (
-              <SubagentCard
-                key={child.childId}
-                child={child}
-                onOpen={() => onOpenSubagent(child.childId)}
-              />
-            ))}
-          </div>
-          <p className="text-fg-subtle text-[10.5px] leading-4">
-            记录对话框为打开时拉取的只读快照；不提供子会话直接输入或继续。子代理内部里程碑会刷新此列表。
-          </p>
-        </>
+        <div>
+          {children.map((child) => (
+            <SubagentCard
+              key={child.childId}
+              child={child}
+              onOpen={() => onOpenSubagent(child.childId)}
+            />
+          ))}
+        </div>
       )}
     </div>
   );
@@ -548,18 +490,25 @@ function SubagentCard({ child, onOpen }: { child: SubagentSummary; onOpen: () =>
   const status = child.status || "unknown";
   return (
     <article className="record-card">
-      <div className="flex flex-wrap items-center gap-2">
-        <strong className="record-title text-fg min-w-0 flex-1 truncate text-[12.5px] font-semibold">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <strong className="record-title text-fg min-w-0 flex-1 truncate text-[12.5px] font-medium">
           {child.name || child.childId || "subagent"}
         </strong>
         {child.label ? (
-          <span className="record-label text-fg-subtle max-w-[45%] truncate text-[10.5px]">
+          <span className="record-label text-fg-subtle max-w-[45%] truncate text-xs">
             {child.label}
           </span>
         ) : null}
-        <Badge tone={subagentStatusTone(status)}>{subagentStatusLabel(status)}</Badge>
+        <span
+          className={cn(
+            "text-xs font-medium",
+            TONE_TEXT[subagentStatusTone(status)] ?? "text-fg-muted",
+          )}
+        >
+          {subagentStatusLabel(status)}
+        </span>
       </div>
-      <div className="record-meta text-fg-subtle mt-1.5 flex flex-wrap gap-x-2.5 gap-y-1 text-[10.5px]">
+      <div className="record-meta text-fg-subtle mt-1 flex flex-wrap gap-x-2.5 gap-y-1 text-xs">
         {child.mode ? <span>{child.mode}</span> : null}
         <span className="font-mono">id {child.childId}</span>
         {child.startedAt ? <span>开始 {formatSessionTime(child.startedAt)}</span> : null}
@@ -567,21 +516,20 @@ function SubagentCard({ child, onOpen }: { child: SubagentSummary; onOpen: () =>
         {child.stopReason ? <span>stop {child.stopReason}</span> : null}
       </div>
       {child.interrupted ? (
-        <div className="border-warning/25 bg-warning-soft text-warning mt-2 rounded-lg border px-2.5 py-1.5 text-[11px] leading-5">
-          子代理曾中断；记录保留，可在主会话中重新委派或继续处理。
+        <div className="text-warning mt-1.5 text-xs leading-5">
+          子代理曾中断；记录保留，可重新委派。
         </div>
       ) : null}
       {child.diagnostic ? (
-        <pre className="tool-pre mt-2 max-h-28 overflow-y-auto">{child.diagnostic}</pre>
+        <pre className="tool-pre mt-1.5 max-h-28 overflow-y-auto">{child.diagnostic}</pre>
       ) : null}
       {child.resultText ? (
-        <pre className="record-preview border-line bg-canvas/45 text-fg-muted mt-2 max-h-28 overflow-y-auto rounded-lg border px-2.5 py-2 text-[11.5px] leading-5 whitespace-pre-wrap">
+        <pre className="tool-pre text-fg-muted mt-1.5 max-h-28 overflow-y-auto whitespace-pre-wrap">
           {child.resultText}
         </pre>
       ) : null}
-      <div className="mt-2.5 flex justify-end">
+      <div className="mt-2 flex justify-end">
         <Button variant="secondary" size="sm" onClick={onOpen} disabled={!child.childId}>
-          <BookOpen aria-hidden="true" className="size-3.5" />
           查看只读记录
         </Button>
       </div>
@@ -603,74 +551,73 @@ function JobsTab({
 
   return (
     <div className="space-y-3">
-      <div className="border-line bg-surface/65 text-fg-muted flex flex-wrap items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[11.5px]">
-        <ListTodo aria-hidden="true" className="text-fg-subtle size-3.5" />
+      <div className="text-fg-muted flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         <span>
-          共 {formatNumber(jobs.length)} 个任务{running ? ` · ${formatNumber(running)} 运行中` : ""}
+          共 {formatNumber(jobs.length)} 个任务
+          {running ? ` · ${formatNumber(running)} 运行中` : ""}
         </span>
-        <Badge tone={enabled ? "success" : "neutral"} className="ml-auto">
+        <span className={cn("ml-auto", enabled ? "text-success" : "text-fg-subtle")}>
           {enabled ? "已启用" : "未启用"}
-        </Badge>
+        </span>
       </div>
       {!enabled ? (
-        <EmptyHint>后台任务未启用：请检查 HARNESS_JOBS_ENABLED 与模型配置。</EmptyHint>
+        <EmptyHint>后台任务未启用。检查 HARNESS_JOBS_ENABLED 后重启服务。</EmptyHint>
       ) : jobs.length === 0 ? (
-        <EmptyHint>
-          当前会话暂无后台任务。后台任务由 domain/上层通过 runtime.jobs.start 或 job
-          工具启动；本页面提供运行、查看与终止入口。
-        </EmptyHint>
+        <EmptyHint>暂无后台任务。</EmptyHint>
       ) : (
-        <>
-          <div className="space-y-2">
-            {jobs.map((job) => {
-              const busy = jobBusyIds.has(job.id);
-              return (
-                <article key={job.id} className="record-card">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <strong className="record-title text-fg min-w-0 flex-1 truncate text-[12.5px] font-semibold">
-                      {job.label || job.id}
-                    </strong>
-                    {job.kind ? (
-                      <span className="record-label text-fg-subtle text-[10.5px]">{job.kind}</span>
-                    ) : null}
-                    <Badge tone={jobStatusTone(job.status)}>{jobStatusLabel(job.status)}</Badge>
-                  </div>
-                  <div className="record-meta text-fg-subtle mt-1.5 flex flex-wrap gap-x-2.5 gap-y-1 text-[10.5px]">
-                    <span className="font-mono">id {job.id}</span>
-                    {job.startedAt ? <span>开始 {formatClock(job.startedAt)}</span> : null}
-                    {job.finishedAt ? <span>结束 {formatClock(job.finishedAt)}</span> : null}
-                  </div>
-                  {job.detail !== undefined && job.detail !== null ? (
-                    <div className="text-fg-muted mt-1.5 text-[11.5px] leading-5 break-words">
-                      {typeof job.detail === "string" ? job.detail : JSON.stringify(job.detail)}
-                    </div>
+        <div>
+          {jobs.map((job) => {
+            const busy = jobBusyIds.has(job.id);
+            return (
+              <article key={job.id} className="record-card">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <strong className="record-title text-fg min-w-0 flex-1 truncate text-[12.5px] font-medium">
+                    {job.label || job.id}
+                  </strong>
+                  {job.kind ? (
+                    <span className="record-label text-fg-subtle text-xs">{job.kind}</span>
                   ) : null}
-                  {job.status === "running" ? (
-                    <div className="mt-2.5 flex justify-end">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setKillTarget(job)}
-                        disabled={busy}
-                        className="text-danger hover:bg-danger-soft"
-                      >
-                        {busy ? (
-                          <Spinner />
-                        ) : (
-                          <Square aria-hidden="true" className="size-3 fill-current" />
-                        )}
-                        终止任务
-                      </Button>
-                    </div>
-                  ) : null}
-                </article>
-              );
-            })}
-          </div>
-          <p className="text-fg-subtle text-[10.5px] leading-4">
-            任务输出由生产者管理；当前视图展示状态、进度与终止入口。
-          </p>
-        </>
+                  <span
+                    className={cn(
+                      "text-xs font-medium",
+                      TONE_TEXT[jobStatusTone(job.status)] ?? "text-fg-muted",
+                    )}
+                  >
+                    {jobStatusLabel(job.status)}
+                  </span>
+                </div>
+                <div className="record-meta text-fg-subtle mt-1 flex flex-wrap gap-x-2.5 gap-y-1 text-xs">
+                  <span className="font-mono">id {job.id}</span>
+                  {job.startedAt ? <span>开始 {formatClock(job.startedAt)}</span> : null}
+                  {job.finishedAt ? <span>结束 {formatClock(job.finishedAt)}</span> : null}
+                </div>
+                {job.detail !== undefined && job.detail !== null ? (
+                  <div className="text-fg-muted mt-1.5 text-xs leading-5 break-words">
+                    {typeof job.detail === "string" ? job.detail : JSON.stringify(job.detail)}
+                  </div>
+                ) : null}
+                {job.status === "running" ? (
+                  <div className="mt-2 flex justify-end">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setKillTarget(job)}
+                      disabled={busy}
+                      className="text-danger hover:bg-danger-soft"
+                    >
+                      {busy ? (
+                        <Spinner />
+                      ) : (
+                        <Square aria-hidden="true" className="size-3 fill-current" />
+                      )}
+                      终止任务
+                    </Button>
+                  </div>
+                ) : null}
+              </article>
+            );
+          })}
+        </div>
       )}
       <ConfirmDialog
         open={Boolean(killTarget)}
@@ -680,7 +627,7 @@ function JobsTab({
         title="终止后台任务？"
         description={
           killTarget
-            ? `将请求终止任务 ${killTarget.label || killTarget.id}（${killTarget.id}）。已产生的输出可能不完整；需要时可重新启动任务。`
+            ? `将请求终止任务 ${killTarget.label || killTarget.id}（${killTarget.id}）。已产生的输出可能不完整。`
             : ""
         }
         confirmLabel="终止任务"
@@ -703,12 +650,9 @@ export function InspectorPanel(props: InspectorPanelProps) {
   const jobCount = view?.jobs.jobs.length ?? 0;
 
   return (
-    <div className="bg-canvas-elevated/85 text-fg flex h-full min-h-0 flex-col">
-      <header className="border-line flex shrink-0 items-start justify-between gap-2 border-b px-4 pt-4 pb-3">
-        <div className="min-w-0">
-          <h2 className="text-fg text-[13.5px] font-semibold tracking-[-0.005em]">运行状态</h2>
-          <p className="text-fg-subtle mt-0.5 text-[10.5px]">会话诊断、用量与本地编排</p>
-        </div>
+    <div className="bg-canvas-elevated/80 text-fg flex h-full min-h-0 flex-col">
+      <header className="border-line flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2.5">
+        <h2 className="text-fg text-[12.5px] font-medium">运行状态</h2>
         <IconButton
           label="关闭运行状态"
           tooltip="关闭"
@@ -725,20 +669,20 @@ export function InspectorPanel(props: InspectorPanelProps) {
         onValueChange={(value) => onTabChange(value as InspectorTab)}
         className="flex min-h-0 flex-1 flex-col"
       >
-        <div className="border-line shrink-0 border-b px-4 py-2.5">
-          <TabsList className="grid w-full grid-cols-3">
-            <TabsTrigger value="overview" className="justify-center">
+        <div className="shrink-0 px-4">
+          <TabsList className="flex w-full gap-5">
+            <TabsTrigger value="overview" className="flex-1 justify-center">
               概览
             </TabsTrigger>
-            <TabsTrigger value="subagents" className="justify-center">
+            <TabsTrigger value="subagents" className="flex-1 justify-center">
               子代理
               {subagentCount ? (
-                <span className="text-fg-subtle text-[10px]">{subagentCount}</span>
+                <span className="text-fg-subtle text-xs">{subagentCount}</span>
               ) : null}
             </TabsTrigger>
-            <TabsTrigger value="jobs" className="justify-center">
+            <TabsTrigger value="jobs" className="flex-1 justify-center">
               任务
-              {jobCount ? <span className="text-fg-subtle text-[10px]">{jobCount}</span> : null}
+              {jobCount ? <span className="text-fg-subtle text-xs">{jobCount}</span> : null}
             </TabsTrigger>
           </TabsList>
         </div>
@@ -796,7 +740,7 @@ export function Inspector({
       }}
       side="right"
       title="运行状态"
-      description="会话诊断、用量与本地编排"
+      description="运行状态"
       hideHeader
     >
       <InspectorPanel {...panelProps} />

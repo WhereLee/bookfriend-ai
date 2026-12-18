@@ -31,7 +31,7 @@ describe("ApprovalTray", () => {
         onResolve={onResolve}
       />,
     );
-    expect(screen.getByRole("heading", { name: "需要你的审批" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "需要审批" })).toBeInTheDocument();
     expect(screen.getByText("保存笔记")).toBeInTheDocument();
     expect(screen.getByText("save_note")).toBeInTheDocument();
     expect(screen.getByText("非只读")).toBeInTheDocument();

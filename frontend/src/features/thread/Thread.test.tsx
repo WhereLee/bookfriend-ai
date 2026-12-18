@@ -76,11 +76,9 @@ describe("Thread", () => {
   it("shows the welcome landing for drafts and fills suggestions", async () => {
     const user = userEvent.setup();
     const { onSuggestion } = renderThread();
-    expect(screen.getByRole("heading", { name: /把复杂任务/ })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /拆解复杂任务/ }));
-    expect(onSuggestion).toHaveBeenCalledWith(
-      "帮我把一个复杂任务拆解成清晰的步骤、风险点和下一步行动。",
-    );
+    expect(screen.getByRole("heading", { name: "开始对话" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /把这份长文档整理成要点和待办/ }));
+    expect(onSuggestion).toHaveBeenCalledWith("把这份长文档整理成要点和待办");
   });
 
   it("renders load errors with retry and new-chat actions", async () => {
@@ -157,7 +155,7 @@ describe("Thread", () => {
       />,
     );
     expect(screen.queryByTestId("streaming-message")).toBeNull();
-    expect(screen.getByText(/该调用正在等待你的审批/)).toBeInTheDocument();
+    expect(screen.getByText("等待审批后执行。")).toBeInTheDocument();
   });
 
   it("shows streaming output and interrupted drafts when appropriate", () => {

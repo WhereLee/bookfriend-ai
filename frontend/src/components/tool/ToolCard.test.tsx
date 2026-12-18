@@ -64,7 +64,7 @@ describe("ToolCard", () => {
       />,
     );
     expect(screen.getByText("等待审批")).toBeInTheDocument();
-    expect(screen.getByText(/该调用正在等待你的审批/)).toBeInTheDocument();
+    expect(screen.getByText("等待审批后执行。")).toBeInTheDocument();
 
     rerender(
       <ToolCard

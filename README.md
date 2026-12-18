@@ -35,13 +35,13 @@ pnpm dev          # 开发服务器 http://127.0.0.1:5173，/api 代理到 127.0
 pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源码一起提交）
 ```
 
-前端工程、交互、设计系统与测试说明见 [frontend/README.md](frontend/README.md)。
+前端工程、交互、设计系统（含“去 AI 味”调研与取舍）、测试说明见 [frontend/README.md](frontend/README.md)。
 
 ## 这个分支是什么
 
 - **本地单用户**：一个进程、一份本地数据目录、一台机器的一个用户；没有账号、JWT、租户、归属、网关签名、quota、计费、套餐，也没有每用户/全局并发额度。
 - **网页前端工作台**：FastAPI 提供本地会话/消息/SSE 接口；前端是 `frontend/` 下的独立 React 19 + TypeScript + Vite + Tailwind CSS 4 工程，构建产物由 FastAPI 从 `/static` 托管；不复用旧前端代码或旧 `V1-06` 契约。
-- **前端按工程对待**：语义化 token/双主题、Radix 可访问原语、纯 reducer + SSE 控制器、Markdown 白名单安全渲染、Vitest 组件/逻辑测试、Playwright 真实浏览器 E2E 与 axe 扫描、CI 构建产物同步校验。
+- **前端工程**：语义化 token/双主题、Radix 可访问原语、纯 reducer + SSE 控制器、Markdown 白名单安全渲染、Vitest 组件/逻辑测试、Playwright 真实浏览器 E2E 与 axe 扫描、CI 构建产物同步校验。
 - **通用 harness 在内核**：会话/事件、Agent 循环、LLM/provider、工具管线、上下文压缩、token 计量、恢复与安全边界；小说/书库等业务已移除。
 - **标准先行**：隐藏的模型窗口/压缩/工具输出/队列魔数改为显式配置、公式推导或协议常量；详见标准文档。
 
@@ -55,7 +55,7 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源�
 | `src/bookfriend/local/web/` | 提交进仓库的前端构建产物：`index.html`、`favicon.svg`、`assets/index-<hash>.js|css`；不要手改，改 `frontend/` 后 `pnpm build` |
 | `docs/harness-standards.md` | 标准、公式、默认值、数字迁移表、已知边界 |
 | `docs/harness-verification.md` | 自动测试结果、真实模型/浏览器验收、性能基线与未覆盖边界 |
-| `docs/screenshots/` | 构建产物在真实 Chrome 下的桌面/移动端/主题截图 |
+| `docs/screenshots/` | 构建产物在真实 Chrome 下的空状态、桌面/移动端、审批、Inspector 与主题截图 |
 | `tests/` | 通用 harness 测试 + 本地运行时/接口/安全/SSE/恢复测试 |
 | `.env.example` | 实际生效的本地配置示例 |
 
@@ -94,17 +94,20 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源�
 
 ## 网页工作台（前端工程）
 
-构建产物在 `src/bookfriend/local/web/`，源码在 `frontend/`；完整工程说明、设计系统、借鉴来源与维护清单见 [frontend/README.md](frontend/README.md)。
+构建产物在 `src/bookfriend/local/web/`，源码在 `frontend/`；完整工程说明、设计系统与“去 AI 味”调研、借鉴来源与维护清单见 [frontend/README.md](frontend/README.md)。
 
-- **信息架构**：左侧会话栏（搜索/分组/状态/更多菜单/健康卡/主题）＋ 对话列（顶栏状态、上下文占用、停止、压缩、消息流、审批区、草稿/恢复条、Composer）＋ 可折叠运行状态 Inspector（概览/子代理/任务；宽屏侧栏、窄屏右侧抽屉）。
+- **界面基调**：中性石墨/纸白配色 + 单一低饱和蓝强调，默认深色/可切浅色。空状态只有短标题、说明和 3 条可点击任务行（无 hero、营销标语、功能卡或运行环境卡）；顶栏只显示动态状态（生成中/等待审批/待恢复/压缩中/模型未配置/断线），空闲时不显示状态徽章、事件计数或上下文占用；模型名与诊断数据收进消息头/侧栏底部/Inspector。调研依据见 [frontend/README.md 的「界面基调：去 AI 味」](frontend/README.md#界面基调去-ai-味)。
+- **信息架构**：左侧会话栏（搜索/分组/状态/更多菜单/模型状态/主题）＋ 对话列（顶栏动态状态与停止/压缩、消息流、审批区、草稿/恢复条、Composer）＋ 可折叠运行状态 Inspector（概览/子代理/任务；宽屏侧栏、窄屏右侧抽屉）。
 - **对话行为**：懒创建草稿（首条消息才建会话）、会话深链 `#<sessionId>`、逐会话本地草稿、IME 安全 `Enter`/`Shift+Enter`/`Ctrl+Enter`、首条消息等待 SSE `live` 的发送握手、错误/取消/显式恢复/排队语义、贴底滚动与 200 条历史窗口、中断回复与 `interruptedDraft` 统一标记、Markdown/代码复制/思考过程折叠/工具卡 5 种视图（generic/diff/read/search/terminal/web）。
-- **审批与恢复**：审批区停靠 Composer 上方，展示参数与副作用徽章，逐项允许/拒绝；等待时隐藏“正在思考”，内联工具卡保持展开并提示等待审批。`needsResume` 显式显示“恢复执行”，绝不自动 resume；运行中发送进入队列。
-- **运行状态**：模型/路由/审批模式、上下文与压缩生效值、usage 明细、provider 熔断快照、instructions 元数据、子代理容量与只读记录、任务终止；窄屏不丢功能。
+- **审批与恢复**：审批区停靠 Composer 上方，展示参数与 `非只读 · 幂等` 纯文本副作用，逐项允许/拒绝；等待时隐藏“正在思考”，内联工具卡保持展开并提示“等待审批后执行。”。`needsResume` 显式显示“恢复执行”，绝不自动 resume；运行中发送进入队列。
+- **运行状态**：模型/路由/审批模式、上下文与压缩生效值、usage 明细、provider 熔断快照、instructions 元数据、子代理容量与只读记录、任务终止；以细线分节 + 平面列表呈现，窄屏不丢功能。
 - **安全与可访问性**：`react-markdown` 不启用 `rehype-raw`、`skipHtml`、链接白名单、远程图片只渲染为链接，不使用 `dangerouslySetInnerHTML`；跳转链接、`focus-visible`、语义状态/live 区域、Radix 焦点管理、减少动效；`@axe-core/playwright` WCAG A/AA 扫描（serious/critical = 0）。
-- **测试**：Vitest 67 个 + Playwright E2E 12 个（fixture server 使用真实 FastAPI/`LocalRuntime`/SSE，只替换脚本化 LLM），覆盖 Markdown/XSS、工具卡/审批、取消/中断、恢复、错误、搜索/删除/深链、移动端、浅色主题、long-title 布局与 axe。真实 MiMo/Chrome 验收记录见 [docs/harness-verification.md](docs/harness-verification.md)。
-- **构建**：`pnpm build` 生成 hashed 资源（实测 JS 约 866 KB / gzip 263 KB，CSS 约 55 KB / gzip 11 KB）；CI 用 `git diff --exit-code` 校验构建产物与源码同步；wheel 打包 `web/*` 与 `web/assets/*`。
+- **测试**：Vitest 67 个 + Playwright E2E 13 个（fixture server 使用真实 FastAPI/`LocalRuntime`/SSE，只替换脚本化 LLM），覆盖 Markdown/XSS、工具卡/审批、取消/中断、恢复、错误、搜索/删除/深链、移动端、浅色主题、long-title 布局、axe 与界面基调反回归（`e2e/tone.spec.ts`）。真实 MiMo/Chrome 验收记录见 [docs/harness-verification.md](docs/harness-verification.md)。
+- **构建**：`pnpm build` 生成 hashed 资源（实测 JS 约 845 KB / gzip 257 KB，CSS 约 46.5 KB / gzip 10 KB）；CI 用 `git diff --exit-code` 校验构建产物与源码同步；wheel 打包 `web/*` 与 `web/assets/*`。
 
-![桌面端对话](docs/screenshots/desktop-chat-dark.png)
+![空状态（深色）](docs/screenshots/desktop-welcome-dark.png)
+
+![桌面端深色对话](docs/screenshots/desktop-chat-dark.png)
 
 ![审批区与工具卡](docs/screenshots/desktop-approval-dark.png)
 
@@ -177,9 +180,9 @@ pnpm build
 pnpm e2e
 ```
 
-当前共 **683 个 Python 测试**（`tests/`）与 **67 个前端单元/组件测试 + 12 个 Playwright E2E**；全部使用 scripted/fake LLM、本机回环假 provider 或前端脚本化 fixture server，不调用真实付费 API；不连接 Java 或旧前端。真实 uvicorn SSE 测试在本机回环端口启动，不访问外网。真实模型/浏览器验证需配置 `.env` 后手工进行。
+当前共 **683 个 Python 测试**（`tests/`）与 **67 个前端单元/组件测试 + 13 个 Playwright E2E**；全部使用 scripted/fake LLM、本机回环假 provider 或前端脚本化 fixture server，不调用真实付费 API；不连接 Java 或旧前端。真实 uvicorn SSE 测试在本机回环端口启动，不访问外网。真实模型/浏览器验证需配置 `.env` 后手工进行。
 
-覆盖范围：标准/公式、配置 fail-fast、CJK 计量、压缩/pinned brief/暖前缀/pending 预压缩、工具输出/spill/domain 契约、工具卡片与 usage/熔断视图、网页审批与真实 SSE 审批流、instructions 加载、本地 jobs/subagent 与子代理审批路由、恢复/pending/resume/中断草稿重放、标题/列表/坏文件隔离、紧凑错误映射、Host/Origin/body 安全、有界 SSE 与真实 uvicorn 流；本机真实 HTTP 故障矩阵（重试/回退/超时/取消/截断/上下文超限/max-steps/max-tokens）与 10k 事件规模预算；前端工程另覆盖构建产物托管/本地资源边界、XSS/URL 白名单、工具卡/审批/恢复/取消/长历史/主题/移动端/axe。标准与测试的对应关系见标准文档第 11 节；真实 MiMo/DeepSeek/Chrome 验收结果与未覆盖边界见验证文档。
+覆盖范围：标准/公式、配置 fail-fast、CJK 计量、压缩/pinned brief/暖前缀/pending 预压缩、工具输出/spill/domain 契约、工具卡片与 usage/熔断视图、网页审批与真实 SSE 审批流、instructions 加载、本地 jobs/subagent 与子代理审批路由、恢复/pending/resume/中断草稿重放、标题/列表/坏文件隔离、紧凑错误映射、Host/Origin/body 安全、有界 SSE 与真实 uvicorn 流；本机真实 HTTP 故障矩阵（重试/回退/超时/取消/截断/上下文超限/max-steps/max-tokens）与 10k 事件规模预算；前端工程另覆盖构建产物托管/本地资源边界、XSS/URL 白名单、工具卡/审批/恢复/取消/长历史/主题/移动端/axe/界面基调反回归。标准与测试的对应关系见标准文档第 11 节；真实 MiMo/DeepSeek/Chrome 验收结果与未覆盖边界见验证文档。
 
 ## 后续
 

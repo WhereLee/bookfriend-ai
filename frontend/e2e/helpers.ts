@@ -25,7 +25,7 @@ export async function startNewChat(page: Page): Promise<void> {
     await page.getByRole("button", { name: "新对话" }).first().click();
   }
   await expect(page.locator(COMPOSER)).toBeVisible();
-  await expect(page.getByRole("heading", { name: /把复杂任务/ })).toBeVisible();
+  await expect(page.getByTestId("welcome")).toBeVisible();
 }
 
 export async function sendMessage(page: Page, text: string): Promise<void> {
@@ -47,7 +47,7 @@ export async function currentSessionId(page: Page): Promise<string> {
 }
 
 export async function waitForIdle(page: Page): Promise<void> {
-  await expect(page.locator(".topbar [role=status]")).toContainText("空闲", {
+  await expect(page.locator(".topbar")).toHaveAttribute("data-thread-state", "idle", {
     timeout: 15_000,
   });
 }

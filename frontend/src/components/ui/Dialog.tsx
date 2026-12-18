@@ -64,13 +64,13 @@ export function Dialog({
             </>
           ) : (
             <>
-              <header className="border-line flex shrink-0 items-start justify-between gap-3 border-b px-5 py-4">
+              <header className="border-line flex shrink-0 items-start justify-between gap-3 border-b px-4 py-3">
                 <div className="min-w-0">
-                  <DialogPrimitive.Title className="text-fg truncate text-[15px] font-semibold tracking-[-0.01em]">
+                  <DialogPrimitive.Title className="text-fg truncate text-[14px] font-semibold">
                     {title}
                   </DialogPrimitive.Title>
                   <DialogPrimitive.Description
-                    className={description ? "text-fg-muted mt-1 text-xs leading-5" : "sr-only"}
+                    className={description ? "text-fg-muted mt-0.5 text-xs leading-5" : "sr-only"}
                   >
                     {description ?? title}
                   </DialogPrimitive.Description>
@@ -86,11 +86,11 @@ export function Dialog({
                   )}
                 </div>
               </header>
-              <div className={`min-h-0 flex-1 overflow-y-auto ${bodyClassName ?? "px-5 py-4"}`}>
+              <div className={`min-h-0 flex-1 overflow-y-auto ${bodyClassName ?? "px-4 py-4"}`}>
                 {children}
               </div>
               {footer ? (
-                <footer className="border-line flex shrink-0 items-center justify-end gap-2 border-t px-5 py-3.5">
+                <footer className="border-line flex shrink-0 items-center justify-end gap-2 border-t px-4 py-3">
                   {footer}
                 </footer>
               ) : null}

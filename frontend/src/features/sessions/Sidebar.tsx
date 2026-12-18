@@ -2,12 +2,10 @@ import { useMemo, useState } from "react";
 import { Copy, MoreHorizontal, Moon, Plus, RefreshCw, Search, Sun, Trash2, X } from "lucide-react";
 
 import type { HealthPayload, SessionSummary } from "@/api/types";
-import { BrandMark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/DropdownMenu";
 import { IconButton } from "@/components/ui/IconButton";
-import { Kbd } from "@/components/ui/Kbd";
 import { Spinner } from "@/components/ui/Spinner";
 import { cn } from "@/lib/cn";
 import { formatSessionTime, groupSessionsByDay } from "@/lib/format";
@@ -35,46 +33,43 @@ interface SidebarContentProps extends SidebarProps {
   onNavigate?: () => void;
 }
 
-function HealthCard({
+function HealthStatus({
   health,
   healthLoading,
   healthError,
   onOpenInspector,
 }: Pick<SidebarProps, "health" | "healthLoading" | "healthError" | "onOpenInspector">) {
-  let dotClass = "text-fg-subtle";
-  let title = "正在读取服务状态…";
-  let subtitle = "点击查看运行状态";
+  let label = "正在读取服务状态";
+  let tone = "text-fg-subtle";
+  let showDot = false;
   if (healthError) {
-    dotClass = "text-danger";
-    title = "服务状态未知";
-    subtitle = "本地服务暂不可达";
+    label = "服务未连接";
+    tone = "text-danger";
+    showDot = true;
   } else if (!healthLoading && health) {
     if (health.modelConfigured) {
-      dotClass = "text-success";
-      title = `${health.provider} · ${health.model}`;
-      subtitle = "模型已就绪 · 点击查看运行状态";
+      label = health.model;
+      tone = "text-fg-muted";
     } else {
-      dotClass = "text-warning";
-      title = "模型未配置";
-      subtitle = "设置 .env 后重启本地服务";
+      label = "模型未配置";
+      tone = "text-warning";
+      showDot = true;
     }
   }
   return (
     <button
       type="button"
       onClick={onOpenInspector}
-      className="health-card border-line bg-surface/55 hover:border-line-strong hover:bg-surface-strong focus-visible:ring-accent flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none"
-      aria-label={`运行状态：${title}。${subtitle}`}
+      title="运行状态"
+      className="health-card text-fg-muted hover:bg-surface-hover hover:text-fg focus-visible:ring-accent flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
+      aria-label={`运行状态：${label}`}
     >
       {healthLoading ? (
         <Spinner className="text-fg-subtle size-3 shrink-0" />
-      ) : (
-        <span aria-hidden="true" className={cn("status-dot shrink-0", dotClass)} />
-      )}
-      <span className="min-w-0 flex-1">
-        <span className="text-fg block truncate text-[11.5px] font-medium">{title}</span>
-        <span className="text-fg-subtle block truncate text-[10px]">{subtitle}</span>
-      </span>
+      ) : showDot ? (
+        <span aria-hidden="true" className={cn("status-dot shrink-0", tone)} />
+      ) : null}
+      <span className={cn("min-w-0 flex-1 truncate", tone)}>{label}</span>
     </button>
   );
 }
@@ -104,16 +99,14 @@ function SessionRow({
         }}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "session-item focus-visible:ring-accent flex min-h-[56px] w-full flex-col justify-center rounded-xl border py-2 pr-10 pl-2.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none",
-          active
-            ? "border-line-strong bg-surface-strong shadow-[inset_2px_0_0_var(--accent)]"
-            : "hover:border-line hover:bg-surface/65 border-transparent",
+          "session-item focus-visible:ring-accent flex min-h-[44px] w-full flex-col justify-center rounded-md py-1.5 pr-9 pl-2.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none",
+          active ? "bg-surface-strong" : "hover:bg-surface/70",
         )}
       >
-        <span className="session-title text-fg block truncate text-[13px] font-medium">
+        <span className="session-title text-fg block truncate text-[12.5px] font-medium">
           {session.title || "新对话"}
         </span>
-        <span className="session-meta text-fg-subtle mt-1 flex min-w-0 items-center gap-1.5 text-[10.5px]">
+        <span className="session-meta text-fg-subtle mt-1 flex min-w-0 items-center gap-1.5 text-xs">
           {session.status === "running" ? (
             <span className="text-info inline-flex shrink-0 items-center gap-1">
               <span className="status-dot" data-pulse="true" aria-hidden="true" />
@@ -122,11 +115,9 @@ function SessionRow({
           ) : null}
           {session.needsResume ? <span className="text-warning shrink-0">待恢复</span> : null}
           <span className="shrink-0">{formatSessionTime(session.updatedAt)}</span>
-          <span aria-hidden="true">·</span>
-          <span className="truncate">{session.eventCount} 事件</span>
         </span>
       </button>
-      <div className="absolute top-1/2 right-1 -translate-y-1/2 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
+      <div className="absolute top-1/2 right-0.5 -translate-y-1/2 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
         <Menu>
           <MenuTrigger asChild>
             <IconButton
@@ -193,15 +184,9 @@ export function SidebarContent({
 
   return (
     <div className="sidebar-canvas bg-sidebar text-fg flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center justify-between gap-2 px-4 pt-4 pb-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <BrandMark size="md" />
-          <div className="min-w-0">
-            <div className="text-fg truncate text-[13.5px] font-semibold tracking-[-0.01em]">
-              Local Harness
-            </div>
-            <div className="text-fg-subtle truncate text-[10.5px]">本地单用户工作台</div>
-          </div>
+      <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-3 pb-2">
+        <div className="text-fg min-w-0 truncate px-1.5 text-[13px] font-semibold">
+          Local Harness
         </div>
         {onClose ? (
           <IconButton
@@ -217,9 +202,9 @@ export function SidebarContent({
         ) : null}
       </div>
 
-      <div className="shrink-0 space-y-2 px-3 pb-3">
+      <div className="shrink-0 space-y-2 px-3 pb-2">
         <Button
-          variant="primary"
+          variant="outline"
           size="md"
           onClick={() => {
             onNewChat();
@@ -253,7 +238,7 @@ export function SidebarContent({
             placeholder="搜索会话标题或 ID…"
             autoComplete="off"
             spellCheck={false}
-            className="border-line bg-surface/65 text-fg placeholder:text-fg-subtle focus:border-accent/55 focus:ring-accent/25 h-10 w-full rounded-[10px] border pr-16 pl-8 text-[12.5px] transition-colors outline-none focus:ring-2"
+            className="border-line bg-surface/60 text-fg placeholder:text-fg-subtle focus:border-line-strong focus:border-line-strong h-9 w-full rounded-md border pr-14 pl-8 text-[12px] transition-colors outline-none"
           />
           {query ? (
             <button
@@ -265,9 +250,8 @@ export function SidebarContent({
               <X aria-hidden="true" className="size-3.5" />
             </button>
           ) : (
-            <span className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 items-center gap-1 md:flex">
-              <Kbd>Ctrl</Kbd>
-              <Kbd>K</Kbd>
+            <span className="text-fg-subtle pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 text-xs md:block">
+              Ctrl K
             </span>
           )}
         </div>
@@ -278,47 +262,33 @@ export function SidebarContent({
         className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-2"
       >
         {sessionsLoading ? (
-          <div className="space-y-2 px-1 py-1" role="status" aria-label="正在加载会话">
+          <div className="space-y-1 px-1 py-1" role="status" aria-label="正在加载会话">
             {[0, 1, 2, 3].map((item) => (
-              <div
-                key={item}
-                className="border-line bg-surface/40 h-[56px] animate-pulse rounded-xl border"
-              />
+              <div key={item} className="bg-surface/60 h-9 animate-pulse rounded-md" />
             ))}
           </div>
         ) : sessionsError ? (
-          <div
-            role="alert"
-            className="border-danger/30 bg-danger-soft text-danger mx-1 mt-2 rounded-xl border px-3 py-2.5 text-[11.5px] leading-5"
-          >
-            <div className="text-fg font-medium">会话列表加载失败</div>
-            <div className="text-fg-muted mt-0.5 break-words">{sessionsError}</div>
-            <Button variant="ghost" size="sm" onClick={onRefreshSessions} className="mt-1.5">
+          <div role="alert" className="text-fg-subtle mx-1.5 mt-2 text-xs leading-5">
+            <div className="text-danger font-medium">会话列表加载失败</div>
+            <div className="mt-0.5 break-words">{sessionsError}</div>
+            <Button variant="ghost" size="sm" onClick={onRefreshSessions} className="mt-1 -ml-2">
               <RefreshCw aria-hidden="true" className="size-3" />
               重试
             </Button>
           </div>
         ) : sessions.length === 0 ? (
-          <div className="border-line mx-2 mt-3 rounded-xl border border-dashed px-3 py-4 text-center">
-            <div className="text-fg text-[12px] font-medium">还没有会话</div>
-            <p className="text-fg-subtle mt-1 text-[11px] leading-5">
-              输入第一条消息，即可开始一个本地会话。
-            </p>
-          </div>
+          <div className="text-fg-subtle px-2.5 py-6 text-xs">还没有会话</div>
         ) : filtered.length === 0 ? (
-          <div className="border-line mx-2 mt-3 rounded-xl border border-dashed px-3 py-4 text-center">
-            <div className="text-fg text-[12px] font-medium">没有匹配的会话</div>
-            <p className="text-fg-subtle mt-1 text-[11px] leading-5">
-              没有标题或 ID 包含 “{query.trim()}” 的会话。
-            </p>
-            <Button variant="ghost" size="sm" onClick={() => setQuery("")} className="mt-1.5">
+          <div className="px-2.5 py-6">
+            <div className="text-fg-muted text-[12px]">没有匹配的会话</div>
+            <Button variant="ghost" size="sm" onClick={() => setQuery("")} className="mt-1 -ml-2">
               清除搜索
             </Button>
           </div>
         ) : (
           groups.map((group) => (
             <div key={group.key} className="mb-1">
-              <div className="text-fg-subtle px-2 pt-2 pb-1 text-[10px] font-semibold tracking-[0.1em] uppercase">
+              <div className="text-fg-subtle px-2.5 pt-3 pb-1 text-xs font-medium">
                 {group.label}
               </div>
               <ul className="space-y-0.5">
@@ -339,9 +309,9 @@ export function SidebarContent({
         )}
       </nav>
 
-      <div className="border-line shrink-0 border-t px-3 pt-3 pb-3">
-        <div className="flex items-center gap-1.5">
-          <HealthCard
+      <div className="border-line shrink-0 border-t px-2.5 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <div className="flex items-center gap-0.5">
+          <HealthStatus
             health={health}
             healthLoading={healthLoading}
             healthError={healthError}
@@ -370,9 +340,6 @@ export function SidebarContent({
             <RefreshCw aria-hidden="true" className="size-4" />
           </IconButton>
         </div>
-        <p className="text-fg-subtle mt-2.5 px-1 text-[10px] leading-4">
-          仅本机运行 · 无账号 · 无配额 · 数据不离开这台机器
-        </p>
       </div>
     </div>
   );
@@ -399,8 +366,8 @@ export function MobileSidebar({
       open={open}
       onOpenChange={onOpenChange}
       side="left"
-      title="会话与导航"
-      description="会话列表、新建对话与本地运行状态"
+      title="会话"
+      description="会话列表"
       hideHeader
     >
       <SidebarContent

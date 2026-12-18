@@ -34,7 +34,7 @@ describe("PendingInputsBar", () => {
       />,
     );
     expect(screen.getByText("有 2 条输入等待恢复")).toBeInTheDocument();
-    expect(screen.getByText(/恢复前发送新消息会被拒绝/)).toBeInTheDocument();
+    expect(screen.getByText("恢复前不能发送新消息。")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "恢复执行" }));
     expect(onResume).toHaveBeenCalledOnce();
   });

@@ -94,7 +94,7 @@ test.describe("会话管理、搜索与深链", () => {
 
     await page.getByRole("button", { name: "更多操作" }).click();
     await page.getByRole("menuitem", { name: /新建对话/ }).click();
-    await expect(page.getByRole("heading", { name: /把复杂任务/ })).toBeVisible();
+    await expect(page.getByTestId("welcome")).toBeVisible();
     expect(new URL(page.url()).hash).toBe("");
     await expect(page.locator(COMPOSER)).toBeFocused();
     expect(errors).toEqual([]);
@@ -123,7 +123,7 @@ test.describe("会话管理、搜索与深链", () => {
     }
     // The click would be intercepted by <main> if the sidebar content overflowed.
     await newChat.click();
-    await expect(page.getByRole("heading", { name: /把复杂任务/ })).toBeVisible();
+    await expect(page.getByTestId("welcome")).toBeVisible();
     await expect(page.locator(COMPOSER)).toBeVisible();
     expect(errors).toEqual([]);
   });

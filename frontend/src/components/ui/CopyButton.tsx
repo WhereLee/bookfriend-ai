@@ -41,7 +41,7 @@ export function CopyButton({
       onClick={handleCopy}
       aria-label={copied ? copiedLabel : label}
       className={cn(
-        "text-fg-subtle hover:bg-surface-hover hover:text-fg focus-visible:ring-accent inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-[11px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none",
+        "text-fg-subtle hover:bg-surface-hover hover:text-fg focus-visible:ring-accent inline-flex min-h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none",
         iconOnly && "size-8 min-h-8 px-0",
         className,
       )}

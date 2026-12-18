@@ -67,15 +67,13 @@ describe("Composer", () => {
   it("shows queue and resume states with explicit hints", () => {
     const { rerender } = render(<Harness value="排队内容" running />);
     expect(screen.getByRole("button", { name: "排队发送消息" })).toHaveTextContent("排队发送");
-    expect(screen.getByLabelText("输入消息")).toHaveAttribute(
-      "placeholder",
-      expect.stringContaining("发送将进入队列"),
-    );
+    expect(screen.getByLabelText("输入消息")).toHaveAttribute("placeholder", "输入消息…");
+    expect(screen.getByText("当前回合进行中，新消息会排队")).toBeInTheDocument();
 
     rerender(<Harness value="排队内容" needsResume />);
     expect(screen.getByRole("button", { name: "发送消息" })).toBeDisabled();
     expect(screen.getByText("需先恢复执行")).toBeInTheDocument();
-    expect(screen.getByText("恢复执行后可继续输入")).toBeInTheDocument();
+    expect(screen.getByLabelText("输入消息")).toHaveAttribute("placeholder", "恢复执行后继续输入…");
   });
 
   it("surfaces disabled reasons and sending state", () => {

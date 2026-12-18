@@ -2,13 +2,11 @@ import { memo, type ReactNode } from "react";
 import { CircleSlash2, Wrench } from "lucide-react";
 
 import type { ChatMessage, PendingApproval, ToolPresentation } from "@/api/types";
-import { BrandMark } from "@/components/BrandMark";
 import { Markdown } from "@/components/markdown/Markdown";
 import { ReasoningBlock } from "@/components/markdown/ReasoningBlock";
 import { ToolCard, ToolChip } from "@/components/tool/ToolCard";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { cn } from "@/lib/cn";
-import { formatNumber } from "@/lib/format";
 import {
   contentBlocks,
   messageText,
@@ -24,31 +22,17 @@ export interface MessageItemProps {
   variant?: "thread" | "dialog";
 }
 
-function ModelLabel({ message }: { message: ChatMessage }) {
-  const model = message.source?.model;
-  const provider = message.source?.provider;
-  if (typeof model !== "string" || !model) return null;
-  return (
-    <span
-      className="text-fg-subtle hidden font-mono text-[10.5px] sm:inline"
-      title={typeof provider === "string" ? `${provider} · ${model}` : model}
-    >
-      {model}
-    </span>
-  );
-}
-
 function UserMessageItem({ message }: { message: ChatMessage }) {
   const text = messageText(message);
   if (!text) return null;
   return (
     <article className="message user group flex flex-col items-end gap-1.5" aria-label="你的消息">
       <div className="max-w-[88%] sm:max-w-[82%]">
-        <div className="border-line bg-user-bubble text-fg rounded-2xl rounded-br-md border px-4 py-2.5 text-[14.5px] leading-[1.65] shadow-[0_1px_0_rgb(255_255_255/0.03)_inset]">
+        <div className="border-line bg-user-bubble text-fg rounded-xl border px-3.5 py-2 text-[14px] leading-[1.65]">
           <div className="break-words whitespace-pre-wrap">{text}</div>
         </div>
       </div>
-      <div className="flex items-center gap-1 pr-1 opacity-70 transition-opacity group-hover:opacity-100 focus-within:opacity-100 md:opacity-0">
+      <div className="flex items-center gap-1 pr-1">
         <CopyButton text={text} label="复制消息" className="min-h-7" />
       </div>
     </article>
@@ -62,20 +46,16 @@ function ToolMessageItem({ message }: { message: ChatMessage }) {
   return (
     <article
       className={cn(
-        "message tool-result rounded-xl border px-3.5 py-3",
-        isError ? "border-danger/30 bg-danger-soft" : "border-line bg-surface/60",
+        "message tool-result rounded-lg border px-3 py-2.5",
+        isError ? "border-danger/30 bg-danger-soft" : "border-line bg-surface",
       )}
       aria-label="工具结果"
     >
       <header className="mb-2 flex flex-wrap items-center gap-2 text-xs">
         <Wrench aria-hidden="true" className="text-fg-subtle size-3.5" />
         <span className="text-fg font-medium">工具结果</span>
-        {callId ? <span className="text-fg-subtle font-mono text-[11px]">{callId}</span> : null}
-        {isError ? (
-          <span className="border-danger/25 bg-surface-strong text-danger rounded-full border px-2 py-0.5 text-[10px] font-medium">
-            执行失败
-          </span>
-        ) : null}
+        {callId ? <span className="text-fg-subtle font-mono text-xs">{callId}</span> : null}
+        {isError ? <span className="text-danger text-xs font-medium">执行失败</span> : null}
         {text ? (
           <span className="ml-auto">
             <CopyButton text={text} label="复制工具结果" iconOnly />
@@ -105,6 +85,8 @@ function AssistantMessageItem({
   const reasoning = reasoningText(message);
   const calls = toolCallBlocks(message);
   const blocks = contentBlocks(message);
+  const model = typeof message.source?.model === "string" ? message.source.model : null;
+  const provider = typeof message.source?.provider === "string" ? message.source.provider : null;
   const rendered: ReactNode[] = [];
 
   blocks.forEach((block, index) => {
@@ -148,37 +130,28 @@ function AssistantMessageItem({
 
   return (
     <article
-      className={cn("message assistant group flex gap-2.5 sm:gap-3", interrupted && "interrupted")}
+      className={cn("message assistant group flex flex-col", interrupted && "interrupted")}
       aria-label={interrupted ? "已中断的回复（未完成）" : "助手回复"}
     >
-      <div className="pt-0.5">
-        <BrandMark size="sm" />
-      </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0">
         <header className="mb-1 flex flex-wrap items-center gap-2">
-          <span className="text-fg text-[13px] font-semibold tracking-[-0.005em]">Harness</span>
-          <ModelLabel message={message} />
+          <span
+            className="text-fg-muted text-xs font-medium"
+            title={model && provider ? `${provider} · ${model}` : undefined}
+          >
+            {model ?? "助手"}
+          </span>
           {interrupted ? (
-            <span className="border-warning/30 bg-warning-soft text-warning inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium">
+            <span className="text-warning inline-flex items-center gap-1 text-xs font-medium">
               <CircleSlash2 aria-hidden="true" className="size-3" />
               已中断的回复（未完成）
             </span>
           ) : null}
         </header>
-        <div className="min-w-0 space-y-0.5">
-          {rendered}
-          {interrupted ? (
-            <div className="border-warning/25 bg-warning-soft text-warning mt-2 rounded-lg border px-3 py-2 text-xs leading-5">
-              回复在生成中被中断，以上为已输出内容；发送新消息会开始新回合。
-            </div>
-          ) : null}
-        </div>
+        <div className="min-w-0 space-y-0.5">{rendered}</div>
         {text ? (
-          <footer className="mt-1 flex items-center gap-1 opacity-70 transition-opacity group-hover:opacity-100 focus-within:opacity-100 md:opacity-0">
+          <footer className="mt-1 flex items-center gap-1">
             <CopyButton text={text} label="复制回复" className="min-h-7" />
-            {text.length > 0 ? (
-              <span className="text-fg-subtle text-[10.5px]">{formatNumber(text.length)} 字符</span>
-            ) : null}
           </footer>
         ) : null}
       </div>

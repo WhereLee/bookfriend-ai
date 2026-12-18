@@ -20,7 +20,7 @@ export function useTheme() {
     document.documentElement.dataset.theme = theme;
     writeStorage(THEME_STORAGE_KEY, theme);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", theme === "dark" ? "#0d100e" : "#f7f4ed");
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#111213" : "#fafaf9");
   }, [theme]);
 
   const toggleTheme = useCallback(() => {

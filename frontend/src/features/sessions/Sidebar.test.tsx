@@ -53,7 +53,7 @@ describe("Sidebar", () => {
     const todayButton = screen.getByRole("button", { name: /^今天的会话/ });
     expect(todayButton).toHaveAttribute("aria-current", "page");
     expect(within(todayButton).getByText("生成中")).toBeInTheDocument();
-    expect(within(todayButton).getByText("18 事件")).toBeInTheDocument();
+    expect(within(todayButton).queryByText(/事件/)).toBeNull();
     await user.click(screen.getByRole("button", { name: /^昨天的会话/ }));
     expect(props.onSelectSession).toHaveBeenCalledWith("s-yesterday");
     await user.click(screen.getByRole("button", { name: /新对话/ }));
@@ -96,7 +96,7 @@ describe("Sidebar", () => {
     const user = userEvent.setup();
     const props = renderSidebar();
     const healthButton = screen.getByRole("button", {
-      name: /运行状态：fixture · fixture-markdown/,
+      name: "运行状态：fixture-markdown",
     });
     await user.click(healthButton);
     expect(props.onOpenInspector).toHaveBeenCalled();
@@ -150,7 +150,7 @@ describe("Sidebar", () => {
     );
     expect(screen.getByText("会话列表加载失败")).toBeInTheDocument();
     expect(screen.getByText("服务不可用")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /服务状态未知/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /服务未连接/ })).toBeInTheDocument();
 
     rerender(
       <SidebarContent

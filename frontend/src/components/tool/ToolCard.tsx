@@ -9,11 +9,10 @@ import {
 } from "lucide-react";
 
 import type { ToolPresentation } from "@/api/types";
-import { Badge } from "@/components/ui/Badge";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { cn } from "@/lib/cn";
 import { prettyJson } from "@/lib/json";
-import { toolStatusLabel, toolStatusTone } from "@/lib/labels";
+import { toolStatusLabel } from "@/lib/labels";
 
 import { SideEffectBadges } from "./SideEffectBadges";
 import {
@@ -47,7 +46,7 @@ function StatusGlyph({ status, approvalPending }: { status: string; approvalPend
   if (status === "error") {
     return <XCircle aria-hidden="true" className="text-danger size-4 shrink-0" />;
   }
-  return <CheckCircle2 aria-hidden="true" className="text-success size-4 shrink-0" />;
+  return <CheckCircle2 aria-hidden="true" className="text-fg-subtle size-4 shrink-0" />;
 }
 
 export function ToolCard({
@@ -85,8 +84,15 @@ export function ToolCard({
   const title = callView?.title || resultView?.title || name;
   const showToolName = title !== name;
   const sideEffects = presentation.sideEffects ?? {};
-  const tone = toolStatusTone(status, approvalPending);
   const statusLabel = toolStatusLabel(status, approvalPending);
+  const statusClass =
+    approvalPending || status === "error"
+      ? status === "error" && !approvalPending
+        ? "text-danger"
+        : "text-warning"
+      : status === "running"
+        ? "text-info"
+        : "text-fg-subtle";
 
   const argsText = callViewCopyText(callView, argumentsValue);
   const resultText = resultViewCopyText(presentation, resultView);
@@ -125,16 +131,14 @@ export function ToolCard({
           {title}
         </span>
         {showToolName ? (
-          <span className="tool-name text-fg-subtle hidden max-w-40 shrink-0 truncate font-mono text-[11px] sm:inline">
+          <span className="tool-name text-fg-subtle hidden max-w-40 shrink-0 truncate font-mono text-xs sm:inline">
             {name}
           </span>
         ) : null}
-        <span className="hidden shrink-0 items-center gap-1 sm:inline-flex">
-          <SideEffectBadges sideEffects={sideEffects} />
-        </span>
-        <Badge tone={tone} className="shrink-0">
+        <SideEffectBadges sideEffects={sideEffects} className="hidden shrink-0 sm:inline-flex" />
+        <span className={cn("tool-status shrink-0 text-xs font-medium", statusClass)}>
           {statusLabel}
-        </Badge>
+        </span>
         <ChevronDown
           aria-hidden="true"
           className={cn(
@@ -190,15 +194,13 @@ export function ToolCard({
               <div className="text-fg-subtle text-xs">等待工具结果…</div>
             ) : null}
             {approvalPending ? (
-              <div className="border-warning/25 bg-warning-soft text-warning rounded-lg border px-2.5 py-2 text-xs leading-5">
-                该调用正在等待你的审批；请在下方审批区选择“允许一次”或“拒绝”。
-              </div>
+              <div className="text-warning text-xs leading-5">等待审批后执行。</div>
             ) : null}
             <TruncationNotice presentation={presentation} />
 
             {metaEntries ? (
               <details className="meta-block">
-                <summary className="text-fg-subtle hover:text-fg cursor-pointer py-1 text-[11px] font-medium select-none">
+                <summary className="text-fg-subtle hover:text-fg cursor-pointer py-1 text-xs font-medium select-none">
                   元数据
                 </summary>
                 <pre className="tool-pre mt-1.5">{metaEntries}</pre>
@@ -216,8 +218,8 @@ export function ToolChip({ name, args }: { name: string; args?: unknown }) {
   return (
     <div className="border-line bg-surface-strong text-fg-muted inline-flex max-w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs">
       <Wrench aria-hidden="true" className="text-fg-subtle size-3.5 shrink-0" />
-      <span className="text-fg font-mono text-[11px]">{name}</span>
-      {raw ? <span className="text-fg-subtle truncate font-mono text-[11px]">{raw}</span> : null}
+      <span className="text-fg font-mono text-xs">{name}</span>
+      {raw ? <span className="text-fg-subtle truncate font-mono text-xs">{raw}</span> : null}
     </div>
   );
 }

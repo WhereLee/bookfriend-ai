@@ -17,7 +17,7 @@ test.describe("工具审批", () => {
 
     const dock = page.locator(".approval-dock");
     await expect(dock).toBeVisible({ timeout: 15_000 });
-    await expect(dock.getByRole("heading", { name: "需要你的审批" })).toBeVisible();
+    await expect(dock.getByRole("heading", { name: "需要审批" })).toBeVisible();
     await expect(dock).toContainText("save_note");
     await expect(dock).toContainText("非只读");
     await expect(dock).toContainText("幂等");
@@ -27,7 +27,7 @@ test.describe("工具审批", () => {
     await expect(page.getByTestId("streaming-message")).toHaveCount(0);
     const toolCard = page.locator(".tool-card").last();
     await expect(toolCard).toContainText("等待审批");
-    await expect(toolCard).toContainText("该调用正在等待你的审批");
+    await expect(toolCard).toContainText("等待审批后执行。");
 
     await dock.getByRole("button", { name: "允许一次" }).click();
     await expect(dock).toHaveCount(0);
@@ -35,6 +35,7 @@ test.describe("工具审批", () => {
       timeout: 15_000,
     });
     await waitForIdle(page);
+    await expect(page.locator('.session-item[aria-current="page"]')).not.toContainText("生成中");
     const finishedCard = page.locator(".tool-card").last();
     await expect(finishedCard).toContainText("完成");
     await finishedCard.getByRole("button", { name: /保存笔记/ }).click();

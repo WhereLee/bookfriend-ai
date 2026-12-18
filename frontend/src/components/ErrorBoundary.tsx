@@ -1,7 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
 
-import { BrandMark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/Button";
 
 interface ErrorBoundaryState {
@@ -26,18 +25,10 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBound
       <div className="bg-canvas text-fg flex min-h-dvh items-center justify-center px-4 py-10">
         <div
           role="alert"
-          className="border-danger/30 bg-surface w-full max-w-lg rounded-2xl border p-6 shadow-[var(--shadow-modal)]"
+          className="border-danger/30 bg-surface w-full max-w-lg rounded-xl border p-6 shadow-[var(--shadow-modal)]"
         >
-          <div className="flex items-center gap-3">
-            <BrandMark size="md" />
-            <div>
-              <div className="text-accent-strong text-[11px] font-semibold tracking-[0.14em] uppercase">
-                Local Harness
-              </div>
-              <div className="text-fg-subtle text-[11px]">界面遇到意外错误</div>
-            </div>
-          </div>
-          <h1 className="text-fg mt-5 text-lg font-semibold tracking-[-0.015em]">
+          <div className="text-fg-subtle text-xs font-medium">Local Harness</div>
+          <h1 className="text-fg mt-2 text-[16px] font-semibold tracking-[-0.01em]">
             这个界面暂时无法继续渲染
           </h1>
           <p className="text-fg-muted mt-2 text-sm leading-6">

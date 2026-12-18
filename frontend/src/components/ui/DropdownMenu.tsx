@@ -65,10 +65,10 @@ export function MenuItem({
       <span className="min-w-0 flex-1">
         <span className="block">{children}</span>
         {description ? (
-          <span className="text-fg-subtle mt-0.5 block text-[10.5px] leading-4">{description}</span>
+          <span className="text-fg-subtle mt-0.5 block text-xs leading-4">{description}</span>
         ) : null}
       </span>
-      {shortcut ? <span className="text-fg-subtle shrink-0 text-[11px]">{shortcut}</span> : null}
+      {shortcut ? <span className="text-fg-subtle shrink-0 text-xs">{shortcut}</span> : null}
     </DropdownMenuPrimitive.Item>
   );
 }
@@ -79,7 +79,7 @@ export function MenuSeparator() {
 
 export function MenuLabel({ children }: { children: ReactNode }) {
   return (
-    <DropdownMenuPrimitive.Label className="text-fg-subtle px-2.5 pt-1.5 pb-1 text-[11px] font-medium tracking-[0.08em] uppercase">
+    <DropdownMenuPrimitive.Label className="text-fg-subtle px-2.5 pt-1.5 pb-1 text-xs font-medium">
       {children}
     </DropdownMenuPrimitive.Label>
   );

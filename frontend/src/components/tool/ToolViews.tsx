@@ -98,7 +98,7 @@ export function ToolLocations({ locations }: { locations?: ToolLocation[] }) {
         return (
           <span
             key={`${location.path ?? "location"}-${suffix}-${index}`}
-            className="border-line bg-surface-strong text-fg-muted rounded-md border px-1.5 py-0.5 font-mono text-[11px]"
+            className="border-line bg-surface-strong text-fg-muted rounded-md border px-1.5 py-0.5 font-mono text-xs"
           >
             {location.path ?? "?"}
             {suffix}
@@ -177,7 +177,7 @@ export function CallViewBody({
       <>
         {callView.description ? <pre className="tool-pre">{callView.description}</pre> : null}
         {callView.cwd ? (
-          <div className="text-fg-subtle mt-1.5 font-mono text-[11px]">cwd: {callView.cwd}</div>
+          <div className="text-fg-subtle mt-1.5 font-mono text-xs">cwd: {callView.cwd}</div>
         ) : null}
       </>
     );
@@ -262,7 +262,7 @@ export function ResultViewBody({ view }: { view: ToolResultView }) {
       <>
         {view.output ? <pre className="tool-pre">{view.output}</pre> : null}
         {meta.length ? (
-          <div className="text-fg-subtle mt-1.5 font-mono text-[11px]">{meta.join(" · ")}</div>
+          <div className="text-fg-subtle mt-1.5 font-mono text-xs">{meta.join(" · ")}</div>
         ) : null}
       </>
     );
@@ -272,7 +272,7 @@ export function ResultViewBody({ view }: { view: ToolResultView }) {
     return (
       <>
         {view.path ? (
-          <div className="text-fg-subtle mb-1.5 font-mono text-[11px]">{view.path}</div>
+          <div className="text-fg-subtle mb-1.5 font-mono text-xs">{view.path}</div>
         ) : null}
         <ReadLines lines={view.lines} />
       </>
@@ -321,9 +321,7 @@ export function ToolErrorBody({
     <div className="border-danger/25 bg-danger-soft rounded-lg border px-3 py-2.5">
       <pre className="tool-pre text-danger border-0 bg-transparent p-0">{message}</pre>
       {record?.code ? (
-        <span className="border-danger/25 bg-surface-strong text-danger mt-1.5 inline-flex rounded-full border px-2 py-0.5 font-mono text-[10px]">
-          {record.code}
-        </span>
+        <span className="text-danger mt-1.5 inline-flex font-mono text-xs">{record.code}</span>
       ) : null}
     </div>
   );
@@ -339,7 +337,7 @@ export function TruncationNotice({ presentation }: { presentation: ToolPresentat
     parts.push(`省略 ${presentation.omittedChars} 字符`);
   }
   return (
-    <div className="border-warning/25 bg-warning-soft text-warning mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-2.5 py-1.5 text-[11px]">
+    <div className="border-warning/25 bg-warning-soft text-warning mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-2.5 py-1.5 text-xs">
       <span>{parts.join(" · ")}</span>
       {presentation.spillPath ? (
         <span className="inline-flex min-w-0 items-center gap-1">

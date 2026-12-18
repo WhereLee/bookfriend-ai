@@ -135,7 +135,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               ) : null}
               <div className="text-fg text-[13px] leading-5 break-words">{toast.message}</div>
               {toast.detail ? (
-                <div className="text-fg-muted mt-1 font-mono text-[11px] leading-4 break-words">
+                <div className="text-fg-muted mt-1 font-mono text-xs leading-4 break-words">
                   {toast.detail}
                 </div>
               ) : null}

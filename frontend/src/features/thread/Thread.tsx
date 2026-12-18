@@ -60,12 +60,12 @@ function ThreadError({
     <div className="flex min-h-0 flex-1 items-center justify-center px-4 py-10">
       <div
         role="alert"
-        className="border-danger/30 bg-surface w-full max-w-md rounded-2xl border p-5 shadow-[var(--shadow-float)]"
+        className="border-danger/30 bg-surface w-full max-w-md rounded-xl border p-5 shadow-[var(--shadow-float)]"
       >
         <AlertTriangle aria-hidden="true" className="text-danger size-5" />
         <h2 className="text-fg mt-3 text-[15px] font-semibold">会话加载失败</h2>
         <p className="text-fg-muted mt-1.5 text-sm leading-6 break-words">{message}</p>
-        {detail ? <p className="text-fg-subtle mt-2 font-mono text-[11px]">{detail}</p> : null}
+        {detail ? <p className="text-fg-subtle mt-2 font-mono text-xs">{detail}</p> : null}
         <div className="mt-4 flex flex-wrap gap-2">
           <Button variant="primary" size="sm" onClick={onRetry}>
             <RefreshCw aria-hidden="true" className="size-3.5" />
@@ -91,10 +91,10 @@ function ConnectionBanner({
     return (
       <div
         role="status"
-        className="text-warning mx-auto flex w-full max-w-[820px] items-center gap-2 px-4 pt-3 pb-1 text-[11.5px] sm:px-6"
+        className="text-warning mx-auto flex w-full max-w-[760px] items-center gap-2 px-4 pt-3 pb-1 text-xs sm:px-6"
       >
         <WifiOff aria-hidden="true" className="size-3.5 shrink-0" />
-        <span>实时连接中断，正在重连并获取最新快照…</span>
+        <span>连接中断，正在重连…</span>
       </div>
     );
   }
@@ -102,10 +102,10 @@ function ConnectionBanner({
     return (
       <div
         role="status"
-        className="text-danger mx-auto flex w-full max-w-[820px] items-center gap-2 px-4 pt-3 pb-1 text-[11.5px] sm:px-6"
+        className="text-danger mx-auto flex w-full max-w-[760px] items-center gap-2 px-4 pt-3 pb-1 text-xs sm:px-6"
       >
         <WifiOff aria-hidden="true" className="size-3.5 shrink-0" />
-        <span>实时连接已关闭，当前显示的是最后一次快照。</span>
+        <span>连接已关闭，当前显示最后一次快照。</span>
         <button
           type="button"
           onClick={onRetry}
@@ -266,7 +266,7 @@ export function Thread({
         aria-live="off"
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
       >
-        <div className="mx-auto w-full max-w-[820px] px-4 pt-5 pb-8 sm:px-6 sm:pt-7">
+        <div className="mx-auto w-full max-w-[760px] px-4 pt-5 pb-8 sm:px-6 sm:pt-7">
           {hiddenCount > 0 ? (
             <div className="mb-5 flex justify-center">
               <Button variant="ghost" size="sm" onClick={showEarlier}>
@@ -291,10 +291,8 @@ export function Thread({
           {unmatchedPresentations.length ? (
             <section className="mt-7" aria-label="工具记录">
               <div className="mb-2 flex items-center gap-2">
-                <h2 className="text-fg-subtle text-[11px] font-semibold tracking-[0.1em] uppercase">
-                  工具记录
-                </h2>
-                <span className="text-fg-subtle text-[11px]">{unmatchedPresentations.length}</span>
+                <h2 className="text-fg-subtle text-xs font-medium">工具记录</h2>
+                <span className="text-fg-subtle text-xs">{unmatchedPresentations.length}</span>
               </div>
               <div className="space-y-2">
                 {unmatchedPresentations.map((presentation) => (

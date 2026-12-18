@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 
 import { api, toApiError } from "@/api/client";
-import { BrandMark } from "@/components/BrandMark";
 import { ConfirmDialog } from "@/components/ui/AlertDialog";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
@@ -65,12 +64,11 @@ function BootScreen() {
       role="status"
       aria-live="polite"
     >
-      <BrandMark size="lg" />
       <div className="text-center">
         <div className="text-[15px] font-semibold tracking-[-0.01em]">Local Harness</div>
-        <div className="text-fg-muted mt-1 text-xs">本地单用户 Agent 工作台</div>
+        <div className="text-fg-muted mt-1 text-xs">正在连接本地服务…</div>
       </div>
-      <Spinner label="正在连接本地服务…" />
+      <Spinner />
     </div>
   );
 }
@@ -80,10 +78,10 @@ function BootError({ message, onRetry }: { message: string; onRetry: () => void 
     <div className="bg-canvas text-fg flex min-h-dvh items-center justify-center px-4 py-10">
       <div
         role="alert"
-        className="border-danger/30 bg-surface w-full max-w-md rounded-2xl border p-5 shadow-[var(--shadow-modal)]"
+        className="border-danger/30 bg-surface w-full max-w-md rounded-xl border p-5 shadow-[var(--shadow-modal)]"
       >
         <AlertTriangle aria-hidden="true" className="text-danger size-5" />
-        <h1 className="text-fg mt-3 text-base font-semibold">无法连接本地服务</h1>
+        <h1 className="text-fg mt-3 text-[15px] font-semibold">无法连接本地服务</h1>
         <p className="text-fg-muted mt-1.5 text-sm leading-6 break-words">{message}</p>
         <p className="text-fg-subtle mt-2 text-xs leading-5">
           请确认本地服务仍在运行，且浏览器访问的是它正在监听的 loopback 地址与端口。
@@ -156,6 +154,17 @@ export function App() {
   useEffect(() => {
     draftRef.current = draft;
   }, [draft]);
+
+  const sessionActivity = Boolean(
+    view && (view.status === "running" || view.busy || (view.pendingApprovals?.length ?? 0) > 0),
+  );
+  const previousSessionActivity = useRef(sessionActivity);
+  useEffect(() => {
+    if (previousSessionActivity.current && !sessionActivity) {
+      void queryClient.invalidateQueries({ queryKey: ["sessions"] });
+    }
+    previousSessionActivity.current = sessionActivity;
+  }, [queryClient, sessionActivity]);
 
   /* eslint-disable react-hooks/set-state-in-effect -- one-shot route initialization from the sessions query */
   useEffect(() => {
@@ -631,7 +640,6 @@ export function App() {
           inspectorOpen={inspectorOpen}
           onOpenSidebar={() => setSidebarOpen(true)}
           onToggleInspector={toggleInspector}
-          onOpenInspectorOverview={() => openInspector("overview")}
           onCancel={() => {
             void controller.cancel();
           }}

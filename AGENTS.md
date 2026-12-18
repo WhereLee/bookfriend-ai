@@ -33,6 +33,7 @@
 - **instructions**：`HARNESS_INSTRUCTIONS_FILES` 空=自动发现 cwd `AGENTS.md`（缺失跳过），`off` 禁用，显式列表相对 cwd；显式缺失/非 UTF-8/超 `HARNESS_INSTRUCTIONS_MAX_BYTES`（默认 65536）启动失败；内容只进 system prompt，不写日志/health；启动时加载，修改需重启。
 - **本地编排（jobs/subagent）**：已接入 `LocalRuntime`，默认启用；环境项 `HARNESS_JOBS_ENABLED`、`HARNESS_JOB_GLOBAL_LIMIT`、`HARNESS_JOB_MAX_CONCURRENT_PER_OWNER`、`HARNESS_SUBAGENTS_ENABLED`、`HARNESS_SUBAGENT_MAX_ACTIVE`、`HARNESS_SUBAGENT_MAX_DEPTH`、`HARNESS_MAX_ACTIVE_SUBAGENTS` 由 `LocalSettings` 校验并显式传参，写入 `.env.example`。它们是本地运行时资源/编排上限，不是多用户配额或计费。子代理会话 `origin=subagent` 不进主列表，只读查看走父会话 API；关闭/删除须清理子代理树、job owner 与注册。
 - **前端独立**：`frontend/` 是独立 React/TypeScript 工程，构建产物由 FastAPI 从 `src/bookfriend/local/web/` 托管；消费审批/工具卡片/usage/熔断/instructions/子代理/任务/中断草稿视图。安全策略：Markdown 用 `react-markdown` + `remark-gfm`，**不启用 `rehype-raw`**、`skipHtml`；链接/图片 URL 白名单，远程图片只渲染为链接不自动加载；不使用 `dangerouslySetInnerHTML`/动态 HTML 拼接；不引入远程字体/CDN/遥测、旧 `V1-06` 契约或 `bookfriend-web` 代码。改动后必须跑 lint/typecheck/unit/build/E2E 并保持构建产物与源码同步（见 `frontend/README.md`）。
+- **界面基调**：保持安静、中性的本地工具风格，避免“AI 味”：不放营销 hero/口号/功能卡，不用金色或渐变/发光 CTA，空闲不显示常驻徽章/事件计数/上下文遥测，状态只在动态/异常时出现；辅助字号不低于 12px；副作用用 `非只读 · 幂等` 纯文本，不用多色胶囊。改动 UI 先读 `frontend/README.md` 的“界面基调：去 AI 味”，并跑 `e2e/tone.spec.ts`；不要为“好看”加回已删除的装饰或遥测。
 - **密钥与数据**：不输出/提交 `.env`、密钥；`data/` 是本地运行数据，不提交。
 - **通用 harness 保持业务无关**：文本源/切块/检索/引用等长文本能力放 domain/tools 扩展层；不要写进 `harness/`。
 - **代码风格**：harness 目录保持无注释/docstring；靠命名、类型和测试表达。不要堆大段过程文档；架构说明放 `README.md`。

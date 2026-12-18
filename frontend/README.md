@@ -38,7 +38,7 @@ pnpm lint         # ESLint 9 flat config + react-hooks + jsx-a11y，0 warning �
 pnpm typecheck    # tsc --noEmit（strict + noUncheckedIndexedAccess）
 pnpm format:check # Prettier + tailwindcss 插件
 pnpm test         # Vitest + jsdom + Testing Library（67 个测试）
-pnpm e2e          # Playwright + 真实 Chromium/Chrome + fixture server（12 个测试）
+pnpm e2e          # Playwright + 真实 Chromium/Chrome + fixture server（13 个测试）
 ```
 
 E2E 默认使用本机 Chrome（`channel: "chrome"`）。没有 Chrome 时：
@@ -67,13 +67,13 @@ frontend/
 │  │  └─ client.ts             # fetch 封装、错误归一（detail/error{code,message,retryable}）、Abort 处理
 │  ├─ features/
 │  │  ├─ thread/               # 线程视图、SSE 控制器、纯 reducer、流协议、消息、审批输入条、Composer
-│  │  ├─ sessions/             # 侧栏（搜索/分组/会话操作）、顶栏（状态/上下文/停止/压缩菜单）
+│  │  ├─ sessions/             # 侧栏（搜索/分组/会话操作/模型状态）、顶栏（动态状态/停止/压缩菜单）
 │  │  └─ runtime/              # 运行状态 Inspector（概览/子代理/任务）与子代理只读对话框
 │  ├─ components/
 │  │  ├─ ui/                   # Button/Badge/Dialog/AlertDialog/DropdownMenu/Tabs/Tooltip/Toast/Spinner/CopyButton…
 │  │  ├─ markdown/             # 安全 Markdown、代码高亮与复制、思考过程折叠
 │  │  ├─ tool/                 # ToolCard/ToolViews（generic/diff/read/search/terminal/web）、ApprovalTray
-│  │  └─ ErrorBoundary.tsx / BrandMark.tsx
+│  │  └─ ErrorBoundary.tsx
 │  ├─ hooks/                   # useMediaQuery、useTheme、useDraft（逐会话 localStorage 草稿）
 │  ├─ lib/                     # 纯工具：format、messages、labels、storage、clipboard、json、constants
 │  ├─ styles/index.css         # 设计 token、base、组件与 Markdown/工具/响应式样式
@@ -120,12 +120,12 @@ frontend/
 
 ## 信息架构与交互
 
-- **侧栏（≥1024px 常驻，窄屏为左侧抽屉）**：品牌、主操作“新对话”、搜索（标题或 ID；`Ctrl/Cmd+K` 聚焦，`Esc` 清空，无结果可清除）、按“今天/昨天/更早”分组、会话状态（生成中/待恢复/时间/事件数）、行内“更多”菜单（复制会话 ID、删除）、健康卡（模型/就绪状态，点击打开运行状态）、浅/深色切换、刷新列表、本地运行说明。
-- **顶栏**：会话标题、状态（空闲/生成中/等待审批/待恢复/压缩中/模型未配置，附事件数/排队数/重连提示）、上下文占用按钮（阈值告警，点击打开概览）、停止按钮（运行/压缩中；“停止生成/停止压缩”）、运行状态开关（窄屏为右侧抽屉）、更多菜单（手动压缩及禁用原因、复制 ID、删除、新建对话）。窄屏左侧为会话列表按钮。
-- **线程**：用户消息右对齐纯文本；助手消息左对齐，按内容块顺序渲染思考过程（可折叠）、Markdown、工具调用卡；工具结果缺失时按 `presentations` 补“工具记录”；未识别的工具调用退化为小 chip。头部/底部保留复制、字符数、模型标签、中断说明。
-- **审批区**：停靠在 Composer 上方，独立于消息流；显示待审批数量、工具标题、参数摘要、风险/幂等徽章、可折叠原始参数、拒绝/允许一次。等待期间隐藏“正在思考”指示，内联工具卡高亮为“等待审批”。桌面端让审批始终靠近输入与视线；多审批逐项处理，`APPROVAL_NOT_PENDING` 自动收敛。
-- **Composer**：自适应高度（48–220px）；`Enter` 发送、`Shift+Enter` 换行、`Ctrl/Cmd+Enter` 强制发送；IME 组合输入（`isComposing`/`keyCode 229`）期间不提交；触屏（`pointer: coarse`）下 `Enter` 换行、使用按钮发送；逐会话 localStorage 草稿（切换/刷新不丢）；禁用时明确展示原因（模型未配置、加载中、连接未就绪等）。
-- **运行状态 Inspector**：桌面宽屏（≥1280px）为可折叠右侧面板，以下为右侧抽屉；三个标签：
+- **侧栏（≥1024px 常驻，窄屏为左侧抽屉）**：文字品牌 `Local Harness`、次级“新对话”、搜索（标题或 ID；`Ctrl/Cmd+K` 聚焦，`Esc` 清空，无结果可清除）、按“今天/昨天/更早”分组、会话状态（仅运行中/待恢复 + 时间）、行内“更多”菜单（复制会话 ID、删除）；底部一行模型状态（未配置/未连接才显示警告点，点击打开运行状态）+ 浅/深色切换 + 刷新。不显示事件数、就绪徽章或安全口号。
+- **顶栏**：会话标题；仅在非默认状态出现一行动态状态（生成中/等待审批/待恢复/压缩中/模型未配置/连接中断/排队 N），空闲时无状态行；运行/压缩中显示“停止”；运行状态开关（窄屏为右侧抽屉）、更多菜单（手动压缩及禁用原因、复制 ID、删除、新建对话）。不再常驻“空闲”徽章、事件计数或上下文占用条；`header.topbar` 暴露 `data-thread-state`/`data-approval-pending` 供 E2E 等待稳定状态。窄屏左侧为会话列表按钮。
+- **线程**：用户消息右对齐纯文本气泡；助手消息左对齐，消息头只显示模型名（无头像/品牌重复/字符计数），按内容块顺序渲染思考过程（折叠，仅“思考过程”标签）、Markdown、工具调用卡；工具结果缺失时按 `presentations` 补“工具记录”；未识别的工具调用退化为小 chip。复制按钮常驻且可键盘聚焦；中断回复只保留“已中断的回复（未完成）”标签与一行原因/轮次，不重复整段解释。
+- **审批区**：停靠在 Composer 上方、独立于消息流的平面面板；标题“需要审批”+ 数量，展示工具标题、参数摘要、`非只读 · 幂等` 纯文本副作用、可折叠原始参数、拒绝/允许一次；不再使用多色胶囊徽章和政策说明长句。等待期间隐藏“正在思考”指示，内联工具卡展开并显示“等待审批后执行。”。桌面端让审批靠近输入与视线；多审批逐项处理，`APPROVAL_NOT_PENDING` 自动收敛。
+- **Composer**：最大化高度 220px；`Enter` 发送、`Shift+Enter` 换行、`Ctrl/Cmd+Enter` 强制发送；IME 组合输入（`isComposing`/`keyCode 229`）期间不提交；触屏（`pointer: coarse`）下 `Enter` 换行、使用按钮发送；逐会话 localStorage 草稿（切换/刷新不丢）；禁用时明确展示原因（模型未配置、加载中、连接未就绪等）。占位符保持“输入消息…”，队列/恢复/审批行为放在下方一行提示里；不再显示键帽芯片或底部隐私口号。
+- **运行状态 Inspector**：桌面宽屏（≥1280px）为可折叠右侧面板，以下为右侧抽屉；平面定义列表 + 细微分隔线，三个下划线标签：
   - 概览：模型/路由/协议/审批模式/并行与请求上限、会话元信息、上下文用量与阈值/保留/摘要上限/headroom、usage 明细、provider 熔断快照与策略、指令文件元数据。
   - 子代理：容量（全局/本会话）、卡片状态/中断提示/诊断/结果预览、“查看只读记录”打开子代理对话框（打开时拉取快照、可刷新、不提供输入/继续）。
   - 任务：列表/状态/时间/进度详情；运行中任务通过确认对话框“终止任务”，错误保留可重试。
@@ -134,12 +134,39 @@ frontend/
 
 ## 设计系统
 
-- **设计语言**：暖纸/墨绿底 + 黄铜强调色（“ink & paper”）；状态色固定语义：success（鼠尾草绿）、warning（琥珀）、danger（陶土红）、info（雾蓝）。深色不是纯黑，浅色不是纯白，长时间阅读更稳。
-- **Token**：CSS 自定义属性挂在 `:root`（深色）与 `[data-theme="light"]` 上；Tailwind v4 `@theme inline` 将其映射为 `bg-canvas`、`bg-surface`、`text-fg`、`text-fg-muted`、`text-fg-subtle`、`border-line`、`bg-accent`、`text-success/warning/danger/info` 等语义类；组件不写死十六进制色。
-- **字体**：系统 CJK/UI 栈与等宽栈，不下载远程字体；正文 14.5px/24px，消息列最大 820px，侧栏 280px，Inspector 360px；小号元信息 10.5–11.5px，但只用于辅助信息，重要操作/正文保持 ≥12.5px。
-- **层级与密度**：4px 基础栅格；卡片 12–16px 圆角、1px 描边；阴影仅用于浮层与 toast；主要操作（新对话、允许一次、发送）用黄铜实心，危险操作（拒绝、删除、终止）用 danger 语义但默认不抢焦点。
-- **状态与动效**：`focus-visible` 2px accent ring；`prefers-reduced-motion` 关闭脉冲/旋转/过渡（`motion-reduce:*` 与 CSS 媒体查询）；流式光标/输入中三点/生成中脉冲；`::selection` 与主题协调；滚动条细样式跨 WebKit/Firefox。
-- **图标**：`lucide-react` 单色线性图标，装饰图标 `aria-hidden`，仅图标按钮必须有可访问名称和 tooltip。
+界面基调：**安静、中性的本地开发工具**；不做营销着陆页，也不堆“AI 产品”装饰。相关调研与取舍见下一节。
+
+- **配色**：石墨/近黑（深色 canvas `#111213`、surface `#18191b`）与纸白/暖灰（浅色 canvas `#fafaf9`、surface `#ffffff`）；深色为带轻微色调的近黑，浅色不是纯白底黑字。单一低饱和蓝强调色（`#7aa2f7` / `#2f66d0`）只用于焦点环、链接与进度；`success/warning/danger/info` 只表达状态语义。主操作（发送、允许一次）用单色反相（深色下浅底深字，浅色下深底浅字），不再有金色 CTA、渐变或发光。
+- **Token**：CSS 自定义属性挂在 `:root`（深色）与 `[data-theme="light"]` 上；Tailwind v4 `@theme inline` 将其映射为 `bg-canvas`、`bg-surface`、`text-fg`、`text-fg-muted`、`text-fg-subtle`、`border-line`、`bg-accent`、`text-success/warning/danger/info` 等语义类；组件不写死十六进制色。两个主题的辅助文本均按 WCAG AA 对 canvas/surface/surface-strong 验证（axe 扫描 + 手工对比度计算）。
+- **字体**：系统 CJK/UI 栈与等宽栈，不下载远程字体；正文 14–14.5px / 1.65–1.7，消息列最大 760px，侧栏 280px，Inspector 360px。辅助信息字号下限提高到 12px（移除了 10–11px 的微缩标签）；层级由字号、字重与颜色共同建立，而不是不断缩小文字。
+- **层级与密度**：4px 基础栅格；控件 6–10px、卡片/面板 8–12px、对话框 12px 圆角，1px 细边；阴影只用于弹层、审批托盘与 toast。用留白、细分隔线和平面定义列表组织信息，减少嵌套圆角卡片；Inspector 用顶部细线分节 + 下划线 Tab，而非一摞带图标的“后台仪表盘”卡片。
+- **状态与动效**：状态点/状态文字只在动态或异常时出现（生成中、等待审批、待恢复、压缩中、模型未配置、断线、排队）；空闲不显示常驻状态徽章、事件数或上下文占用。`focus-visible` 2px accent ring；`prefers-reduced-motion` 关闭脉冲/旋转/过渡；流式光标/输入中三点；`::selection` 与主题协调；滚动条细样式跨 WebKit/Firefox。
+- **图标**：`lucide-react` 单色线性图标，只保留有功能含义的操作/状态图标；不把 `Sparkles`/`Brain` 等“AI 陈词”图标用于装饰；纯图标按钮必须有可访问名称与 tooltip。
+
+## 界面基调：去 AI 味
+
+本轮（2026-12-19）按“本轮界面 AI 味偏重”的反馈重做了视觉与文案。先查公开 UI smell 研究/实践，再落成可回归的约束与自动检查：
+
+| 参考                                                                                                                                                                       | 关键结论（外部资料）                                                                                                                                                                                                                                                                          | 本项目采用                                                                                                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [LLM UI Smells（BIREP；GIGAZINE 摘要）](https://gigazine.net/gsc_news/en/20261208-llm-ui-smells)（[Gist](https://gist.github.com/birep/bb865b2799d3f86d55fde62d7911afbb)） | 生成式 UI 因分布收敛、偏好“花哨精致”的 RLHF 偏向与上下文泄漏，倾向于紫渐变、圆角卡、三列功能卡、大写等宽 eyebrow、常驻假遥测、徽章泛滥与套话文案；检查表要求：装饰必须服务于状态/层级，徽章只用于动态/异常，文案用功能名词与动词，图标单色且有含义，容器靠留白与文字层级而非同构卡片          | 删除营销 hero/口号/功能卡/运行环境卡/品牌块；去掉金色 CTA 与发光/网格背景；顶栏只显示动态状态；模型、上下文、事件数收进 Inspector；空状态改成短标题 + 一行说明 + 3 条任务行；文案直接描述动作与结果                         |
+| [The Tells（ai-design-tells）](https://pypi.org/project/ai-design-tells/)                                                                                                  | 27 条可测设计 tell，覆盖颜色、字体、布局、表面、动效、文案与“AI 自我指涉”：多色 pill 膨胀、卡中卡、低于 12px 的微缩字、`Sparkles`/`Brain` 图标、把模型名/AI 当卖点、空泛标题。实测设计站点主按钮圆角中位数约 8px，深色底为带色调的近黑；**强调色/某个字体本身不是 tell，缺层级与 craft 才是** | 主按钮 8px、面板 8–12px 圆角；近黑/纸白中性色；强调色只做焦点/链接/选中；清理装饰性图标（`BrandMark`、`Sparkles`、`Brain`）；所有 10–11px 微缩字提到 12px；用字重/颜色/细线建立层级；状态色只表达语义。未照搬其检测器或评分 |
+| [Systra：vibe coding without AI slop](https://systra.tools/guides/vibe-coding-without-ai-slop)                                                                             | 没有约束的 agent 只会产出“平均设计”：渐变、居中最亮 hero、三个等宽功能卡、玻璃/发光、无意义的图标与编造数字；需要用显式设计 token、组件规则和检查约束                                                                                                                                         | 用 token + 固定布局规则 + E2E 断言约束；不用渐变/玻璃/发光；引导任务不做等宽卡片墙；不编造指标或装饰性数字                                                                                                                  |
+| [Linear 设计刷新](https://linear.app/now/behind-the-latest-design-refresh)                                                                                                 | “不要争夺你还没挣到的注意力”：侧栏比主工作区更安静、标签更紧凑、图标更少更小、边框更轻、删掉视觉噪声；结构应该被感知而不是被看见                                                                                                                                                              | 侧栏/顶栏/消息头降对比、去装饰；图标只留操作与状态；细线 + 留白划分区域；诊断信息弱化并在需要时展开                                                                                                                         |
+
+### 本轮删除/收敛的具体项
+
+- **营销首屏 → 空状态**：移除 `LOCAL HARNESS` 等宽 eyebrow、金色 `H` 品牌块、30–38px 两行 slogan“把复杂任务，放进一个可恢复的本地会话。”、长副标题、3 张图标功能卡（工具审批/可恢复会话/本机私有）、“当前运行环境”统计卡；换成“开始对话”短标题、一句说明与 3 条可点击任务行（`Welcome.tsx`）。
+- **金色/光晕视觉 → 中性工具色**：墨绿底 + 黄铜 `#d6b276`、径向光晕、网格背景、金色 CTA、选中金色竖条全部移除；改为近黑/纸白中性色 + 低饱和蓝强调，主按钮单色反相；favicon 改为无金色的中性字标。
+- **常驻遥测与徽章 → 按需状态**：移除顶栏“空闲”绿点、事件计数、上下文占用条；侧栏每行“N 事件”、底部“仅本机运行 · 无账号 · 无配额 · 数据不离开这台机器”口号、健康卡“模型已就绪 · 点击查看运行状态”；Composer 底部隐私说明；助手消息的 `H` 头像/重复“Harness”品牌与“N 字符”计数；思考过程的“N 字符”；工具卡/审批区的多色 pill。现在状态只在动态/异常时显示，副作用改为 `非只读 · 幂等` 纯文本，模型名只在消息头与侧栏底部出现，诊断计数留在 Inspector。
+- **卡片堆叠 → 平面诊断**：Inspector 从一摞带图标圆角卡改为细线分节 + 下划线 Tab + 平面定义列表；工具卡/审批项减少嵌套圆角容器；消息流不再为每条助手消息重复头像/品牌；审批 header 不再堆数量胶囊和默认策略长句。
+- **文案**：清理“本地单用户工作台”“工程化/可恢复”式口号、对称排比和重复安全说明；按钮/提示直接写动作与结果（如“等待审批后执行。”），空态/错误态具体而短。文档仍保留必要的安全/边界事实，但不写成产品宣言。
+- **功能不缩水**：Markdown/代码复制/思考过程折叠、工具卡所有视图、审批逐项处理与参数展示、恢复/排队、Inspector 全部数据、窄屏抽屉、键盘与 axe 可访问性均保留。
+
+### 反回归
+
+- 新增 `e2e/tone.spec.ts`：首屏不是营销着陆页（“开始对话”短标题、3 条任务、无 hero/功能卡/运行环境卡/品牌块/口号）；`.chat-canvas`/`.sidebar-canvas` 无渐变背景；`--accent` 不是旧金色 `#d6b276`；空闲顶栏无常驻状态/事件/上下文遥测；侧栏无事件计数/口号；Composer 无隐私口号；完成后消息头只有模型名、无品牌头像/字符计数。
+- 真实 Chrome + MiMo 重新截图（2026-12-19）：更新 `docs/screenshots/` 全部 7 张，新增 `desktop-welcome-dark.png`；`a11y.spec.ts` 的 axe 扫描按新配色保持 serious/critical = 0。
 
 ## 安全模型
 
@@ -157,24 +184,24 @@ frontend/
 - 地标：`aside` 侧栏、`header` 顶栏、`main#conversation-region`、`nav[aria-label="会话列表"]`、`role="log"` 对话记录；侧栏/Inspector 标题层级明确。
 - 跳转链接：首个可聚焦元素为“跳到对话内容”，Enter 后聚焦 `main`（不改变 hash，避免与会话深链冲突）。
 - 键盘：所有交互可 Tab 到达，`focus-visible` 清晰；`Ctrl/Cmd+K` 聚焦搜索；Composer 支持 IME 安全 Enter 与显式换行；Radix Dialog/AlertDialog/DropdownMenu/Tabs 提供焦点陷阱、Escape、方向键与恢复焦点；关闭按钮不自动弹出 tooltip 干扰。
-- 语义与状态：状态点带 `role="status"`/`aria-live="polite"` 的文本标签；审批区有隐藏 live 计数播报；上下文进度条与 Inspector 进度条为 `role="progressbar"` 并带 `aria-valuenow`；工具卡使用 `aria-expanded`/`aria-controls`；纯图标按钮具备中文 `aria-label`。
+- 语义与状态：动态状态行（生成中/等待审批/待恢复/压缩中/模型未配置/断线）使用 `role="status"`/`aria-live="polite"` 的文本标签；空闲时不渲染常驻 live 区域；审批区有隐藏 live 计数播报；Inspector 上下文进度条为 `role="progressbar"` 并带 `aria-valuenow`；工具卡使用 `aria-expanded`/`aria-controls`；纯图标按钮具备中文 `aria-label`。
 - 对比度：正文/辅助文本 token 按 WCAG AA 设计；禁用态不依赖颜色单独表达；状态同时有图标/文字。
 - 自动化：`e2e/a11y.spec.ts` 对欢迎页、对话页、审批等待、Inspector 执行 `@axe-core/playwright`（WCAG 2 A/AA）扫描，过滤 `serious`/`critical` 为 0；移动端与浅色主题通过 E2E 检查无横向溢出与主题切换可读性。
 
 ## 测试策略
 
-| 层       | 工具                                          | 覆盖重点                                                                                                                                                                                                                                                                                                                                              |
-| -------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 纯逻辑   | Vitest                                        | 流协议解析/事件分类、线程 reducer（snapshot/live/refresh/审批/状态）、API 客户端错误归一/网络/取消/204、格式化/消息块/键稳定/分组                                                                                                                                                                                                                     |
-| 组件     | Vitest + Testing Library + user-event         | Markdown 安全与代码复制、工具卡 5 种视图与折叠/自动展开/截断/安全链接、审批区（多审批、busy、禁用、去重标题）、Composer（IME、Enter/Shift/Ctrl、排队、恢复、禁用原因）、PendingInputsBar、侧栏搜索/分组/菜单/空态/错误态、顶栏状态/上下文/菜单、Inspector 概览/标签/终止确认/禁用态/健康错误、子代理只读对话框、Thread 欢迎/错误/流式/中断/长历史窗口 |
-| 端到端   | Playwright + Chrome/Chromium + fixture server | 草稿→换行→首条消息→GFM/代码复制→刷新恢复；流式取消→中断保留→继续；错误 toast→继续对话；审批允许（等待态/无流式指示/参数/结果/完成）/拒绝（错误卡/不执行）；搜索/复制 ID/删除确认/失效深链；超长会话标题不撑破侧栏；移动端抽屉/审批/Inspector/无溢出；浅色主题持久化与代码块；axe 扫描、跳转链接、建议填充不自动发送                                   |
-| 后端集成 | pytest                                        | `test_local_web_ui.py`：构建产物完整性/本地资源/旧资源 404/关键契约标记；`test_local_security.py`：静态资源仍受 loopback/跨站防护；`test_local_server.py`：真实 FastAPI 托管构建产物                                                                                                                                                                  |
+| 层       | 工具                                          | 覆盖重点                                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 纯逻辑   | Vitest                                        | 流协议解析/事件分类、线程 reducer（snapshot/live/refresh/审批/状态）、API 客户端错误归一/网络/取消/204、格式化/消息块/键稳定/分组                                                                                                                                                                                                                                                                              |
+| 组件     | Vitest + Testing Library + user-event         | Markdown 安全与代码复制、工具卡 5 种视图与折叠/自动展开/截断/安全链接、审批区（多审批、busy、禁用、去重标题）、Composer（IME、Enter/Shift/Ctrl、排队、恢复、禁用原因）、PendingInputsBar、侧栏搜索/分组/菜单/空态/错误态/缺失事件计数、顶栏仅动态状态/队列/菜单、Inspector 概览/标签/终止确认/禁用态/健康错误、子代理只读对话框、Thread 欢迎/错误/流式/中断/长历史窗口                                         |
+| 端到端   | Playwright + Chrome/Chromium + fixture server | 草稿→换行→首条消息→GFM/代码复制→刷新恢复；流式取消→中断保留→继续；错误 toast→继续对话；审批允许（等待态/无流式指示/参数/结果/完成）/拒绝（错误卡/不执行）；搜索/复制 ID/删除确认/失效深链；超长会话标题不撑破侧栏；移动端抽屉/审批/Inspector/无溢出；浅色主题持久化与代码块；axe 扫描、跳转链接、建议填充不自动发送；**界面基调反回归**（非营销首页、无渐变、无旧金色、空闲无常驻遥测、消息头无品牌/字符计数） |
+| 后端集成 | pytest                                        | `test_local_web_ui.py`：构建产物完整性/本地资源/旧资源 404/关键契约标记；`test_local_security.py`：静态资源仍受 loopback/跨站防护；`test_local_server.py`：真实 FastAPI 托管构建产物                                                                                                                                                                                                                           |
 
 测试运行：
 
 ```bash
 pnpm test            # 67 passed（15 文件）
-pnpm e2e             # 12 passed；自动启动 fixture server 并等待 /api/health
+pnpm e2e             # 13 passed；自动启动 fixture server 并等待 /api/health
 ```
 
 E2E fixture 的设计：
@@ -189,21 +216,25 @@ E2E fixture 的设计：
 
 - Vite `base` 在生产为 `/static/`，开发为 `/`；`build.outDir = ../src/bookfriend/local/web`，`emptyOutDir: true`，生成 `index.html`、`favicon.svg`、`assets/index-<hash>.js` 与 `assets/index-<hash>.css`。**构建产物提交进仓库**（Playwright 与 Python 测试直接托管它们，安装后无需 Node）。
 - `index.html` 中 favicon 经 `%BASE_URL%` 解析为 `/static/favicon.svg`；FastAPI 的 `/static` 挂载指向 `web/` 根，根路由 `/` 返回 `index.html`。
-- 实测构建体积（2026-12-19）：JS 865.92 KB（gzip 262.93 KB）、CSS 54.92 KB（gzip 11.23 KB）。应用是本地单页工作台，React 19 + Radix + react-markdown/highlight.js 形成单个依赖较重的块；本地回环加载无网络延迟，暂不做路由级拆包。`vite.config.ts` 将 chunk 警告阈值设为 1 MB 并据此记录预算；若超过需拆分 Markdown/highlight 或改为按需加载，而不是静默忽略。
+- 实测构建体积（2026-12-19 本轮重做后）：JS 844.83 KB（gzip 257.04 KB）、CSS 46.54 KB（gzip 10.04 KB）。应用是本地单页工作台，React 19 + Radix + react-markdown/highlight.js 形成单个依赖较重的块；本地回环加载无网络延迟，暂不做路由级拆包。`vite.config.ts` 将 chunk 警告阈值设为 1 MB 并据此记录预算；若超过需拆分 Markdown/highlight 或改为按需加载，而不是静默忽略。
 - `npm`/`pnpm` 锁文件为 `frontend/pnpm-lock.yaml`；CI 使用 `pnpm install --frozen-lockfile`，构建后 `git diff --exit-code -- ../src/bookfriend/local/web` 检查产物是否与源码同步。
 - Python wheel 通过 `pyproject.toml` 的 `package-data = ["web/*", "web/assets/*"]` 打包静态资源；轮子实测包含 `index.html`、`favicon.svg`、JS 与 CSS。
 - 后端 `create_app` 在 `web/` 缺失时返回安装提示 JSON（开发态无构建产物时不会崩溃）。
 
 ## 借鉴与取舍（成熟项目参考）
 
-| 来源                                                                          | 借鉴                                                                                           | 未照搬                                                                                  |
-| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| [Vercel chatbot](https://github.com/vercel/chatbot)                           | 工具卡折叠/自动展开、侧栏会话分组与搜索、贴底滚动与“新消息”提示、Playwright 配置结构           | Next.js/AI SDK 依赖与云端模型网关；本地工具链与 FastAPI 契约不同                        |
-| [assistant-ui](https://www.assistant-ui.com/docs)                             | 审批卡片停在输入区上方、resumable stream 的快照+增量思路、滚动锚点与草稿恢复的交互模型         | 其运行时/消息原语与 React Server Components 假设；本项目保留自己的纯 reducer/SSE 控制器 |
-| [LibreChat](https://github.com/danny-avila/LibreChat)                         | 审批/工具调用分级与风险徽章、设置与主题切换的可访问实现、Mock LLM 式 E2E 思路                  | 多用户/账号/网关体系与本分支定位冲突；不引入其 Redux/Recoil 状态                        |
-| [LobeHub DESIGN.md](https://github.com/lobehub/lobe-chat/blob/main/DESIGN.md) | 语义 token、4px 栅格、focus-visible、减少动效、明暗双主题的对比度纪律                          | 设计 token 数值与本项目“ink & paper”配色不同；不复制其品牌资产                          |
-| [Open WebUI](https://github.com/open-webui/open-webui)                        | Vite 构建 + FastAPI 托管静态资源的本地交付方式、Markdown 安全渲染的注意事项（图片/链接白名单） | Svelte 实现与多用户/插件生态；本项目用 React + 自有 sanitizer 策略                      |
-| [Continue](https://github.com/continuedev/continue)                           | 工具调用/结果的专用卡片（diff、终端、文件读取等）与可展开详情的信息密度                        | IDE/编码代理功能（shell/PTY/apply_patch 等）不属于本分支通用内核                        |
+| 来源                                                                                           | 借鉴                                                                                                                 | 未照搬                                                                                  |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| [Vercel chatbot](https://github.com/vercel/chatbot)                                            | 工具卡折叠/自动展开、侧栏会话分组与搜索、贴底滚动与“新消息”提示、Playwright 配置结构                                 | Next.js/AI SDK 依赖与云端模型网关；本地工具链与 FastAPI 契约不同                        |
+| [assistant-ui](https://www.assistant-ui.com/docs)                                              | 审批卡片停在输入区上方、resumable stream 的快照+增量思路、滚动锚点与草稿恢复的交互模型                               | 其运行时/消息原语与 React Server Components 假设；本项目保留自己的纯 reducer/SSE 控制器 |
+| [LibreChat](https://github.com/danny-avila/LibreChat)                                          | 审批/工具调用分级与风险徽章、设置与主题切换的可访问实现、Mock LLM 式 E2E 思路                                        | 多用户/账号/网关体系与本分支定位冲突；不引入其 Redux/Recoil 状态                        |
+| [LobeHub DESIGN.md](https://github.com/lobehub/lobe-chat/blob/main/DESIGN.md)                  | 语义 token、4px 栅格、focus-visible、减少动效、明暗双主题的对比度纪律                                                | 设计 token 数值与本项目的中性石墨/纸白配色不同；不复制其品牌资产                        |
+| [Open WebUI](https://github.com/open-webui/open-webui)                                         | Vite 构建 + FastAPI 托管静态资源的本地交付方式、Markdown 安全渲染的注意事项（图片/链接白名单）                       | Svelte 实现与多用户/插件生态；本项目用 React + 自有 sanitizer 策略                      |
+| [Continue](https://github.com/continuedev/continue)                                            | 工具调用/结果的专用卡片（diff、终端、文件读取等）与可展开详情的信息密度                                              | IDE/编码代理功能（shell/PTY/apply_patch 等）不属于本分支通用内核                        |
+| [LLM UI Smells（BIREP/GIGAZINE）](https://gigazine.net/gsc_news/en/20261208-llm-ui-smells)     | 装饰/遥测/文案的 checklist：动态才显示徽章、去掉 eyebrow、清理上下文泄漏、避免营销腔                                 | 不照搬其示例配色；本项目的“本地单用户/审批/恢复”事实仍按功能需要保留                    |
+| [ai-design-tells](https://pypi.org/project/ai-design-tells/)                                   | 27 条 tell 作为设计审计提醒；主按钮圆角/近黑底色/字号下限等 measured norms；强调“低分只是没有机器默认，不等于好设计” | 不引入其检测器、评分或外部字体；按本地工具语境取舍，不把“避免 AI 味”本身变成新的模板    |
+| [Linear 设计刷新](https://linear.app/now/behind-the-latest-design-refresh)                     | 侧栏更安静、紧凑 Tab、更少图标、更轻边框；不争夺未挣得的注意力                                                       | 不复制其品牌/产品布局；仅借鉴信息层级与克制原则                                         |
+| [Systra：vibe coding without AI slop](https://systra.tools/guides/vibe-coding-without-ai-slop) | 无约束生成会收敛到“平均设计”；用显式 token、规则与检查防止渐变/hero/等宽卡片墙                                       | 不把规则写成泛化口号；以本项目 token、E2E 与截图验证落地                                |
 
 核心判断：**交互模式学成熟产品，状态与传输自己实现**，以便与本地 FastAPI/SSE/审批/恢复语义严格对齐；不引入 TUI、IDE 或插件系统能力。
 
@@ -219,13 +250,15 @@ E2E fixture 的设计：
 - SSE 断开期间 composer 禁用；这段时间服务端若发生快速错误，恢复连接后的 snapshot 不包含临时 error 帧（视图仍会显示用户消息与空闲状态）；这是有意选择“禁止在断线窗口发送”的剩余边界。
 - 仅中文界面（`lang="zh-CN"`），未做多语言框架；未提供 PWA/离线缓存；不声明支持旧版浏览器（依赖现代 Chromium/Firefox/Safari）。
 - 自动 E2E 只使用脚本化 fixture 模型；真实 MiMo/DeepSeek 验收需要本地 `.env` 并手工执行（记录见验证文档），不进入 CI 或自动测试。
-- 单包体积 ~866 KB（gzip ~263 KB）；本地离线加载可接受，但若继续增加编辑器/Mermaid 等重依赖，应拆包。
+- 单包体积 ~845 KB（gzip ~257 KB）；本地离线加载可接受，但若继续增加编辑器/Mermaid 等重依赖，应拆包。
 
 ## 截图
 
-截图由真实 Chrome 对构建产物拍摄，内容来自本地真实模型（MiMo）验收会话；未使用设计稿或合成图。文件在 `docs/screenshots/`：
+截图由真实 Chrome 对构建产物拍摄，内容来自本地真实模型（MiMo `mimo-v2.6-flash`）验收会话；未使用设计稿或合成图。`desktop-welcome-dark.png` 为空会话首屏；`desktop-chat-dark.png` / `desktop-light.png` / `mobile-chat.png` 为简短 Markdown 对话；`desktop-approval-dark.png` / `mobile-approval.png` 为真实 `save_note` 待审批状态；`desktop-inspector.png` 为该对话的运行状态面板。文件在 `docs/screenshots/`：
 
-![桌面端深色对话与工具审批](../docs/screenshots/desktop-chat-dark.png)
+![空状态（深色）](../docs/screenshots/desktop-welcome-dark.png)
+
+![桌面端深色对话](../docs/screenshots/desktop-chat-dark.png)
 
 ![审批区与工具卡](../docs/screenshots/desktop-approval-dark.png)
 

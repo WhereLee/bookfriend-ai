@@ -45,11 +45,9 @@ test.describe("对话、Markdown 与流式", () => {
     await copyButton.click();
     await expect(assistant.getByRole("button", { name: "已复制代码" })).toBeVisible();
 
-    const activeSession = page
-      .locator(".sidebar-canvas .session-item")
-      .filter({ hasText: "第一行" });
-    await expect(activeSession).toHaveAttribute("aria-current", "page");
-    await expect(activeSession).toContainText("事件");
+    const activeSession = page.locator('.sidebar-canvas .session-item[aria-current="page"]');
+    await expect(activeSession).toContainText("第一行");
+    await expect(activeSession).not.toContainText("事件");
 
     expect(errors).toEqual([]);
     await page.reload();
@@ -58,9 +56,9 @@ test.describe("对话、Markdown 与流式", () => {
     });
     await expect(page.locator("article.message.user")).toContainText("第一行");
     await expect(page.locator("article.message.assistant")).toContainText("本地工作台示例回复");
-    await expect(
-      page.locator(".sidebar-canvas .session-item").filter({ hasText: "第一行" }),
-    ).toHaveAttribute("aria-current", "page");
+    await expect(page.locator('.sidebar-canvas .session-item[aria-current="page"]')).toContainText(
+      "第一行",
+    );
     expect(errors).toEqual([]);
   });
 
@@ -75,7 +73,7 @@ test.describe("对话、Markdown 与流式", () => {
     await expect(toast).toContainText("fixture 模拟服务错误");
     await expect(toast).toContainText("SERVER");
     await expect(page.locator("article.message.user").last()).toContainText("请触发错误");
-    await expect(page.locator(".topbar [role=status]")).toContainText("空闲");
+    await expect(page.locator(".topbar")).toHaveAttribute("data-thread-state", "idle");
     await expect(page.locator(COMPOSER)).toBeEnabled();
 
     await sendMessage(page, "后续正常消息");
