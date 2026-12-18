@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 
@@ -70,8 +71,12 @@ def test_health_and_session_api(tmp_path: Path) -> None:
         page = client.get("/")
         assert page.status_code == 200
         assert "Local Harness" in page.text
-        assert client.get("/static/app.js").status_code == 200
-        assert client.get("/static/styles.css").status_code == 200
+        js_asset = re.search(r'src="(/static/assets/[^"]+\.js)"', page.text)
+        css_asset = re.search(r'href="(/static/assets/[^"]+\.css)"', page.text)
+        assert js_asset is not None
+        assert css_asset is not None
+        assert client.get(js_asset.group(1)).status_code == 200
+        assert client.get(css_asset.group(1)).status_code == 200
 
         health = client.get("/api/health").json()
         assert health["ok"] is True

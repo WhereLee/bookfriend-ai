@@ -1,0 +1,5 @@
+# Generated frontend bundles can contain literal trailing spaces inside string
+# literals (e.g. highlight.js grammar data); keep source whitespace checks on
+# everything else and mark these paths as generated for review tooling.
+src/bookfriend/local/web/assets/* -whitespace linguist-generated=true
+src/bookfriend/local/web/index.html linguist-generated=true

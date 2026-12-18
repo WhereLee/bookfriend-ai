@@ -1,0 +1,222 @@
+import type {
+  ApiErrorEnvelope,
+  ApprovalDecision,
+  CancelResult,
+  CompactResult,
+  HealthPayload,
+  KillJobResult,
+  ResolveApprovalResult,
+  ResumeResult,
+  SendMessageResult,
+  SessionSummary,
+  SessionView,
+  SessionsPayload,
+  SubagentDetail,
+} from "./types";
+
+export interface ApiErrorOptions {
+  code: string;
+  status: number;
+  retryable: boolean;
+  cause?: unknown;
+}
+
+export class ApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly retryable: boolean;
+
+  constructor(message: string, options: ApiErrorOptions) {
+    super(message, { cause: options.cause });
+    this.name = "ApiError";
+    this.code = options.code;
+    this.status = options.status;
+    this.retryable = options.retryable;
+  }
+}
+
+export function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === "AbortError") ||
+    (error instanceof Error && error.name === "AbortError")
+  );
+}
+
+export function toApiError(error: unknown): ApiError {
+  if (error instanceof ApiError) return error;
+  if (error instanceof Error) {
+    return new ApiError(error.message || "请求失败", {
+      code: "UNKNOWN_ERROR",
+      status: 0,
+      retryable: false,
+      cause: error,
+    });
+  }
+  return new ApiError("请求失败", {
+    code: "UNKNOWN_ERROR",
+    status: 0,
+    retryable: false,
+    cause: error,
+  });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function errorFromEnvelope(status: number, body: unknown, fallbackText: string): ApiError {
+  const envelope: ApiErrorEnvelope = isRecord(body) ? body : {};
+  const detail =
+    typeof envelope.detail === "string" && envelope.detail.trim()
+      ? envelope.detail.trim()
+      : undefined;
+  const nested = isRecord(envelope.error) ? envelope.error : undefined;
+  const message =
+    detail ??
+    (typeof nested?.message === "string" && nested.message.trim()
+      ? nested.message.trim()
+      : undefined) ??
+    fallbackText ??
+    `请求失败（HTTP ${status}）`;
+  return new ApiError(message, {
+    code: typeof nested?.code === "string" && nested.code ? nested.code : `HTTP_${status}`,
+    status,
+    retryable: nested?.retryable === true,
+  });
+}
+
+export interface ApiRequestOptions extends Omit<RequestInit, "body"> {
+  body?: unknown;
+  signal?: AbortSignal;
+}
+
+export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+  const { body, headers, signal, ...rest } = options;
+  const requestHeaders = new Headers(headers);
+  if (!requestHeaders.has("Accept")) requestHeaders.set("Accept", "application/json");
+  let requestBody: BodyInit | undefined;
+  if (body !== undefined) {
+    requestHeaders.set("Content-Type", "application/json");
+    requestBody = JSON.stringify(body);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...rest,
+      body: requestBody,
+      headers: requestHeaders,
+      signal,
+      credentials: "same-origin",
+    });
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    throw new ApiError("无法连接本地服务，请确认服务仍在运行。", {
+      code: "NETWORK_ERROR",
+      status: 0,
+      retryable: true,
+      cause: error,
+    });
+  }
+
+  if (response.status === 204) return undefined as T;
+
+  let text = "";
+  try {
+    text = await response.text();
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    throw new ApiError("读取本地服务响应失败。", {
+      code: "RESPONSE_READ_ERROR",
+      status: response.status,
+      retryable: true,
+      cause: error,
+    });
+  }
+
+  let parsed: unknown = undefined;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch (error) {
+      if (!response.ok) {
+        throw errorFromEnvelope(response.status, undefined, text.slice(0, 300));
+      }
+      throw new ApiError("本地服务返回了无法解析的响应。", {
+        code: "INVALID_RESPONSE",
+        status: response.status,
+        retryable: false,
+        cause: error,
+      });
+    }
+  }
+
+  if (!response.ok) {
+    throw errorFromEnvelope(response.status, parsed, text.slice(0, 300));
+  }
+  return parsed as T;
+}
+
+function sessionPath(sessionId: string, suffix = ""): string {
+  return `/api/sessions/${encodeURIComponent(sessionId)}${suffix}`;
+}
+
+export const api = {
+  health: (signal?: AbortSignal) => apiRequest<HealthPayload>("/api/health", { signal }),
+
+  listSessions: (signal?: AbortSignal) =>
+    apiRequest<SessionsPayload>("/api/sessions", { signal }).then(
+      (payload) => payload.sessions ?? [],
+    ),
+
+  createSession: (title = "", signal?: AbortSignal) =>
+    apiRequest<SessionView>("/api/sessions", {
+      method: "POST",
+      body: { title },
+      signal,
+    }),
+
+  getSession: (sessionId: string, signal?: AbortSignal) =>
+    apiRequest<SessionView>(sessionPath(sessionId), { signal }),
+
+  deleteSession: (sessionId: string) =>
+    apiRequest<void>(sessionPath(sessionId), { method: "DELETE" }),
+
+  sendMessage: (sessionId: string, text: string, signal?: AbortSignal) =>
+    apiRequest<SendMessageResult>(sessionPath(sessionId, "/messages"), {
+      method: "POST",
+      body: { text },
+      signal,
+    }),
+
+  cancel: (sessionId: string) =>
+    apiRequest<CancelResult>(sessionPath(sessionId, "/cancel"), { method: "POST" }),
+
+  resume: (sessionId: string) =>
+    apiRequest<ResumeResult>(sessionPath(sessionId, "/resume"), { method: "POST" }),
+
+  compact: (sessionId: string) =>
+    apiRequest<CompactResult>(sessionPath(sessionId, "/compact"), {
+      method: "POST",
+    }),
+
+  resolveApproval: (sessionId: string, approvalId: string, decision: ApprovalDecision) =>
+    apiRequest<ResolveApprovalResult>(
+      sessionPath(sessionId, `/approvals/${encodeURIComponent(approvalId)}`),
+      { method: "POST", body: { decision } },
+    ),
+
+  getSubagent: (sessionId: string, childId: string, signal?: AbortSignal) =>
+    apiRequest<SubagentDetail>(
+      sessionPath(sessionId, `/subagents/${encodeURIComponent(childId)}`),
+      { signal },
+    ),
+
+  killJob: (sessionId: string, jobId: string, reason = "user") =>
+    apiRequest<KillJobResult>(sessionPath(sessionId, `/jobs/${encodeURIComponent(jobId)}/kill`), {
+      method: "POST",
+      body: { reason },
+    }),
+};
+
+export type SessionList = SessionSummary[];

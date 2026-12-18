@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -110,19 +111,39 @@ def test_index_and_static_are_loopback_only(tmp_path: Path) -> None:
         runtime.close()
 
 
-def test_web_ui_uses_resume_and_server_derived_compaction_threshold(
+def test_frontend_assets_keep_loopback_guards_and_server_derived_state(
     tmp_path: Path,
 ) -> None:
     runtime, client = _client(tmp_path)
     try:
         index = client.get("/")
         assert index.status_code == 200
-        assert 'id="resume"' in index.text
-        script = client.get("/static/app.js")
+        assets = re.findall(r'(?:src|href)="(/static/[^"]+)"', index.text)
+        assert assets
+        for asset in assets:
+            assert client.get(asset).status_code == 200
+            assert (
+                client.get(asset, headers={"host": "evil.example"}).status_code
+                == 421
+            )
+            assert (
+                client.get(
+                    asset, headers={"sec-fetch-site": "cross-site"}
+                ).status_code
+                == 403
+            )
+        script_path = next(asset for asset in assets if asset.endswith(".js"))
+        script = client.get(script_path)
         assert script.status_code == 200
-        assert "compactThresholdTokens" in script.text
-        assert "resumeSession" in script.text
-        assert "message.liveText" in script.text
-        assert "percent >= 75" not in script.text
+        js = script.text
+        for marker in (
+            "compactThresholdTokens",
+            "needsResume",
+            "pendingInputs",
+            "interruptedDraft",
+            "contextTokens",
+        ):
+            assert marker in js, marker
+        assert "percent >= 75" not in js
     finally:
         runtime.close()

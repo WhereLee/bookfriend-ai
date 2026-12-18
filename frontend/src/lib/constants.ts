@@ -1,0 +1,15 @@
+export const MESSAGE_WINDOW = 200;
+export const COMPOSER_MAX_HEIGHT = 220;
+export const SCROLL_PIN_THRESHOLD = 96;
+export const SIDEBAR_BREAKPOINT = 1024;
+export const INSPECTOR_BREAKPOINT = 1280;
+export const EVENT_REFRESH_MS = 60;
+export const SESSION_SEARCH_DEBOUNCE_MS = 80;
+export const MAX_TOASTS = 4;
+export const TOOLTIP_DELAY_MS = 350;
+export const STORAGE_PREFIX = "local-harness:";
+export const THEME_STORAGE_KEY = `${STORAGE_PREFIX}theme`;
+export const DRAFT_STORAGE_PREFIX = `${STORAGE_PREFIX}draft:`;
+export const INSPECTOR_STORAGE_KEY = `${STORAGE_PREFIX}inspector-open`;
+export const SSE_RECONNECT_BASE_MS = 1000;
+export const SSE_RECONNECT_MAX_MS = 8000;

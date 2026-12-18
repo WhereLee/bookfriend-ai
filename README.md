@@ -26,10 +26,22 @@ bookfriend --host 127.0.0.1 --port 8000
 
 健康检查：`GET /api/health`。没有配置模型 key 时服务仍可启动，页面会提示配置模型，消息提交返回 503；但一旦提供了 key/base URL，就必须同时声明模型能力。
 
+页面使用仓库中已提交的构建产物，**运行时不依赖 Node**。只有修改前端源码时才需要 Node >= 22.12 与 pnpm 11：
+
+```bash
+cd frontend
+pnpm install
+pnpm dev          # 开发服务器 http://127.0.0.1:5173，/api 代理到 127.0.0.1:8000
+pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源码一起提交）
+```
+
+前端工程、交互、设计系统与测试说明见 [frontend/README.md](frontend/README.md)。
+
 ## 这个分支是什么
 
 - **本地单用户**：一个进程、一份本地数据目录、一台机器的一个用户；没有账号、JWT、租户、归属、网关签名、quota、计费、套餐，也没有每用户/全局并发额度。
-- **网页当前端**：FastAPI 提供本地会话/消息/SSE 接口，并提供独立的轻量网页 UI；不复用旧前端代码或旧 `V1-06` 契约。
+- **网页前端工作台**：FastAPI 提供本地会话/消息/SSE 接口；前端是 `frontend/` 下的独立 React 19 + TypeScript + Vite + Tailwind CSS 4 工程，构建产物由 FastAPI 从 `/static` 托管；不复用旧前端代码或旧 `V1-06` 契约。
+- **前端按工程对待**：语义化 token/双主题、Radix 可访问原语、纯 reducer + SSE 控制器、Markdown 白名单安全渲染、Vitest 组件/逻辑测试、Playwright 真实浏览器 E2E 与 axe 扫描、CI 构建产物同步校验。
 - **通用 harness 在内核**：会话/事件、Agent 循环、LLM/provider、工具管线、上下文压缩、token 计量、恢复与安全边界；小说/书库等业务已移除。
 - **标准先行**：隐藏的模型窗口/压缩/工具输出/队列魔数改为显式配置、公式推导或协议常量；详见标准文档。
 
@@ -39,7 +51,11 @@ bookfriend --host 127.0.0.1 --port 8000
 |---|---|
 | `src/bookfriend/harness/` | 通用 harness：`agent`（turn/step/attempt、inbox、取消、恢复）、`session`（append-only 事件、JSONL、修复）、`projection`、`llm`（适配器、流式、工具调用、usage、重试/回退、熔断）、`tools`（registry/schema/pipeline/审批/批次/输出预算/presentation）、`compaction`（压缩/裁剪/摘要/证据/pinned brief）、`context`（system prompt/动态上下文）、`meter`（token 估算）、`standards.py`（集中策略）、`domain`、`jobs`/`subagent`（本地已接入的编排模块） |
 | `src/bookfriend/local/` | 本地运行壳：`config.py`（校验与有效模型包络）、`runtime.py`（会话/Agent 生命周期/SSE/恢复/编排装配）、`approval.py`（网页审批 broker）、`instructions.py`（`AGENTS.md`/指令加载）、`presentation.py`（工具卡片/usage/中断草稿视图派生）、`server.py`（HTTP/SSE/安全边界）、`web/`（独立本地网页前端） |
+| `frontend/` | 前端工程源码（React 19 + TypeScript 5.9 + Vite 8 + Tailwind CSS 4 + Radix UI + TanStack Query）；Vitest/Testing Library 单测、Playwright E2E + axe、fixture server；**构建产物写入 `src/bookfriend/local/web/`** |
+| `src/bookfriend/local/web/` | 提交进仓库的前端构建产物：`index.html`、`favicon.svg`、`assets/index-<hash>.js|css`；不要手改，改 `frontend/` 后 `pnpm build` |
 | `docs/harness-standards.md` | 标准、公式、默认值、数字迁移表、已知边界 |
+| `docs/harness-verification.md` | 自动测试结果、真实模型/浏览器验收、性能基线与未覆盖边界 |
+| `docs/screenshots/` | 构建产物在真实 Chrome 下的桌面/移动端/主题截图 |
 | `tests/` | 通用 harness 测试 + 本地运行时/接口/安全/SSE/恢复测试 |
 | `.env.example` | 实际生效的本地配置示例 |
 
@@ -51,13 +67,13 @@ bookfriend --host 127.0.0.1 --port 8000
 - 模型能力必须显式：`HARNESS_CONTEXT_WINDOW`、`HARNESS_MAX_OUTPUT_TOKENS`。主/备用路由都配置时取保守包络，压缩阈值、保留量、摘要上限、剪枝/证据/工具输出预算由标准公式推导（见标准文档第 2 节）。
 - 上下文超过阈值时自动压缩；也可 `POST /api/sessions/{id}/compact` 手动触发。压缩是上下文治理，不是花费限制；摘要上限默认等于模型输出上限，不再写死 2048；headroom 默认 0，不再写死 65536。
 - 摘要采用结构化暖前缀（system + 消息 + 工具 schema），超出预算时回退扁平 transcript；首个任务 brief 在不超过保留预算时 pinned；工具证据有派生预算；pending 输入在持久化前参与预压缩。
-- 工具输出进入历史前受 token 预算约束；完整输出落盘到 `<HARNESS_DATA_DIR>/artifacts/`，事件记录 `truncated/originalTokens/omittedChars/spillPath`。工具声明 `read_only/idempotent/destructive/open_world/requires_approval`，默认仅只读工具与本地编排/控制工具无需审批；其余非只读工具在网页审批面板等待“允许一次/拒绝”，未注入审批 provider 时 pipeline 侧 fail-closed。工具可通过 `present_call/present_result/presentation_meta` 提供 `callView/resultView/meta`，网页渲染为工具卡片（diff/read/search/terminal/web/generic）。
+- 工具输出进入历史前受 token 预算约束；完整输出落盘到 `<HARNESS_DATA_DIR>/artifacts/`，事件记录 `truncated/originalTokens/omittedChars/spillPath`。工具声明 `read_only/idempotent/destructive/open_world/requires_approval`，默认仅只读工具与本地编排/控制工具无需审批；其余非只读工具在网页审批区（停靠 Composer 上方）等待“允许一次/拒绝”，未注入审批 provider 时 pipeline 侧 fail-closed。工具可通过 `present_call/present_result/presentation_meta` 提供 `callView/resultView/meta`，网页渲染为工具卡片（diff/read/search/terminal/web/generic）。
 - 指令文件：启动时按 `HARNESS_INSTRUCTIONS_FILES` 加载到 system prompt 的 `local-instructions` section；为空自动发现工作目录 `AGENTS.md`（缺失跳过），`off` 禁用；显式文件缺失/非 UTF-8/超 `HARNESS_INSTRUCTIONS_MAX_BYTES` 启动失败；修改后需重启。
 - 本地编排已接入：`jobs` 与 `subagent` 默认启用，模型可用 `subagent` 委派/控制子代理，用 `job_list/job_output/job_kill` 查看/终止后台任务；子代理会话隐藏在主列表，只读记录从父会话查看；后台任务由 domain/上层通过 `runtime.jobs.start` 或工具启动。
 - 恢复是显式的：关闭/崩溃后，未完成或排队的输入显示为 `pendingInputs`/`needsResume`；`POST /resume` 继续；空闲且有 pending 时发送新消息返回 409 `PENDING_INPUTS`。运行中再发消息进入队列。流式增量持久化到事件文件；运行中重连用 snapshot 的 `liveText` 续接；取消/关闭产生的半成品以中断消息呈现，硬崩溃后的 `assistant/stream` 半成品经 repair 后由 `interruptedDraft` 重放，UI 标为“已中断的回复（未完成）”，不会冒充正常完成消息。
 - 步数/工具次数/单轮时间都是可选上层配置，默认关闭（`AgentOptions.max_steps=None`、`max_tool_calls=None`、`turn_time_budget_s=None`）；需要时在 `.env` 显式开启。
 - LLM 请求/流超时、重试、熔断、工具超时、取消属于运行时自保，默认保留；终端错误（AUTH/QUOTA/无效请求/内容拒绝/上下文溢出等）默认不自动回退到备用路由。
-- token/usage 计量用于本机展示与诊断；会话视图 `usage` 汇总调用/token/缓存/推理，运行状态面板同时展示 provider 熔断快照与计数；没有 24M 或其他单轮累计 token 预算，没有配额扣费。
+- token/usage 计量用于本机展示与诊断；会话视图 `usage` 汇总调用/token/缓存/推理，运行状态 Inspector 同时展示 provider 熔断快照与计数；没有 24M 或其他单轮累计 token 预算，没有配额扣费。
 - 同一会话的 turn 由 harness 串行执行，允许 follow-up 排队；SSE 每订阅者有界队列是内存保护，不是用户并发准入。
 
 ### 本地 API（供网页前端）
@@ -75,6 +91,22 @@ bookfriend --host 127.0.0.1 --port 8000
 - 错误响应统一包含 `detail` 字符串和 `error: {code, message, retryable}`；HTTP 状态映射见标准文档第 6 节。
 
 安全边界：服务只监听 loopback；校验 Host、Origin、`Sec-Fetch-Site`；请求体默认上限 8 MiB；跨站请求/非 loopback Host 被拒绝。浏览器打开 <http://127.0.0.1:8000>，不要通过反向代理暴露。
+
+## 网页工作台（前端工程）
+
+构建产物在 `src/bookfriend/local/web/`，源码在 `frontend/`；完整工程说明、设计系统、借鉴来源与维护清单见 [frontend/README.md](frontend/README.md)。
+
+- **信息架构**：左侧会话栏（搜索/分组/状态/更多菜单/健康卡/主题）＋ 对话列（顶栏状态、上下文占用、停止、压缩、消息流、审批区、草稿/恢复条、Composer）＋ 可折叠运行状态 Inspector（概览/子代理/任务；宽屏侧栏、窄屏右侧抽屉）。
+- **对话行为**：懒创建草稿（首条消息才建会话）、会话深链 `#<sessionId>`、逐会话本地草稿、IME 安全 `Enter`/`Shift+Enter`/`Ctrl+Enter`、首条消息等待 SSE `live` 的发送握手、错误/取消/显式恢复/排队语义、贴底滚动与 200 条历史窗口、中断回复与 `interruptedDraft` 统一标记、Markdown/代码复制/思考过程折叠/工具卡 5 种视图（generic/diff/read/search/terminal/web）。
+- **审批与恢复**：审批区停靠 Composer 上方，展示参数与副作用徽章，逐项允许/拒绝；等待时隐藏“正在思考”，内联工具卡保持展开并提示等待审批。`needsResume` 显式显示“恢复执行”，绝不自动 resume；运行中发送进入队列。
+- **运行状态**：模型/路由/审批模式、上下文与压缩生效值、usage 明细、provider 熔断快照、instructions 元数据、子代理容量与只读记录、任务终止；窄屏不丢功能。
+- **安全与可访问性**：`react-markdown` 不启用 `rehype-raw`、`skipHtml`、链接白名单、远程图片只渲染为链接，不使用 `dangerouslySetInnerHTML`；跳转链接、`focus-visible`、语义状态/live 区域、Radix 焦点管理、减少动效；`@axe-core/playwright` WCAG A/AA 扫描（serious/critical = 0）。
+- **测试**：Vitest 67 个 + Playwright E2E 12 个（fixture server 使用真实 FastAPI/`LocalRuntime`/SSE，只替换脚本化 LLM），覆盖 Markdown/XSS、工具卡/审批、取消/中断、恢复、错误、搜索/删除/深链、移动端、浅色主题、long-title 布局与 axe。真实 MiMo/Chrome 验收记录见 [docs/harness-verification.md](docs/harness-verification.md)。
+- **构建**：`pnpm build` 生成 hashed 资源（实测 JS 约 866 KB / gzip 263 KB，CSS 约 55 KB / gzip 11 KB）；CI 用 `git diff --exit-code` 校验构建产物与源码同步；wheel 打包 `web/*` 与 `web/assets/*`。
+
+![桌面端对话](docs/screenshots/desktop-chat-dark.png)
+
+![审批区与工具卡](docs/screenshots/desktop-approval-dark.png)
 
 ## 长文本边界：五百万字以内
 
@@ -135,12 +167,19 @@ bookfriend --host 127.0.0.1 --port 8000
 python -m pytest tests -q
 ruff check src/bookfriend tests
 python -m compileall -q src tests
-node --check src/bookfriend/local/web/app.js
+
+cd frontend
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm format:check
+pnpm build
+pnpm e2e
 ```
 
-当前共 682 个测试，全部使用 scripted/fake LLM 或本机回环假 provider，不调用真实付费 API；不连接 Java 或旧前端。真实 uvicorn SSE 测试在本机回环端口启动，不访问外网。真实模型/浏览器验证需配置 `.env` 后手工进行。
+当前共 **683 个 Python 测试**（`tests/`）与 **67 个前端单元/组件测试 + 12 个 Playwright E2E**；全部使用 scripted/fake LLM、本机回环假 provider 或前端脚本化 fixture server，不调用真实付费 API；不连接 Java 或旧前端。真实 uvicorn SSE 测试在本机回环端口启动，不访问外网。真实模型/浏览器验证需配置 `.env` 后手工进行。
 
-覆盖范围：标准/公式、配置 fail-fast、CJK 计量、压缩/pinned brief/暖前缀/pending 预压缩、工具输出/spill/domain 契约、工具卡片与 usage/熔断视图、网页审批与真实 SSE 审批流、instructions 加载、本地 jobs/subagent 与子代理审批路由、恢复/pending/resume/中断草稿重放、标题/列表/坏文件隔离、紧凑错误映射、Host/Origin/body 安全、有界 SSE 与真实 uvicorn 流；新增本机真实 HTTP 故障矩阵（重试/回退/超时/取消/截断/上下文超限/max-steps/max-tokens）与 10k 事件规模预算。标准与测试的对应关系见标准文档第 11 节；真实 MiMo/DeepSeek/Chrome 验收结果与未覆盖边界见验证文档。
+覆盖范围：标准/公式、配置 fail-fast、CJK 计量、压缩/pinned brief/暖前缀/pending 预压缩、工具输出/spill/domain 契约、工具卡片与 usage/熔断视图、网页审批与真实 SSE 审批流、instructions 加载、本地 jobs/subagent 与子代理审批路由、恢复/pending/resume/中断草稿重放、标题/列表/坏文件隔离、紧凑错误映射、Host/Origin/body 安全、有界 SSE 与真实 uvicorn 流；本机真实 HTTP 故障矩阵（重试/回退/超时/取消/截断/上下文超限/max-steps/max-tokens）与 10k 事件规模预算；前端工程另覆盖构建产物托管/本地资源边界、XSS/URL 白名单、工具卡/审批/恢复/取消/长历史/主题/移动端/axe。标准与测试的对应关系见标准文档第 11 节；真实 MiMo/DeepSeek/Chrome 验收结果与未覆盖边界见验证文档。
 
 ## 后续
 

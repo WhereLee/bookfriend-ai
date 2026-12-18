@@ -1,0 +1,745 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, RefreshCw } from "lucide-react";
+
+import { api, toApiError } from "@/api/client";
+import { BrandMark } from "@/components/BrandMark";
+import { ConfirmDialog } from "@/components/ui/AlertDialog";
+import { Button } from "@/components/ui/Button";
+import { Spinner } from "@/components/ui/Spinner";
+import { useToast } from "@/components/ui/Toast";
+import { ApprovalTray } from "@/components/tool/ApprovalTray";
+import { Inspector, type InspectorTab } from "@/features/runtime/Inspector";
+import { SubagentDialog } from "@/features/runtime/SubagentDialog";
+import { MobileSidebar, Sidebar } from "@/features/sessions/Sidebar";
+import { Topbar } from "@/features/sessions/Topbar";
+import { Composer } from "@/features/thread/Composer";
+import { PendingInputsBar } from "@/features/thread/PendingInputsBar";
+import { Thread } from "@/features/thread/Thread";
+import { useThread } from "@/features/thread/useThread";
+import { useDraft } from "@/hooks/useDraft";
+import { useIsDesktop, useIsWide } from "@/hooks/useMediaQuery";
+import { useTheme } from "@/hooks/useTheme";
+import { copyText } from "@/lib/clipboard";
+import { INSPECTOR_STORAGE_KEY } from "@/lib/constants";
+import { draftKey, readBoolean, writeStorage } from "@/lib/storage";
+
+interface DeleteTarget {
+  id: string;
+  title: string;
+  running: boolean;
+}
+
+function readHash(): string | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.location.hash.replace(/^#\/?/, "");
+  if (!raw) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function writeHash(sessionId: string | null): void {
+  if (typeof window === "undefined") return;
+  const url = sessionId
+    ? `#${encodeURIComponent(sessionId)}`
+    : `${window.location.pathname}${window.location.search}`;
+  window.history.replaceState(null, "", url);
+}
+
+function focusComposer(delayMs = 0): void {
+  const focus = () => {
+    const input = document.getElementById("composer-input");
+    if (input instanceof HTMLTextAreaElement) input.focus();
+  };
+  window.requestAnimationFrame(focus);
+  if (delayMs > 0) window.setTimeout(focus, delayMs);
+}
+
+function BootScreen() {
+  return (
+    <div
+      className="chat-canvas text-fg flex min-h-dvh flex-col items-center justify-center gap-4 px-6"
+      role="status"
+      aria-live="polite"
+    >
+      <BrandMark size="lg" />
+      <div className="text-center">
+        <div className="text-[15px] font-semibold tracking-[-0.01em]">Local Harness</div>
+        <div className="text-fg-muted mt-1 text-xs">本地单用户 Agent 工作台</div>
+      </div>
+      <Spinner label="正在连接本地服务…" />
+    </div>
+  );
+}
+
+function BootError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="bg-canvas text-fg flex min-h-dvh items-center justify-center px-4 py-10">
+      <div
+        role="alert"
+        className="border-danger/30 bg-surface w-full max-w-md rounded-2xl border p-5 shadow-[var(--shadow-modal)]"
+      >
+        <AlertTriangle aria-hidden="true" className="text-danger size-5" />
+        <h1 className="text-fg mt-3 text-base font-semibold">无法连接本地服务</h1>
+        <p className="text-fg-muted mt-1.5 text-sm leading-6 break-words">{message}</p>
+        <p className="text-fg-subtle mt-2 text-xs leading-5">
+          请确认本地服务仍在运行，且浏览器访问的是它正在监听的 loopback 地址与端口。
+        </p>
+        <Button variant="primary" size="sm" className="mt-4" onClick={onRetry}>
+          <RefreshCw aria-hidden="true" className="size-3.5" />
+          重试连接
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function App() {
+  const { theme, toggleTheme } = useTheme();
+  const toast = useToast();
+  const { push: pushToast } = toast;
+  const queryClient = useQueryClient();
+  const isDesktop = useIsDesktop();
+  const isWide = useIsWide();
+
+  const healthQuery = useQuery({
+    queryKey: ["health"],
+    queryFn: ({ signal }) => api.health(signal),
+    staleTime: 30_000,
+    retry: 1,
+  });
+  const sessionsQuery = useQuery({
+    queryKey: ["sessions"],
+    queryFn: ({ signal }) => api.listSessions(signal),
+    staleTime: 3_000,
+    retry: 1,
+  });
+
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [routeReady, setRouteReady] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(
+    () =>
+      (readBoolean(INSPECTOR_STORAGE_KEY) ?? false) &&
+      typeof window !== "undefined" &&
+      (window.matchMedia?.("(min-width: 1280px)").matches ?? false),
+  );
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("overview");
+  const [subagentTarget, setSubagentTarget] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [pendingSend, setPendingSend] = useState<{
+    sessionId: string;
+    text: string;
+  } | null>(null);
+  const [scrollRequest, setScrollRequest] = useState(0);
+  const sendLock = useRef(false);
+  const pendingInFlight = useRef<string | null>(null);
+
+  const controller = useThread(activeSessionId);
+  const view = controller.state.view;
+  const draft = useDraft(activeSessionId ?? "new");
+  const draftRef = useRef(draft);
+  const sessions = sessionsQuery.data ?? [];
+  const health = healthQuery.data ?? null;
+  const healthError = healthQuery.isError ? toApiError(healthQuery.error).message : null;
+  const healthLoading = healthQuery.isPending;
+  const modelConfigured = health?.modelConfigured === true;
+  const sessionsError =
+    sessionsQuery.isError && !sessionsQuery.data ? toApiError(sessionsQuery.error).message : null;
+  const activeSummary = sessions.find((session) => session.id === activeSessionId) ?? null;
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
+
+  /* eslint-disable react-hooks/set-state-in-effect -- one-shot route initialization from the sessions query */
+  useEffect(() => {
+    if (routeReady || !sessionsQuery.data) return;
+    const fromHash = readHash();
+    if (fromHash && sessionsQuery.data.some((session) => session.id === fromHash)) {
+      setActiveSessionId(fromHash);
+    } else {
+      if (fromHash) {
+        pushToast({
+          tone: "warning",
+          title: "未找到该会话",
+          message: "链接指向的会话不存在，已打开最近的会话。",
+          dedupeKey: "missing-session-hash",
+        });
+      }
+      const first = sessionsQuery.data[0];
+      setActiveSessionId(first?.id ?? null);
+      writeHash(first?.id ?? null);
+    }
+    setRouteReady(true);
+  }, [routeReady, sessionsQuery.data, pushToast]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- close the mobile sheet when the layout becomes desktop
+    if (isDesktop) setSidebarOpen(false);
+  }, [isDesktop]);
+
+  useEffect(() => {
+    writeStorage(INSPECTOR_STORAGE_KEY, String(inspectorOpen));
+  }, [inspectorOpen]);
+
+  useEffect(() => {
+    document.title = view?.title ? `${view.title} · Local Harness` : "Local Harness";
+  }, [view?.title]);
+
+  useEffect(() => {
+    if (!pendingSend) return;
+    const target = pendingSend;
+    let timeoutId: number | undefined;
+    const send = () => {
+      if (pendingInFlight.current === target.sessionId) return;
+      pendingInFlight.current = target.sessionId;
+      setPendingSend((current) => (current === target ? null : current));
+      void (async () => {
+        try {
+          await api.sendMessage(target.sessionId, target.text);
+          void queryClient.invalidateQueries({ queryKey: ["sessions"] });
+          setScrollRequest((current) => current + 1);
+        } catch (error) {
+          const apiError = toApiError(error);
+          if (activeSessionId === target.sessionId) {
+            draftRef.current.setValue(target.text);
+          } else {
+            writeStorage(draftKey(target.sessionId), target.text);
+          }
+          pushToast({
+            tone: "error",
+            title: "发送消息失败",
+            message: apiError.message,
+            detail: [
+              apiError.code,
+              apiError.retryable ? "可重试" : "",
+              apiError.status ? `HTTP ${apiError.status}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          });
+          void queryClient.invalidateQueries({ queryKey: ["sessions"] });
+        } finally {
+          sendLock.current = false;
+          pendingInFlight.current = null;
+          setSending(false);
+        }
+      })();
+    };
+    if (controller.connection === "live" && controller.state.view?.id === target.sessionId) {
+      send();
+    } else {
+      timeoutId = window.setTimeout(send, 3000);
+    }
+    return () => {
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    };
+  }, [
+    activeSessionId,
+    controller.connection,
+    controller.state.view?.id,
+    pendingSend,
+    pushToast,
+    queryClient,
+  ]);
+
+  useEffect(() => {
+    if (!routeReady) return;
+    function handleHashChange() {
+      const id = readHash();
+      if (!id) {
+        setActiveSessionId(null);
+        return;
+      }
+      const exists = (sessionsQuery.data ?? []).some((session) => session.id === id);
+      if (!exists) {
+        pushToast({
+          tone: "warning",
+          title: "未找到该会话",
+          message: "链接指向的会话不存在。",
+          dedupeKey: "missing-session-hash",
+        });
+        writeHash(activeSessionId);
+        return;
+      }
+      setActiveSessionId(id);
+      setSubagentTarget(null);
+    }
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
+  }, [routeReady, sessionsQuery.data, activeSessionId, pushToast]);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        const search = document.getElementById("session-search");
+        if (search instanceof HTMLInputElement) {
+          search.focus();
+          search.select();
+        } else {
+          setSidebarOpen(true);
+          window.setTimeout(() => {
+            const input = document.getElementById("session-search");
+            if (input instanceof HTMLInputElement) input.focus();
+          }, 90);
+        }
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  const openInspector = useCallback((tab?: InspectorTab) => {
+    if (tab) setInspectorTab(tab);
+    setInspectorOpen(true);
+    setSidebarOpen(false);
+  }, []);
+
+  const toggleInspector = useCallback(() => {
+    setInspectorOpen((current) => !current);
+  }, []);
+
+  const handleSelectSession = useCallback((sessionId: string) => {
+    setActiveSessionId(sessionId);
+    writeHash(sessionId);
+    setSubagentTarget(null);
+    setSidebarOpen(false);
+  }, []);
+
+  const handleNewChat = useCallback(() => {
+    setSidebarOpen(false);
+    if (activeSessionId === null) {
+      focusComposer(120);
+      return;
+    }
+    setActiveSessionId(null);
+    writeHash(null);
+    setSubagentTarget(null);
+    setScrollRequest((current) => current + 1);
+    focusComposer(120);
+  }, [activeSessionId]);
+
+  const handleSuggestion = useCallback(
+    (prompt: string) => {
+      draft.setValue(prompt);
+      focusComposer();
+    },
+    [draft],
+  );
+
+  const handleCopySessionId = useCallback(
+    async (sessionId: string, label = "会话 ID") => {
+      const ok = await copyText(sessionId);
+      if (ok) {
+        pushToast({
+          tone: "success",
+          message: `已复制${label}。`,
+          dedupeKey: "copy-session-id",
+        });
+      } else {
+        pushToast({
+          tone: "error",
+          message: "复制失败，请检查浏览器剪贴板权限。",
+          dedupeKey: "copy-session-id-failed",
+        });
+      }
+    },
+    [pushToast],
+  );
+
+  const requestDelete = useCallback((target: DeleteTarget) => {
+    setSidebarOpen(false);
+    setDeleteTarget(target);
+  }, []);
+
+  const handleConfirmDelete = useCallback(async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    try {
+      await api.deleteSession(deleteTarget.id);
+      const removedId = deleteTarget.id;
+      setDeleteTarget(null);
+      await queryClient.invalidateQueries({ queryKey: ["sessions"] });
+      if (removedId === activeSessionId) {
+        const remaining = (sessionsQuery.data ?? []).filter((session) => session.id !== removedId);
+        const next = remaining[0] ?? null;
+        setActiveSessionId(next?.id ?? null);
+        writeHash(next?.id ?? null);
+        setSubagentTarget(null);
+        setScrollRequest((current) => current + 1);
+      }
+      pushToast({
+        tone: "success",
+        message: "会话已删除。",
+        dedupeKey: `session-deleted:${removedId}`,
+      });
+    } catch (error) {
+      const apiError = toApiError(error);
+      pushToast({
+        tone: "error",
+        title: "删除会话失败",
+        message: apiError.message,
+        detail: [apiError.code, apiError.status ? `HTTP ${apiError.status}` : ""]
+          .filter(Boolean)
+          .join(" · "),
+      });
+    } finally {
+      setDeleting(false);
+    }
+  }, [activeSessionId, deleteTarget, deleting, pushToast, queryClient, sessionsQuery.data]);
+
+  const handleSend = useCallback(
+    async (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed || sendLock.current || sending || pendingSend) return;
+      if (!modelConfigured) return;
+      if (!activeSessionId) {
+        sendLock.current = true;
+        setSending(true);
+        try {
+          const created = await api.createSession();
+          draft.clear();
+          setActiveSessionId(created.id);
+          writeHash(created.id);
+          setSubagentTarget(null);
+          setPendingSend({ sessionId: created.id, text: trimmed });
+          void queryClient.invalidateQueries({ queryKey: ["sessions"] });
+        } catch (error) {
+          const apiError = toApiError(error);
+          sendLock.current = false;
+          setSending(false);
+          pushToast({
+            tone: "error",
+            title: "创建会话失败",
+            message: apiError.message,
+            detail: [
+              apiError.code,
+              apiError.retryable ? "可重试" : "",
+              apiError.status ? `HTTP ${apiError.status}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          });
+        }
+        return;
+      }
+      if (
+        controller.connection !== "live" ||
+        controller.state.loading ||
+        controller.state.loadError
+      ) {
+        return;
+      }
+      sendLock.current = true;
+      setSending(true);
+      const wasRunning =
+        controller.state.view?.status === "running" || Boolean(controller.state.liveText);
+      try {
+        await api.sendMessage(activeSessionId, trimmed);
+        draft.clear();
+        if (wasRunning) {
+          pushToast({
+            tone: "info",
+            message: "消息已加入队列，将在当前回合结束后处理。",
+            dedupeKey: "queued-send",
+          });
+        }
+        void queryClient.invalidateQueries({ queryKey: ["sessions"] });
+        setScrollRequest((current) => current + 1);
+      } catch (error) {
+        const apiError = toApiError(error);
+        pushToast({
+          tone: "error",
+          title: "发送消息失败",
+          message: apiError.message,
+          detail: [
+            apiError.code,
+            apiError.retryable ? "可重试" : "",
+            apiError.status ? `HTTP ${apiError.status}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        });
+        void queryClient.invalidateQueries({ queryKey: ["sessions"] });
+      } finally {
+        sendLock.current = false;
+        setSending(false);
+      }
+    },
+    [
+      activeSessionId,
+      controller.connection,
+      controller.state.liveText,
+      controller.state.loadError,
+      controller.state.loading,
+      controller.state.view,
+      draft,
+      modelConfigured,
+      pendingSend,
+      pushToast,
+      queryClient,
+      sending,
+    ],
+  );
+
+  const retryBoot = useCallback(() => {
+    void Promise.all([healthQuery.refetch(), sessionsQuery.refetch()]);
+  }, [healthQuery, sessionsQuery]);
+
+  const retryHealth = useCallback(() => {
+    void healthQuery.refetch();
+  }, [healthQuery]);
+
+  const refreshSessions = useCallback(() => {
+    void sessionsQuery.refetch();
+  }, [sessionsQuery]);
+
+  if (sessionsQuery.isError && !sessionsQuery.data) {
+    return <BootError message={toApiError(sessionsQuery.error).message} onRetry={retryBoot} />;
+  }
+  if (!routeReady || sessionsQuery.isPending || healthQuery.isPending) {
+    return <BootScreen />;
+  }
+
+  const running = view?.status === "running";
+  const needsResume = view?.needsResume === true;
+  const approvalCount = view?.pendingApprovals?.length ?? 0;
+  const pendingInputs = view?.pendingInputs ?? [];
+  const inputDisabled =
+    !modelConfigured ||
+    sending ||
+    (activeSessionId !== null &&
+      (controller.state.loading ||
+        Boolean(controller.state.loadError) ||
+        controller.connection !== "live"));
+  const composerDisabledReason = healthError
+    ? "无法读取本地服务状态，请重试"
+    : !modelConfigured
+      ? "模型未配置：请在 .env 中配置后重启本地服务"
+      : sending
+        ? pendingSend
+          ? "正在建立会话并发送…"
+          : "正在发送…"
+        : activeSessionId && controller.state.loading
+          ? "正在加载会话…"
+          : activeSessionId && controller.state.loadError
+            ? "会话加载失败，请先重试"
+            : activeSessionId && controller.connection === "reconnecting"
+              ? "实时连接中断，重连后可继续发送"
+              : activeSessionId &&
+                  (controller.connection === "closed" || controller.connection === "error")
+                ? "实时连接已关闭，请先重新连接"
+                : activeSessionId && controller.connection !== "live"
+                  ? "正在建立实时连接…"
+                  : null;
+  let compactDisabledReason: string | null = null;
+  if (!activeSessionId) compactDisabledReason = "当前没有会话";
+  else if (!modelConfigured) compactDisabledReason = "模型未配置";
+  else if (!view || controller.state.loading) compactDisabledReason = "会话尚未加载";
+  else if (sending || controller.compactBusy) compactDisabledReason = "正在处理中";
+  else if (running || view.busy || controller.cancelBusy) {
+    compactDisabledReason = "运行或压缩中不可手动压缩";
+  } else if (!view.compactEnabled) compactDisabledReason = "自动压缩未启用";
+
+  const copySessionId = (sessionId: string) => {
+    void handleCopySessionId(sessionId);
+  };
+
+  return (
+    <div className="app-shell bg-canvas text-fg flex overflow-hidden">
+      <a
+        href="#conversation-region"
+        onClick={(event) => {
+          event.preventDefault();
+          const main = document.getElementById("conversation-region");
+          main?.focus();
+          main?.scrollIntoView({ block: "start" });
+        }}
+        className="focus:bg-accent focus:text-accent-fg sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:rounded-lg focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium"
+      >
+        跳到对话内容
+      </a>
+      <Sidebar
+        sessions={sessions}
+        sessionsLoading={sessionsQuery.isPending}
+        sessionsError={sessionsError}
+        activeSessionId={activeSessionId}
+        health={health}
+        healthLoading={healthLoading}
+        healthError={healthError}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onNewChat={handleNewChat}
+        onSelectSession={handleSelectSession}
+        onDeleteSession={(session) =>
+          requestDelete({
+            id: session.id,
+            title: session.title || "新对话",
+            running: session.status === "running",
+          })
+        }
+        onCopySessionId={(session) => copySessionId(session.id)}
+        onOpenInspector={() => openInspector("overview")}
+        onRefreshSessions={refreshSessions}
+      />
+      <MobileSidebar
+        open={sidebarOpen}
+        onOpenChange={setSidebarOpen}
+        sessions={sessions}
+        sessionsLoading={sessionsQuery.isPending}
+        sessionsError={sessionsError}
+        activeSessionId={activeSessionId}
+        health={health}
+        healthLoading={healthLoading}
+        healthError={healthError}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onNewChat={handleNewChat}
+        onSelectSession={handleSelectSession}
+        onDeleteSession={(session) =>
+          requestDelete({
+            id: session.id,
+            title: session.title || "新对话",
+            running: session.status === "running",
+          })
+        }
+        onCopySessionId={(session) => copySessionId(session.id)}
+        onOpenInspector={() => openInspector("overview")}
+        onRefreshSessions={refreshSessions}
+      />
+
+      <main
+        id="conversation-region"
+        tabIndex={-1}
+        className="chat-column chat-canvas relative flex min-h-0 min-w-0 flex-1 flex-col focus:outline-none"
+      >
+        <Topbar
+          sessionId={activeSessionId}
+          view={view}
+          sessionTitle={activeSummary?.title || (activeSessionId && !view ? "加载中…" : undefined)}
+          health={health}
+          healthError={healthError}
+          connection={controller.connection}
+          inspectorOpen={inspectorOpen}
+          onOpenSidebar={() => setSidebarOpen(true)}
+          onToggleInspector={toggleInspector}
+          onOpenInspectorOverview={() => openInspector("overview")}
+          onCancel={() => {
+            void controller.cancel();
+          }}
+          cancelBusy={controller.cancelBusy}
+          onCompact={() => {
+            void controller.compact();
+          }}
+          compactBusy={controller.compactBusy}
+          compactDisabledReason={compactDisabledReason}
+          onCopySessionId={() => {
+            if (activeSessionId) copySessionId(activeSessionId);
+          }}
+          onDeleteSession={() => {
+            if (!view) return;
+            requestDelete({
+              id: view.id,
+              title: view.title || "新对话",
+              running: view.status === "running" || view.busy,
+            });
+          }}
+          onNewChat={handleNewChat}
+        />
+        <Thread
+          key={activeSessionId ?? "draft"}
+          sessionId={activeSessionId}
+          controller={controller}
+          health={health}
+          healthLoading={healthLoading}
+          healthError={healthError}
+          onRetryHealth={retryHealth}
+          onSuggestion={handleSuggestion}
+          onStartNewChat={handleNewChat}
+          scrollRequest={scrollRequest}
+        />
+        <ApprovalTray
+          approvals={view?.pendingApprovals ?? []}
+          presentations={view?.presentations ?? []}
+          busyIds={controller.approvalBusyIds}
+          onResolve={(approvalId, decision) => {
+            void controller.resolveApproval(approvalId, decision);
+          }}
+        />
+        <PendingInputsBar
+          pendingInputs={pendingInputs}
+          needsResume={needsResume}
+          resumeBusy={controller.resumeBusy}
+          onResume={() => {
+            void controller.resume();
+          }}
+        />
+        <Composer
+          value={draft.value}
+          onChange={draft.setValue}
+          onSend={(text) => {
+            void handleSend(text);
+          }}
+          sending={sending}
+          running={running}
+          needsResume={needsResume}
+          approvalCount={approvalCount}
+          modelConfigured={modelConfigured}
+          inputDisabled={inputDisabled}
+          disabledReason={composerDisabledReason}
+        />
+      </main>
+
+      <Inspector
+        open={inspectorOpen}
+        isWide={isWide}
+        view={view}
+        health={health}
+        healthLoading={healthLoading}
+        healthError={healthError}
+        onRetryHealth={retryHealth}
+        connection={controller.connection}
+        sessionId={activeSessionId}
+        activeTab={inspectorTab}
+        onTabChange={setInspectorTab}
+        onClose={() => setInspectorOpen(false)}
+        onOpenSubagent={(childId) => setSubagentTarget(childId)}
+        onKillJob={controller.killJob}
+        jobBusyIds={controller.jobBusyIds}
+      />
+
+      <SubagentDialog
+        parentSessionId={activeSessionId}
+        childId={subagentTarget}
+        onClose={() => setSubagentTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteTarget(null);
+        }}
+        title="删除这个会话？"
+        description={
+          deleteTarget
+            ? `${deleteTarget.running ? "该会话正在生成或压缩，删除前会先取消运行中的回合。" : ""}此操作会移除本机会话记录、相关子代理与任务，且不可恢复。`
+            : ""
+        }
+        confirmLabel="删除会话"
+        tone="danger"
+        busy={deleting}
+        onConfirm={() => {
+          void handleConfirmDelete();
+        }}
+      />
+    </div>
+  );
+}

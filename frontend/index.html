@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      name="description"
+      content="Local Harness — 本地单用户长文本 Agent 工作台。会话、工具、审批与运行数据都只保存在这台机器上。"
+    />
+    <meta name="theme-color" content="#0d100e" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Local Harness</title>
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem("local-harness:theme");
+          var theme =
+            stored === "light" || stored === "dark"
+              ? stored
+              : window.matchMedia("(prefers-color-scheme: light)").matches
+                ? "light"
+                : "dark";
+          document.documentElement.dataset.theme = theme;
+        } catch (_error) {
+          document.documentElement.dataset.theme = "dark";
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
