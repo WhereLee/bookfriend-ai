@@ -47,7 +47,7 @@ from ..harness.llm.adapters import (
     OpenAIResponsesAdapter,
 )
 from ..harness.llm.config import LlmModelConfig
-from ..harness.llm.errors import LlmError
+from ..harness.llm.errors import DEFAULT_RETRYABLE_CODES, LlmError
 from ..harness.llm.protocols import (
     ANTHROPIC_MESSAGES,
     CHAT_COMPLETIONS,
@@ -287,8 +287,7 @@ def _error_payload(session_id: str, error: BaseException | None) -> dict[str, An
             "sessionId": session_id,
             "code": error.failure.code or "LLM_ERROR",
             "message": str(error) or error.failure.message,
-            "retryable": error.failure.code
-            in {"RATE_LIMIT", "SERVER", "TIMEOUT", "TRANSPORT", "EMPTY_RESPONSE"},
+            "retryable": error.failure.code in DEFAULT_RETRYABLE_CODES,
             "severity": "error",
         }
     if isinstance(error, CompactionError):

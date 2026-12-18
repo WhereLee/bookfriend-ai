@@ -14,6 +14,7 @@
 - `src/bookfriend/harness/`：通用 Agent harness。`agent`、`session`、`projection`、`llm`、`tools`、`compaction`、`context`、`meter`、`domain`、`jobs`、`subagent`。
 - `src/bookfriend/local/`：本地运行壳。`config.py`（`HARNESS_*` 环境配置）、`runtime.py`（本地会话/Agent 管理/编排装配）、`approval.py`（默认网页审批 broker）、`instructions.py`（`AGENTS.md`/指令文件加载）、`presentation.py`（工具卡片/usage/中断草稿派生）、`server.py`（HTTP/SSE）、`web/`（独立网页 UI）。
 - `src/bookfriend/harness/standards.py` 与 `docs/harness-standards.md`：数字/策略的唯一登记处；新增限制先登记再实现。
+- `docs/harness-verification.md`：自动测试、真实模型/浏览器验收与性能基线的验证记录；已知未覆盖边界以它为准。
 - `tests/`：通用 harness 测试 + 本地运行时/API/config 测试。
 - `.env.example`：本地配置示例；`.env` 不进仓库。
 
@@ -50,5 +51,5 @@ bookfriend --host 127.0.0.1 --port 8000
 1. 先用搜索定位入口、调用链和相邻测试，再修改。
 2. 改 harness 时保持事件只追加、投影纯 fold、session 可恢复；不要破坏 `AgentLoop`/`Session` 约定。
 3. 新增长文本能力时先判断属于 `harness`（通用机制）还是 `local`/domain（产品/业务）；能放外层就不要放内核。
-4. 不启动真实付费 LLM 的自动测试；用 scripted/fake adapter。真实浏览器/模型验证需用户配置 `.env` 后手工进行。
+4. 不启动真实付费 LLM 的自动测试；用 scripted/fake adapter 或本机回环假 HTTP provider。真实浏览器/模型验证需用户配置 `.env` 后手工进行，结果记入 `docs/harness-verification.md`。
 5. 除用户明确要求外不要 commit/push；若授权，只推 `origin` 的当前分支，不推 `main` 或 `ecs`。

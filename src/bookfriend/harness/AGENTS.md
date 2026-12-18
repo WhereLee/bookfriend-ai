@@ -35,7 +35,7 @@
 - Agent：`tests/test_harness_v1_04_*.py`、`test_harness_v1_05_*.py`
 - 上下文/压缩：`tests/test_context_*.py`、`tests/test_compaction_*.py`
 - 任务/子代理：`tests/test_harness_v1_08a_*.py`、`test_harness_v1_09a_*.py`
-- 本地装配：`tests/test_local_*.py`
+- 本地装配：`tests/test_local_*.py`（真实本机 HTTP 故障矩阵 `tests/test_local_http_provider.py`；10k 事件规模预算 `tests/test_local_scale.py`）
 - 边界：`tests/test_harness_boundaries.py`
 
 常用命令：`python -m pytest tests -q && ruff check src/bookfriend tests`

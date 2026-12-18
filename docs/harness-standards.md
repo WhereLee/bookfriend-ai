@@ -48,6 +48,7 @@ M       = usable - headroom
 - pinned user brief（默认开启）：第一条非 context 的人类 user 消息，若其估算不超过 `R`，则压缩时跳过它并保留在 surface，避免首个任务 brief 被 checkpoint 覆盖；过大的首条消息不会 pin。若 pin 后已无任何可压缩区间，则回退为不 pin，优先保证压力能被释放。
 - pending-input 预压缩：`next_step` 全部 + `next_turn` 首条在进入 step 前计入 `T` 与压缩后的复测；压缩发生在 pending 消息持久化前，避免先写入再压缩造成同一消息重复或丢失。
 - 剪枝：`prune` 与工具输出都使用 token 预算的 head+tail+marker，不再按字符阈值；marker 精确记录省略字符数。
+- 推理模型提醒：摘要生成同样消耗推理/可见输出 token，`S` 过小会以 `summarizer finished with max-tokens` 失败；失败按 warning 处理（`COMPACTION_SUMMARY_FAILED`），不改变当前 turn 的完成状态。默认取 `O_eff` 留足余量；真实 MiMo 验收中的调参观察见 [harness-verification.md](harness-verification.md)。
 - 回归：`tests/test_compaction_fidelity.py`、`tests/test_compaction_pruner.py`、`tests/test_local_prompt_context.py`、`tests/test_harness_standards.py`。
 
 ## 3. 工具契约、输出边界与审批
@@ -88,6 +89,7 @@ M       = usable - headroom
 - 熔断环境变量 `HARNESS_LLM_CIRCUIT_*` 非法值启动失败，不再静默回退；`enabled` 只接受明确布尔词。
 - 会话视图与 `/api/health` 的 `circuit` 暴露 `providers` 快照（state/consecutiveFailures/opens/failures/recoveries/cooldownRemainingS）、`counters` 与生效 `config`；网页运行状态面板展示，便于本机诊断。
 - 回退默认只覆盖瞬态错误：`RATE_LIMIT / SERVER / TIMEOUT / TRANSPORT / EMPTY_RESPONSE / STREAM_CLOSED`。`AUTH / QUOTA / INVALID_REQUEST / CONTENT_REFUSED / CONTEXT_WINDOW_EXCEEDED` 等终态错误不自动换路由；需要时显式配置 `RoutePlan.allow_fallback_codes`。
+- SSE `error` 的 `retryable` 统一取 `DEFAULT_RETRYABLE_CODES`（含 `STREAM_CLOSED` 等瞬态错误，不含 `AUTH`/`CONTEXT_WINDOW_EXCEEDED`），与重试/回退分类一致；本地映射回归见 `tests/test_local_http_provider.py`。
 - 主/备用路由必须 provider+protocol 路由不同；重复路由启动失败；备用路由可带独立 headers/能力。
 - 回归：`tests/test_harness_v1_02a_fallback.py`、`tests/test_llm_finish_conformance.py`、`tests/test_harness_standards.py`。
 
@@ -174,12 +176,15 @@ python -m compileall -q src tests
 node --check src/bookfriend/local/web/app.js
 ```
 
-当前套件共 670 个测试，全部使用 scripted/fake LLM；真实 uvicorn SSE 测试不访问外网、不调用真实付费 API。新增标准时至少包含：默认值/公式、非法配置 fail-fast、边界行为、HTTP/SSE/恢复集成测试各一条；修改压缩/工具/恢复/安全行为时优先跑对应测试文件，再跑全量。本轮新增覆盖固定用 `tests/test_local_approval.py`、`tests/test_local_presentation.py`、`tests/test_local_instructions.py`、`tests/test_local_orchestration.py`、`tests/test_local_web_ui.py`；真实审批流与 snapshot 重放在 `tests/test_local_sse.py`。
+当前套件共 682 个测试，全部使用 scripted/fake LLM 或本机回环假 provider；真实 uvicorn SSE 测试不访问外网、不调用真实付费 API。新增标准时至少包含：默认值/公式、非法配置 fail-fast、边界行为、HTTP/SSE/恢复集成测试各一条；修改压缩/工具/恢复/安全行为时优先跑对应测试文件，再跑全量。本轮新增覆盖固定用 `tests/test_local_approval.py`、`tests/test_local_presentation.py`、`tests/test_local_instructions.py`、`tests/test_local_orchestration.py`、`tests/test_local_web_ui.py`；真实审批流与 snapshot 重放在 `tests/test_local_sse.py`。真实 HTTP（本机假 provider）故障矩阵在 `tests/test_local_http_provider.py`，10k 事件规模预算在 `tests/test_local_scale.py`；真实模型/浏览器手工验收与性能基线记录见 [harness-verification.md](harness-verification.md)。
 
 ## 12. 已知边界
 
 - 子代理记录对话框是打开时拉取的只读快照；不提供子会话直接输入/继续，也不对子代理内部流式直播（完成通知与里程碑刷新父视图）。
 - instructions 仅在启动时加载，运行中修改文件需重启本地服务；显式配置缺失/非法启动失败，自动发现的 `AGENTS.md` 缺失则跳过。
 - 列表/视图缓存为进程内缓存，重启后首次读取为磁盘扫描；损坏文件被跳过并 warning，不提供自动修复损坏 JSONL 的能力。
+- 真实联网模型验收只覆盖 MiMo/DeepSeek 的 Chat Completions；Anthropic Messages/OpenAI Responses 只有 fake transport 测试，未做真实联网验证（无对应密钥）。真实 MiMo 验收记录与偶发失败观察见 [harness-verification.md](harness-verification.md)。
+- 声明窗口 `W_eff`/阈值 `T` 驱动压缩，不是本地发送前的硬性长度拦截：压缩只能压已有历史；单条消息本身超过窗口时不会自动截断/裁剪，provider 拒绝则报 `CONTEXT_WINDOW_EXCEEDED`。`max_steps` 到点硬停（`turn/end=aborted`），`max-tokens` 保留部分 assistant 消息并结束该 turn，均不自动续写。
+- snapshot 是全量历史视图，无分页；10k/50k 事件基线约 0.93/4.70 MiB 首帧、首读约 0.42/1.98s（本机观测）。事件继续增长时连接/重算成本线性上升，长文本 domain 应通过压缩与工具输出落盘控制规模。
 - 本地不内置后台任务生产者；`jobs` 的生产者需由 domain/上层通过 `runtime.jobs.start` 接入。
 - 长文本 domain 的文本源/切块/检索/引用不在本轮，相关工具输出边界、证据预算、pinned brief 与 instructions 已为后续接入做好准备。

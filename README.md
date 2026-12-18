@@ -4,7 +4,7 @@
 
 它不再依赖 Java 平台、配额/网关、原来的 `bookfriend-web` 前端，也不做多用户并发、配额或计费；小说处理与书库/知识库/档案等业务层已从本分支移除，只保留通用 harness 内核和本地运行壳。
 
-> 工程标准（数字来源、公式、默认值、校验与测试）见 [docs/harness-standards.md](docs/harness-standards.md)。本文描述如何运行与边界，不再重复全部公式。
+> 工程标准（数字来源、公式、默认值、校验与测试）见 [docs/harness-standards.md](docs/harness-standards.md)；真实模型/浏览器验收与性能基线见 [docs/harness-verification.md](docs/harness-verification.md)。本文描述如何运行与边界，不再重复全部公式。
 >
 > 这是独立实验分支。`main`、`bookfriend-platform`、`bookfriend-web` 和生产环境都不随本分支变化。
 
@@ -138,9 +138,9 @@ python -m compileall -q src tests
 node --check src/bookfriend/local/web/app.js
 ```
 
-测试全部使用 scripted/fake LLM，不调用真实付费 API；不连接 Java 或旧前端。真实 uvicorn SSE 测试在本机回环端口启动，不访问外网。真实模型/浏览器验证需配置 `.env` 后手工进行。
+当前共 682 个测试，全部使用 scripted/fake LLM 或本机回环假 provider，不调用真实付费 API；不连接 Java 或旧前端。真实 uvicorn SSE 测试在本机回环端口启动，不访问外网。真实模型/浏览器验证需配置 `.env` 后手工进行。
 
-覆盖范围：标准/公式、配置 fail-fast、CJK 计量、压缩/pinned brief/暖前缀/pending 预压缩、工具输出/spill/domain 契约、工具卡片与 usage/熔断视图、网页审批与真实 SSE 审批流、instructions 加载、本地 jobs/subagent 与子代理审批路由、恢复/pending/resume/中断草稿重放、标题/列表/坏文件隔离、紧凑错误映射、Host/Origin/body 安全、有界 SSE 与真实 uvicorn 流。标准与测试的对应关系见标准文档第 11 节。
+覆盖范围：标准/公式、配置 fail-fast、CJK 计量、压缩/pinned brief/暖前缀/pending 预压缩、工具输出/spill/domain 契约、工具卡片与 usage/熔断视图、网页审批与真实 SSE 审批流、instructions 加载、本地 jobs/subagent 与子代理审批路由、恢复/pending/resume/中断草稿重放、标题/列表/坏文件隔离、紧凑错误映射、Host/Origin/body 安全、有界 SSE 与真实 uvicorn 流；新增本机真实 HTTP 故障矩阵（重试/回退/超时/取消/截断/上下文超限/max-steps/max-tokens）与 10k 事件规模预算。标准与测试的对应关系见标准文档第 11 节；真实 MiMo/DeepSeek/Chrome 验收结果与未覆盖边界见验证文档。
 
 ## 后续
 
