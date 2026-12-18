@@ -9,11 +9,12 @@ from typing import Callable, Sequence
 
 from ..llm.cancel import CancelToken
 from ..llm.types import ToolCallBlock
+from ..standards import DEFAULT_TOOL_POLICY
 from .pipeline import PreparedToolCall, ToolPipeline
 from .types import ToolResult
 
-_BATCH_CANCEL_GRACE_S = 1.0
-_BATCH_POLL_S = 0.02
+_BATCH_CANCEL_GRACE_S = DEFAULT_TOOL_POLICY.batch_cancel_grace_s
+_BATCH_POLL_S = DEFAULT_TOOL_POLICY.batch_poll_s
 
 
 @dataclass(frozen=True)
@@ -35,7 +36,7 @@ def execute_tool_batch(
     pipeline: ToolPipeline,
     *,
     cancel: CancelToken | None = None,
-    max_parallel: int = 10,
+    max_parallel: int = DEFAULT_TOOL_POLICY.max_parallel,
     on_start: Callable[[ToolCallBlock], None] | None = None,
     on_settle: Callable[[ToolResult], None] | None = None,
     before_dispatch: Callable[[], None] | None = None,

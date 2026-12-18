@@ -18,6 +18,7 @@ from ..llm.cancel import CancelToken
 from ..llm.circuit import ProviderCircuitBreaker
 from ..llm.errors import LlmError
 from ..llm.fallback import FallbackExecutor, Route, RoutePlan
+from ..llm.messages import request_messages
 from ..llm.retry import RetryPolicy, RetryState
 from ..llm.runtime import LlmRuntime
 from ..llm.types import (
@@ -28,7 +29,7 @@ from ..llm.types import (
     TokenUsage,
     UserMessage,
 )
-from ..meter.estimate import estimate_text
+from ..meter.estimate import estimate_messages, estimate_text, estimate_tools
 from .types import CompactionError, SummaryInput, SummaryOutput
 
 INSTRUCTION = (
@@ -138,7 +139,9 @@ class LlmSummarizer:
         *,
         provider: str | None = None,
         model: str | None = None,
-        max_tokens: int | None = 2048,
+        max_tokens: int | None = None,
+        warm_prefix: bool = False,
+        max_input_tokens: int | None = None,
         route_plan: RoutePlan | None = None,
         circuit_breaker: ProviderCircuitBreaker | None = None,
     ) -> None:
@@ -146,6 +149,10 @@ class LlmSummarizer:
         self.provider = provider
         self.model = model
         self.max_tokens = max_tokens
+        if max_input_tokens is not None and max_input_tokens <= 0:
+            raise ValueError("max_input_tokens must be positive or None")
+        self.warm_prefix = bool(warm_prefix)
+        self.max_input_tokens = max_input_tokens
         self.route_plan = route_plan
         self.circuit_breaker = circuit_breaker
 
@@ -248,12 +255,31 @@ class LlmSummarizer:
                 "compaction span has no text to summarize", code="summary"
             )
         messages.append(UserMessage(content=(TextBlock(text=INSTRUCTION),)))
+        message_tuple = tuple(messages)
+        selected_tools: tuple[Any, ...] | None = None
+        if self.warm_prefix and input_.messages:
+            raw = request_messages(list(input_.messages))
+            tools = tuple(input_.tools)
+            warm_input_tokens = (
+                estimate_messages(list(input_.messages))
+                + estimate_tools(tools)
+                + estimate_text(INSTRUCTION)
+                + 8
+            )
+            if len(raw) == len(input_.messages) and (
+                self.max_input_tokens is None
+                or warm_input_tokens <= self.max_input_tokens
+            ):
+                message_tuple = (
+                    *raw,
+                    UserMessage(content=(TextBlock(text=INSTRUCTION),)),
+                )
+                selected_tools = tools or None
         plan = self._plan(provider, model)
         default_policy = (
             plan.routes[0].retry_policy or RetryPolicy()
         )
         cancel = signal or CancelToken()
-        message_tuple = tuple(messages)
         route_positions = {
             (route.provider, route.model): index
             for index, route in enumerate(plan.routes)
@@ -311,7 +337,8 @@ class LlmSummarizer:
                     provider=route.provider,
                     model=route.model,
                     messages=message_tuple,
-                    max_tokens=max_tokens,
+                    tools=selected_tools,
+                    max_tokens=prepared.config.max_tokens,
                     cancel=cancel,
                     purpose="compaction",
                     request_timeout_s=request_timeout_s,

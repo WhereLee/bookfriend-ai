@@ -11,6 +11,7 @@ from ..session.events import (
     message_text,
     stream_text,
 )
+from ..session.titles import normalise_title
 from ..session.types import SessionEvent, SessionHeader
 
 
@@ -231,7 +232,7 @@ class SessionListProjection:
                 if not next_state.get("title"):
                     text = message_text(message).strip()
                     if text:
-                        next_state["title"] = " ".join(text.split())[:28]
+                        next_state["title"] = normalise_title(text)
             elif event.type == "assistant/message":
                 next_state["assistant_message_count"] += 1
                 next_state["message_count"] += 1

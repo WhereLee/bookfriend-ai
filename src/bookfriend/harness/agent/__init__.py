@@ -1,6 +1,5 @@
 
 from .errors import (
-    AgentBudgetExceeded,
     AgentCancelled,
     AgentDisposed,
     AgentError,
@@ -25,7 +24,6 @@ from .types import (
 
 __all__ = [
     "Agent",
-    "AgentBudgetExceeded",
     "AgentCancelCause",
     "AgentCancelled",
     "AgentDisposed",

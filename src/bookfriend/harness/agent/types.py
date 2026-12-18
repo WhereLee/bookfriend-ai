@@ -6,6 +6,7 @@ from typing import Literal, Union
 
 from ..llm.cancel import CancelToken
 from ..llm.fallback import RoutePlan
+from ..standards import DEFAULT_TOOL_POLICY
 
 AgentStatus = Literal["idle", "running"]
 
@@ -40,7 +41,7 @@ class AgentOptions:
     max_tokens: int | None = None
     stop: tuple[str, ...] | None = None
     turn_time_budget_s: float | None = None
-    max_parallel_tools: int = 10
+    max_parallel_tools: int = DEFAULT_TOOL_POLICY.max_parallel
     route_plan: RoutePlan | None = None
     tool_filter: tuple[str, ...] | None = None
     subagent_depth: int | None = None

@@ -5,6 +5,11 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from ..session.types import freeze_json
+from ..standards import (
+    LLM_DEFAULT_MAX_OUTPUT_TOKENS,
+    LLM_REQUEST_TIMEOUT_S,
+    LLM_STREAM_IDLE_TIMEOUT_S,
+)
 from .types import ReasoningEffort
 
 
@@ -59,9 +64,9 @@ class LlmProviderConfig:
     base_url: str
     api_key: str
     headers: Mapping[str, str] = field(default_factory=dict)
-    request_timeout_s: float = 120.0
-    stream_idle_timeout_s: float = 360.0
-    max_output_tokens: int = 65536
+    request_timeout_s: float = LLM_REQUEST_TIMEOUT_S
+    stream_idle_timeout_s: float = LLM_STREAM_IDLE_TIMEOUT_S
+    max_output_tokens: int = LLM_DEFAULT_MAX_OUTPUT_TOKENS
     models: tuple[LlmModelConfig, ...] = ()
     retry_policy: Any | None = None
     extra_body: Mapping[str, Any] = field(default_factory=dict)

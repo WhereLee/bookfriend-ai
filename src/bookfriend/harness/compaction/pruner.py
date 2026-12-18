@@ -4,26 +4,77 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from ..meter.estimate import estimate_message
+from ..meter.estimate import estimate_message, estimate_text
 from ..session.session import Session
 from ..session.types import SurfaceOp
+from ..standards import (
+    COMPACTION_PRUNE_HEAD_RATIO,
+    COMPACTION_PRUNE_TAIL_RATIO,
+)
+from ..textfit import fit_head_tail
 from .pairing import surface_entries
 from .types import PruneResult
 
-MARKER = "\n\n[... tool result truncated ...]\n\n"
+MARKER = "\n\n[... tool result truncated"
+
+
+def _marker(omitted_chars: int) -> str:
+    return f"{MARKER}; {omitted_chars} chars omitted ...]\n\n"
 
 
 @dataclass(frozen=True)
 class PruneConfig:
-    threshold: int = 8192
-    head: int = 4096
-    tail: int = 1024
+    max_tokens: int
+    head_ratio: float = COMPACTION_PRUNE_HEAD_RATIO
+    tail_ratio: float = COMPACTION_PRUNE_TAIL_RATIO
 
     def __post_init__(self) -> None:
-        if self.head <= 0 or self.tail < 0 or self.threshold <= 0:
-            raise ValueError("prune budgets must be positive")
-        if self.head + len(MARKER) + self.tail > self.threshold:
-            raise ValueError("head + marker + tail must fit the threshold")
+        if (
+            isinstance(self.max_tokens, bool)
+            or not isinstance(self.max_tokens, int)
+            or self.max_tokens <= 0
+        ):
+            raise ValueError("max_tokens must be a positive integer")
+        if (
+            not 0 <= self.head_ratio < 1
+            or not 0 <= self.tail_ratio < 1
+            or self.head_ratio + self.tail_ratio >= 1
+        ):
+            raise ValueError(
+                "head_ratio and tail_ratio must be in [0, 1) and sum below 1"
+            )
+        if self.max_tokens <= estimate_text(_marker(0)):
+            raise ValueError("max_tokens must fit the prune marker")
+
+    @classmethod
+    def from_tokens(
+        cls,
+        max_tokens: int,
+        *,
+        head_ratio: float = COMPACTION_PRUNE_HEAD_RATIO,
+        tail_ratio: float = COMPACTION_PRUNE_TAIL_RATIO,
+    ) -> "PruneConfig":
+        return cls(
+            max_tokens=max_tokens,
+            head_ratio=head_ratio,
+            tail_ratio=tail_ratio,
+        )
+
+
+def prune_text(
+    text: str,
+    config: PruneConfig,
+) -> tuple[str, int] | None:
+    result = fit_head_tail(
+        text,
+        max_tokens=config.max_tokens,
+        head_ratio=config.head_ratio,
+        tail_ratio=config.tail_ratio,
+        marker_for_omitted=_marker,
+    )
+    if result is None:
+        return None
+    return result
 
 
 def prune_content(
@@ -35,26 +86,25 @@ def prune_content(
     for block in content:
         if block.get("type") == "text":
             text_parts.append(str(block.get("text") or ""))
-    total = sum(len(part) for part in text_parts)
-    if total <= config.threshold:
-        return None
     text = "".join(text_parts)
-    head = text[: config.head]
-    tail = text[-config.tail :] if config.tail else ""
+    pruned_text = prune_text(text, config)
+    if pruned_text is None:
+        return None
+    replacement_text, _omitted = pruned_text
     pruned: list[dict[str, Any]] = []
     replaced = False
     for block in content:
         if block.get("type") == "text":
             if replaced:
                 continue
-            pruned.append({"type": "text", "text": head + MARKER + tail})
+            pruned.append({"type": "text", "text": replacement_text})
             replaced = True
         else:
             pruned.append(dict(block))
     return pruned
 
 
-def prune_session(session: Session, config: PruneConfig = PruneConfig()) -> list[PruneResult]:
+def prune_session(session: Session, config: PruneConfig) -> list[PruneResult]:
     results: list[PruneResult] = []
     for entry in surface_entries(session):
         if entry.event.type != "tool/result":
@@ -69,6 +119,17 @@ def prune_session(session: Session, config: PruneConfig = PruneConfig()) -> list
         pruned = prune_content(content, config)
         if pruned is None:
             continue
+        text = "".join(
+            str(block.get("text") or "")
+            for block in content
+            if block.get("type") == "text"
+        )
+        pruned_text = "".join(
+            str(block.get("text") or "")
+            for block in pruned
+            if block.get("type") == "text"
+        )
+        omitted_chars = max(0, len(text) - len(pruned_text))
         original_tokens = estimate_message(message)
         session.append(
             "compaction/prune",
@@ -76,6 +137,7 @@ def prune_session(session: Session, config: PruneConfig = PruneConfig()) -> list
                 "shadowedRange": {"start": entry.seq, "end": entry.seq},
                 "shadowedSeqs": [entry.seq],
                 "shadowedTokenCount": original_tokens,
+                "omittedChars": omitted_chars,
             },
         )
         replacement = dict(message)
@@ -107,4 +169,10 @@ def prune_session(session: Session, config: PruneConfig = PruneConfig()) -> list
     return results
 
 
-__all__ = ["MARKER", "PruneConfig", "prune_content", "prune_session"]
+__all__ = [
+    "MARKER",
+    "PruneConfig",
+    "prune_content",
+    "prune_session",
+    "prune_text",
+]

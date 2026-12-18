@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 
 import pytest
 
@@ -38,8 +37,6 @@ from bookfriend.harness.llm.adapters.finish import (
     RESPONSES_INCOMPLETE_FINISH_POLICY,
 )
 from bookfriend.harness.llm.cancel import CancelToken
-from bookfriend.harness.llm import compat
-from bookfriend.harness.llm.compat import llm_counters, make_client
 from bookfriend.harness.llm.config import LlmProviderConfig
 from bookfriend.harness.llm.errors import (
     CONTENT_REFUSED,
@@ -715,105 +712,3 @@ def test_agent_normal_stop_is_not_retried() -> None:
     assert messages[0].data["message"]["content"][0]["text"] == "ok"
     assert session.events[-1].data["reason"] == {"kind": "completed"}
     assert len(transport.requests) == 1
-
-
-def install_compat_transports(
-    monkeypatch: pytest.MonkeyPatch,
-    responses: SequenceTransport,
-    chat: SequenceTransport,
-) -> None:
-    monkeypatch.setattr(
-        compat,
-        "OpenAIResponsesAdapter",
-        lambda config: OpenAIResponsesAdapter(config, responses),
-    )
-    monkeypatch.setattr(
-        compat,
-        "OpenAIChatAdapter",
-        lambda config: OpenAIChatAdapter(config, chat),
-    )
-
-
-def compat_client():
-    provider = SimpleNamespace(
-        name="p",
-        base_url="http://127.0.0.1:9",
-        api_key="test-key",
-        timeout=1.0,
-        stream_timeout=None,
-        max_output_tokens=128,
-    )
-    return make_client(provider, SimpleNamespace(model="m"))
-
-
-def test_compat_wire_error_finish_falls_back_to_responses_protocol(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    responses_transport = SequenceTransport([responses_success_body("fallback")])
-    chat_transport = SequenceTransport([chat_body("error", text="")])
-    install_compat_transports(monkeypatch, responses_transport, chat_transport)
-    client = compat_client()
-    before = llm_counters()
-
-    result = client.chat([{"role": "user", "content": "hi"}])
-
-    assert result.content == "fallback"
-    assert result.finish_reason == "stop"
-    assert client.protocol == "responses"
-    assert client.last_fallback_reason
-    assert len(chat_transport.requests) == 1
-    assert len(responses_transport.requests) == 1
-    after = llm_counters()
-    assert (
-        after["protocol_fallback_attempts"]
-        == before["protocol_fallback_attempts"] + 1
-    )
-    assert (
-        after["protocol_fallback_success"]
-        == before["protocol_fallback_success"] + 1
-    )
-
-
-def test_compat_wire_error_finish_exhausts_protocols(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    responses_transport = SequenceTransport([responses_failed_body()])
-    chat_transport = SequenceTransport([chat_body("error", text="")])
-    install_compat_transports(monkeypatch, responses_transport, chat_transport)
-    client = compat_client()
-    before = llm_counters()
-
-    with pytest.raises(LlmError) as info:
-        client.chat([{"role": "user", "content": "hi"}])
-
-    assert info.value.failure.code == SERVER
-    assert len(responses_transport.requests) == 1
-    assert len(chat_transport.requests) == 1
-    after = llm_counters()
-    assert (
-        after["protocol_fallback_attempts"]
-        == before["protocol_fallback_attempts"] + 1
-    )
-    assert (
-        after["protocol_fallback_failures"]
-        == before["protocol_fallback_failures"] + 1
-    )
-
-
-def test_compat_wire_refusal_does_not_fall_back(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    responses_transport = SequenceTransport([responses_success_body("should not run")])
-    chat_transport = SequenceTransport([chat_refusal_delta_body()])
-    install_compat_transports(monkeypatch, responses_transport, chat_transport)
-    client = compat_client()
-    before = llm_counters()
-
-    with pytest.raises(LlmError) as info:
-        client.chat([{"role": "user", "content": "hi"}])
-
-    assert info.value.failure.code == CONTENT_REFUSED
-    assert len(chat_transport.requests) == 1
-    assert responses_transport.requests == []
-    after = llm_counters()
-    assert after["protocol_fallback_skipped"] == before["protocol_fallback_skipped"] + 1

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import math
 import threading
 import time
 from dataclasses import dataclass
@@ -13,6 +14,10 @@ from .errors import (
     TIMEOUT,
     TRANSPORT,
 )
+from ..standards import (
+    LLM_CIRCUIT_COOLDOWN_S,
+    LLM_CIRCUIT_FAILURE_THRESHOLD,
+)
 
 CIRCUIT_FAILURE_CODES = frozenset(
     {RATE_LIMIT, SERVER, STREAM_CLOSED, TIMEOUT, TRANSPORT}
@@ -23,7 +28,12 @@ def _env_flag(name: str, default: bool) -> bool:
     raw = os.environ.get(name)
     if raw is None or not raw.strip():
         return default
-    return raw.strip().lower() not in {"0", "off", "false", "no", "disabled"}
+    lowered = raw.strip().lower()
+    if lowered in {"1", "on", "true", "yes", "enabled"}:
+        return True
+    if lowered in {"0", "off", "false", "no", "disabled"}:
+        return False
+    raise ValueError(f"{name} must be on/off or true/false, got {raw!r}")
 
 
 def _env_int(name: str, default: int) -> int:
@@ -32,8 +42,8 @@ def _env_int(name: str, default: int) -> int:
         return default
     try:
         return int(raw.strip())
-    except ValueError:
-        return default
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer, got {raw!r}") from exc
 
 
 def _env_float(name: str, default: float) -> float:
@@ -42,31 +52,33 @@ def _env_float(name: str, default: float) -> float:
         return default
     try:
         return float(raw.strip())
-    except ValueError:
-        return default
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a finite number, got {raw!r}") from exc
 
 
 @dataclass(frozen=True)
 class CircuitConfig:
     enabled: bool = True
-    failure_threshold: int = 3
-    cooldown_s: float = 30.0
+    failure_threshold: int = LLM_CIRCUIT_FAILURE_THRESHOLD
+    cooldown_s: float = LLM_CIRCUIT_COOLDOWN_S
 
     def __post_init__(self) -> None:
         if self.failure_threshold < 1:
             raise ValueError("failure_threshold must be positive")
-        if self.cooldown_s <= 0:
-            raise ValueError("cooldown_s must be positive")
+        if not math.isfinite(self.cooldown_s) or self.cooldown_s <= 0:
+            raise ValueError("cooldown_s must be a positive finite number")
 
     @classmethod
     def from_env(cls) -> "CircuitConfig":
         return cls(
             enabled=_env_flag("HARNESS_LLM_CIRCUIT_ENABLED", True),
-            failure_threshold=max(
-                1, _env_int("HARNESS_LLM_CIRCUIT_THRESHOLD", 3)
+            failure_threshold=_env_int(
+                "HARNESS_LLM_CIRCUIT_THRESHOLD",
+                LLM_CIRCUIT_FAILURE_THRESHOLD,
             ),
-            cooldown_s=max(
-                1.0, _env_float("HARNESS_LLM_CIRCUIT_COOLDOWN_S", 30.0)
+            cooldown_s=_env_float(
+                "HARNESS_LLM_CIRCUIT_COOLDOWN_S",
+                LLM_CIRCUIT_COOLDOWN_S,
             ),
         )
 

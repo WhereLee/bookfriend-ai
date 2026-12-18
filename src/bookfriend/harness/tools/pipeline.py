@@ -9,6 +9,7 @@ from typing import Any, Callable, Mapping
 
 from ..llm.cancel import CancelReason, CancelToken
 from ..llm.types import TextBlock, ToolCallBlock
+from ..standards import DEFAULT_TOOL_POLICY
 from .approval import (
     ApprovalAudit,
     ApprovalProvider,
@@ -29,6 +30,7 @@ from .errors import (
     TOOL_TIMEOUT,
     UNKNOWN_TOOL,
 )
+from .output import ToolOutputPolicy, bound_tool_output
 from .presentation import (
     DiffCallView,
     DiffResultView,
@@ -70,8 +72,8 @@ _RESULT_VIEWS = (
     WebResultView,
 )
 
-_BODY_DRAIN_GRACE_S = 0.5
-_BODY_POLL_S = 0.05
+_BODY_DRAIN_GRACE_S = DEFAULT_TOOL_POLICY.body_drain_grace_s
+_BODY_POLL_S = DEFAULT_TOOL_POLICY.body_poll_s
 
 
 class _BodyTimeout(Exception):
@@ -171,6 +173,8 @@ class ToolPipeline:
         source_registry: ToolRegistry | None = None,
         checkpoint: Callable[[], None] | None = None,
         agent: Any | None = None,
+        output_policy: ToolOutputPolicy | None = None,
+        default_timeout_s: float | None = None,
     ) -> None:
         self.registry = registry
         self.approval = approval
@@ -180,6 +184,8 @@ class ToolPipeline:
         self.source_registry = source_registry
         self.checkpoint = checkpoint
         self.agent = agent
+        self.output_policy = output_policy
+        self.default_timeout_s = default_timeout_s
 
     def prepare(
         self,
@@ -320,7 +326,11 @@ class ToolPipeline:
                     f"{_safe_message(error)}",
                     name="ToolCheckpointError",
                 )
-        timeout_s = definition.timeout_s
+        timeout_s = (
+            definition.timeout_s
+            if definition.timeout_s is not None
+            else self.default_timeout_s
+        )
         deadline = (
             CancelToken.deadline(timeout_s, CancelReason.DEADLINE)
             if timeout_s is not None
@@ -334,6 +344,10 @@ class ToolPipeline:
             cancel=tracker.combined,
             agent=self.agent,
             timeout_s=timeout_s,
+            read_only=definition.read_only,
+            idempotent=definition.idempotent,
+            destructive=definition.destructive,
+            open_world=definition.open_world,
         )
         try:
             if tracker.caller_won:
@@ -579,6 +593,14 @@ class ToolPipeline:
             arguments=execution.arguments,
             reason=decision.reason,
             cancel=cancel,
+            session_id=getattr(self.agent, "id", None),
+            side_effects={
+                "readOnly": execution.definition.read_only,
+                "idempotent": execution.definition.idempotent,
+                "destructive": execution.definition.destructive,
+                "openWorld": execution.definition.open_world,
+                "requiresApproval": execution.definition.requires_approval,
+            },
         )
         audit_id: str | None = None
         if self.approval_audit is not None:
@@ -672,6 +694,7 @@ class ToolPipeline:
             if settled is not None:
                 return settled
             definition = prepared.execution.definition
+            result = self._bound_result(result)
             contexts: tuple[dict[str, Any], ...] = ()
             concludes = False
             if self.post_execute is not None:
@@ -712,6 +735,30 @@ class ToolPipeline:
                 )
             object.__setattr__(prepared, "_settled", final)
             return final
+
+    def _bound_result(self, result: ToolResult) -> ToolResult:
+        policy = self.output_policy
+        if policy is None or policy.max_tokens is None:
+            return result
+        text = "\n".join(block.text for block in result.content)
+        if not text:
+            return result
+        bounded = bound_tool_output(
+            text,
+            policy,
+            call_id=result.call.id,
+            tool_name=result.call.name,
+        )
+        if bounded is None:
+            return result
+        return replace(
+            result,
+            content=(TextBlock(text=bounded.text),),
+            truncated=True,
+            original_tokens=bounded.original_tokens,
+            omitted_chars=bounded.omitted_chars,
+            spill_path=bounded.spill_path,
+        )
 
     @staticmethod
     def _present_call(definition: ToolDefinition, arguments: Mapping[str, Any]):

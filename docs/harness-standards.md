@@ -1,0 +1,185 @@
+# Local Harness 标准（feat/local-single-user）
+
+本文是 `bookfriend-ai` 本地单用户 harness 的工程标准，不是“经验值清单”。每条规则都满足四个条件：**有明确来源或推导公式、可配置或有固定协议语义、启动/调用时校验、有测试覆盖**。任何新增数字限制必须先按本文第 9 节登记；不允许在实现中留下未登记的模型窗口、压缩、工具输出、队列或恢复相关魔数。
+
+适用范围：`src/bookfriend/harness/` 与 `src/bookfriend/local/`。长文本 domain（文本源、切块、检索、引用）不在本轮范围内。
+
+## 1. Token 与计量
+
+- `TokenPolicy` 是唯一估算口径：ASCII `4 chars/token`，CJK/全角/emoji `1 char/token`，文本块固定 `4 tokens` 开销。估算取上界，不用于配额。
+- 计量不计费、不设 24M 或单轮累计 token 上限；provider 返回的 usage 按原样记录；缺失时用估算补齐仅作诊断。会话视图 `usage` 汇总 `assistant/message` 与 `assistant/attempt` 的 `inputTokens/outputTokens/totalTokens/cacheReadTokens/cacheWriteTokens/reasoningTokens` 以及 `calls/estimatedCalls`，仅用于本机展示。
+- CJK 不能再用 `chars/4`：`你好世界` 估 4 tokens；旧口径会把中文上下文低估约 4 倍。
+- 回归：`tests/test_meter.py`、`tests/test_harness_standards.py`。
+
+## 2. 模型能力、上下文压缩与摘要
+
+### 2.1 模型能力必须显式声明
+
+每条启用的模型路由必须显式提供 `context_window`（W）与 `max_output_tokens`（O）；缺失时 `LocalSettings`/`LocalRuntime` 启动即失败，不再静默使用 `128000`/`8192`。`HARNESS_FALLBACK_*` 要么全空，要么完整配置；半配置失败。
+
+若主路由与备用路由都启用，有效配置取保守包络：
+
+```text
+W_eff   = min(context_window_i)
+O_eff   = min(max_output_tokens_i)
+usable  = min(context_window_i - max_output_tokens_i)
+M       = usable - headroom
+```
+
+### 2.2 压缩公式
+
+| 量 | 公式 / 来源 | 默认 | 配置 |
+|---|---|---|---|
+| 消息预算 `M` | `usable - headroom` | headroom `0` | `HARNESS_COMPACT_HEADROOM_TOKENS` |
+| 压力阈值 `T` | `min(floor(W_eff * threshold_ratio), M)` | `0.8` | `HARNESS_COMPACT_THRESHOLD_RATIO` |
+| 保留 `R` | 显式值，或 `floor(usable * retain_ratio)` | `0.16` | `HARNESS_COMPACT_RETAIN_TOKENS` / `HARNESS_COMPACT_RETAIN_RATIO` |
+| 摘要输出上限 `S` | 显式值，或 `O_eff` | 模型输出上限 | `HARNESS_COMPACT_SUMMARY_MAX_TOKENS` |
+| 工具结果剪枝预算 `P` | 显式值，或 `min(O_eff, floor(M * 0.125))` | 派生 | `HARNESS_COMPACT_PRUNE_MAX_TOKENS` |
+| 压缩通过次数 | 首次通过 + `compaction_retries` 次补压（首轮后压力仍高于阈值才继续）；单次摘要失败由 provider 重试/回退处理，不计入该次数 | 最多 `1 + 1` 次 | `HARNESS_COMPACT_RETRIES` |
+| 溢出恢复尝试 | `max_overflow_retries` | `1` | `HARNESS_COMPACT_OVERFLOW_RETRIES` |
+
+校验：`0 < threshold_ratio < 1`、`0 <= retain_ratio < 1`、`0 <= R < T`、`0 < S <= O_eff`、`0 <= P`、`headroom >= 0`、`M > 0`；非法值启动失败，不静默回退。现行实现不再包含以下魔数：`summary_max_tokens=2048`、`headroom=65536`、pruner 的 `8192/4096/1024` 字符阈值。
+
+### 2.3 摘要请求
+
+- 摘要上限默认来自模型输出上限 `O_eff`，不再有 2048 兜底。
+- 暖前缀（默认开启）：请求保留原始 system + 结构化消息 + 与当前模型 payload 相同的工具 schema，末尾追加摘要指令；输入预算为 `W_eff - S`（估算含工具与指令开销）。超出预算或消息无法结构化还原时，回退到扁平 transcript，不放大请求。
+- 工具结果证据（evidence）随 checkpoint 保留：证据预算 `E = max(128, floor(base * 0.25))`，`base = S` 或 `reserved_completion`；按 `(1, 1/2, 1/4, 1/8)` 逐级收缩；条目参数/结果上限分别为当前证据预算的 10% / 12.5%；锚点匹配取结果前 24 字符（协议匹配常量，不是大小限制）。`compact_region` 直调时使用 fallback `600 tokens`（ASCII 下 2400 字符，与旧行为一致），仅作为无模型配置时的显式 fallback。证据只在 checkpoint 仍小于被压缩区间时附加。
+- pinned user brief（默认开启）：第一条非 context 的人类 user 消息，若其估算不超过 `R`，则压缩时跳过它并保留在 surface，避免首个任务 brief 被 checkpoint 覆盖；过大的首条消息不会 pin。若 pin 后已无任何可压缩区间，则回退为不 pin，优先保证压力能被释放。
+- pending-input 预压缩：`next_step` 全部 + `next_turn` 首条在进入 step 前计入 `T` 与压缩后的复测；压缩发生在 pending 消息持久化前，避免先写入再压缩造成同一消息重复或丢失。
+- 剪枝：`prune` 与工具输出都使用 token 预算的 head+tail+marker，不再按字符阈值；marker 精确记录省略字符数。
+- 回归：`tests/test_compaction_fidelity.py`、`tests/test_compaction_pruner.py`、`tests/test_local_prompt_context.py`、`tests/test_harness_standards.py`。
+
+## 3. 工具契约、输出边界与审批
+
+### 3.1 副作用元数据
+
+`ToolDefinition` 必须声明（默认保守）：`read_only=False`、`idempotent=False`、`destructive=False`、`open_world=False`、`requires_approval=False`。校验：`read_only` 与 `destructive` 互斥；`read_only` 不得要求审批。`tool/call` 事件写入 `sideEffects`，供审计/恢复消费者区分结果未知的调用（`TOOL_OUTCOME_UNKNOWN` 时只对 read-only/idempotent 重试）。
+
+本地默认执行策略：`read_only=True` 的工具直接放行；`LocalRuntime` 注册的本地编排/控制工具（`job_output/job_list/job_kill`、`subagent/send_message/interrupt_agent/list_agents/wait_agent`）通过显式 allowlist 自动放行；其余非只读工具返回 `ask`，由默认 `LocalApprovalBroker` 在网页审批面板等待用户显式允许一次或拒绝。未注入 `ApprovalProvider` 时 `ToolPipeline` 侧仍 fail-closed；本地默认总是注入网页 broker，显式传入自定义 `ApprovalProvider` 时改用自定义 provider、不启用网页审批。自定义 `pre_execute` 优先于本地默认策略。
+
+审批生命周期：等待中的请求通过 SSE `approval` 发布，解决后发布 `approval_resolved`（`allow_once/rejected/cancelled/unavailable`）；`cancel`、`delete_session`、`close` 或取消令牌会唤醒并清理 pending，不泄漏等待线程。子代理发起的审批映射到根会话审批面板，可跨父回合空闲保留。视图 `pendingApprovals` 与 snapshot 一致，重连可恢复；非 pending 的重复解决返回 `409 APPROVAL_NOT_PENDING`。
+
+### 3.2 工具输出进历史前必须有界
+
+- 内联预算：`HARNESS_TOOL_OUTPUT_MAX_TOKENS`；未配置时取压缩的 `P`。完整输出在截断前落到 `<HARNESS_DATA_DIR>/artifacts/`，文件名含工具名、call id 与随机后缀；写入失败时 marker 明确写 `full output unavailable`。
+- 截断后内容保留 head/tail 与 marker，优先携带完整路径；marker 过小时逐级降级为短 marker，绝不把超预算内容原样塞回历史。
+- `ToolResult` / `tool/result` 事件记录 `truncated`、`originalTokens`、`omittedChars`、`spillPath`；经执行/超时/输出校验路径的成功与失败结果都过同一预算。
+- 事件消费：`tool/call` 记录 `sideEffects`；`tool/result` 记录可选的 `callView`、`resultView`、`meta`（由 `ToolDefinition.present_call/present_result/presentation_meta` 生成，类型校验失败则不写视图）以及 `error`。会话视图按 `callId` 组装 `presentations`（运行中 → 完成/失败，保留顺序、`callView/resultView/meta/error/truncated/originalTokens/omittedChars/spillPath/resultText/isError`），网页据此渲染工具卡片；尚未产生结果时显示调用中。
+- 进入执行前的结构性拒绝（未知工具、审批失败、参数错误等）由 pipeline 直接生成短文本，不携带模型/工具的大段输出；它们不写 spill。
+- 回归：`tests/test_local_tools.py`、`tests/test_harness_v1_03_pipeline.py`。
+
+### 3.3 工具顺序与 domain 契约
+
+- `DomainPolicies.tool_order` 必须真正改变模型 payload 的 `tools` 顺序（修复前只影响内部顺序）。模型请求、日志与 token 估算使用同一份 ordered schema。
+- `DomainPack` 的 prompt section、tool guidance、context 与工具经 `LocalRuntime(domains=...)` 挂载到共享 `ToolRegistry`/`SystemPrompt`；不重写 harness。
+- 最小契约由 `tests/test_local_tools.py` 验证：payload 顺序、 guidance 进入 system、只读工具执行、`sideEffects` 入事件、非只读工具 fail-closed。
+- 工具超时：`ToolDefinition.timeout_s` 优先；未声明时使用 `HARNESS_TOOL_DEFAULT_TIMEOUT_S`（默认空 → 无统一 deadline，不拍脑袋设全局超时）。超时返回 `TOOL_TIMEOUT`，线程取消/宽限由 `ToolRuntimePolicy` 的 `batch/body` 参数控制。
+
+### 3.4 指令文件（instructions）
+
+- 启动时加载：`HARNESS_INSTRUCTIONS_FILES` 为空时自动发现当前工作目录的 `AGENTS.md`（不存在则跳过）；`off/none/0/false/no/disabled` 禁用；显式列表用逗号/分号分隔，相对路径按工作目录解析。显式路径缺失/不可读/非 UTF-8/超过 `HARNESS_INSTRUCTIONS_MAX_BYTES`（默认 `65536` 字节，按所有文件原始字节总和计）启动 fail-fast；自动发现缺失不报错。
+- 内容加入 system prompt 的 `local-instructions` section，位于 `local-untrusted-content` 之前；文件按给定顺序拼接，带 `## Instructions from <name>` 标题。仅加载一次，运行时修改文件不热更新，需重启本地服务。
+- `/api/health` 与会话视图 `instructions` 只返回 `{files, chars, maxBytes}` 元数据，不返回指令正文；空文件跳过。
+
+## 4. Provider 运行时自保
+
+- 默认 provider 策略集中在 `standards.py`：请求超时 `120s`、流空闲 `360s`、最大输出 `65536`、重试 `max_retries=5`、超时重试 `1`、退避 `500ms → 10s`、jitter `0.1`、退避指数封顶 `1024`、响应体上限 `1 MiB`、错误详情 `1000` 字符、SSE 帧上限 `1 MiB`、传输读块 `8192B`、熔断 `3` 次 / `30s`。本地可配置请求/流超时与重试次数，并校验有限性/范围；其余为 provider 策略默认值，不伪装成本地配额。
+- 熔断环境变量 `HARNESS_LLM_CIRCUIT_*` 非法值启动失败，不再静默回退；`enabled` 只接受明确布尔词。
+- 会话视图与 `/api/health` 的 `circuit` 暴露 `providers` 快照（state/consecutiveFailures/opens/failures/recoveries/cooldownRemainingS）、`counters` 与生效 `config`；网页运行状态面板展示，便于本机诊断。
+- 回退默认只覆盖瞬态错误：`RATE_LIMIT / SERVER / TIMEOUT / TRANSPORT / EMPTY_RESPONSE / STREAM_CLOSED`。`AUTH / QUOTA / INVALID_REQUEST / CONTENT_REFUSED / CONTEXT_WINDOW_EXCEEDED` 等终态错误不自动换路由；需要时显式配置 `RoutePlan.allow_fallback_codes`。
+- 主/备用路由必须 provider+protocol 路由不同；重复路由启动失败；备用路由可带独立 headers/能力。
+- 回归：`tests/test_harness_v1_02a_fallback.py`、`tests/test_llm_finish_conformance.py`、`tests/test_harness_standards.py`。
+
+## 5. 会话、恢复与生命周期
+
+- 事件只追加、seq 单调；启动时对未闭合 turn 运行 repair，写 `tool/result`（`TOOL_OUTCOME_UNKNOWN` / `TOOL_NOT_STARTED`）与 `turn/end(interrupted)`；再次打开幂等。
+- 进程关闭时保留未完成/排队输入（`dispose(keep_inbox=True)`）；重启后 `session view` 暴露 `pendingInputs`、`needsResume`。恢复必须显式：`POST /api/sessions/{id}/resume`；空闲且有待继续输入时，发送新消息返回 `409 PENDING_INPUTS`，不会偷偷触发旧输入。
+- 运行中再提交消息进入 follow-up 队列；回合出错后队列保留并等待显式 resume。
+- 流式增量（`assistant/stream`）持久化到事件文件；运行中重连时 snapshot 的 `liveText` 由已持久化增量重建，UI 以它为起点续接后续 live delta，避免重复或丢半成品。
+- 半成品重放：正常取消/关闭时已输出的可见块以 `assistant/message(interrupted=true)` 结算，视图给对应消息加 `interrupted` 标记；硬崩溃/重启时 repair 闭合 turn（`turn/end(interrupted)`），视图从持久化 `assistant/stream` 重建 `interruptedDraft = {text, turn, reason}`。网页把 `interrupted` 消息和 `interruptedDraft` 都标为“已中断的回复（未完成）”，不伪装成正常完成消息；下一轮开始或正常回答后 draft 自然清除。
+- 本地编排的可观测字段随会话视图/snapshot 暴露：`presentations`、`usage`、`interruptedDraft`、`pendingApprovals`、`jobs`、`subagents`、`circuit`、`instructions`。对应测试见 `tests/test_local_orchestration.py`、`tests/test_local_presentation.py`、`tests/test_local_approval.py`。
+- 手动压缩：运行中/维护中返回 `409 AGENT_BUSY`；禁用返回 `409 COMPACTION_DISABLED`；取消返回 `409 COMPACTION_CANCELLED`；摘要/模型失败返回 `502 COMPACTION_SUMMARY_FAILED`；持久化/提交冲突返回 `409/503`，不再裸 500。压缩可被 `cancel` 取消；`delete_session`/`close` 会取消并等待维护任务结束，不留下孤儿 turn/文件。
+- 会话创建/打开失败会关闭 handle、释放写租约；创建失败删除孤儿文件；失败后可以重试。
+- 标题：显式标题优先（规范化、80 字符上限、超出加 `…`）；无显式标题时取**全部事件**中第一条非 context 的人类 user 消息；`compact-checkpoint`/runtime context 不会覆盖标题；压缩后标题稳定。列表标题来自同一规则。
+- 列表：坏 JSONL 文件跳过并记录 warning，不影响其他会话；直接 GET 坏会话返回 `422 SESSION_CORRUPT`；严格解析可用 `persistence.list(strict=True)`。
+- 视图/列表缓存按事件 seq/计数版本失效；运行中不反复全量重算上下文 token。子代理会话以 `origin=subagent` 保存且不出现在会话列表，只能经父会话的只读详情 API 查看；直接打开返回 `409 SUBAGENT_SESSION_READ_ONLY`。测试固定用 `tests/test_local_sessions.py`、`tests/test_local_recovery.py`、`tests/test_local_errors.py`、`tests/test_local_runtime.py`、`tests/test_local_orchestration.py`。
+
+## 6. 本地 HTTP、SSE、安全与网页
+
+- 仅允许 loopback：`HARNESS_HOST` 只接受 `127.0.0.1/localhost/::1`；`--host 0.0.0.0` 启动失败。默认端口 8000。
+- 请求边界：Host 必须在 loopback allowlist（否则 `421 HOST_NOT_ALLOWED`）；跨站 `Origin` 或 `Sec-Fetch-Site` 拒绝（`403`）；`Origin` 端口必须匹配本地服务；请求体超过 `HARNESS_MAX_BODY_BYTES`（默认 8 MiB）返回 `413 REQUEST_TOO_LARGE`。
+- `GET /api/health` 只暴露模式、路由/能力、压缩生效值和本地策略，并含 `instructions`（files/chars/maxBytes，不含正文）、`circuit`、`approval`、`orchestration`；不返回 `dataDir`、路径或密钥。`--host`/配置错误在启动时退出码 2，不创建数据目录。
+- `HARNESS_SSE_QUEUE_MAX_EVENTS` 默认 `1024`；订阅者队列有界，溢出时移除订阅并发送 `SSE_OVERFLOW`（可重连），内存不随慢客户端增长。
+- SSE：每条事件带单调递增 `seq` 与 `id:`；snapshot 携带 `streamSeq` 水位、`liveText`、`pendingApprovals`、`presentations`、`jobs`、`subagents` 等完整视图；连接先收到 snapshot，随后只发送 `seq > snapshot.streamSeq` 的 live/event/status/error/approval/approval_resolved/job_event/subagent_event；事件顺序为事件先于状态；`closed` 终止流；心跳 `HARNESS_SSE_HEARTBEAT_S`（10s）、轮询 `HARNESS_SSE_POLL_S`（0.05s）可配。
+- 本地 API（续）：`POST /api/sessions/{id}/approvals/{approval_id}`，body `{"decision":"allow"|"reject"}`；成功返回 `{resolved, sessionId, approvalId, outcome}`；非 pending 返回 `409 APPROVAL_NOT_PENDING`，非法 decision `400`。`GET /api/sessions/{id}/subagents`、`GET /api/sessions/{id}/subagents/{child_id}` 返回父会话子代理目录与只读记录；`GET /api/sessions/{id}/jobs` 返回任务视图，`POST /api/sessions/{id}/jobs/{job_id}/kill` 终止运行中任务（`404 JOB_NOT_FOUND` / `403 JOB_FOREIGN_SESSION` / `409 JOBS_DISABLED`）。
+- 网页：snapshot 用 `liveText` 重置 `live`，重连不会重复显示旧 live，也不会丢掉已持久化的半成品；错误显示 code；上下文警告使用服务端 `compactThresholdTokens`（不再写死 75%）；`needsResume` 显示“继续”按钮并显式 POST `/resume`；运行中可发送消息排队；`busy`/压缩中可取消。审批面板消费 `pendingApprovals`、`approval`、`approval_resolved`，提供“允许一次/拒绝”按钮并调用审批 API；工具卡片消费 `presentations` 的 `callView/resultView/meta/sideEffects/error/truncated/originalTokens/omittedChars/spillPath/resultText`（generic/diff/read/search/terminal/web）；“运行状态”面板展示 `usage`、`circuit`、`instructions`、子代理容量/记录（只读记录对话框）与 `jobs`（运行中可终止）；`interrupted` 消息与 `interruptedDraft` 显示为“已中断的回复（未完成）”。前端只用 DOM `textContent` 构建，不拼 `innerHTML`。
+- HTTP 错误统一为 `{"detail": "...", "error": {"code", "message", "retryable"}}`，同时保留 `detail` 字符串兼容旧客户端。
+- 验证：`tests/test_local_security.py`、`tests/test_local_sse.py`（真实 uvicorn + HTTP 流，含真实审批流与 snapshot 重放）、`tests/test_local_server.py`、`tests/test_local_web_ui.py`。
+
+## 7. 本地编排（jobs / subagent）与清理
+
+- `jobs`/`subagent` 已接入 `LocalRuntime`，由 `HARNESS_JOBS_ENABLED` / `HARNESS_SUBAGENTS_ENABLED`（默认 `on`）控制：启用后注册 `job_output/job_list/job_kill` 与 `subagent/send_message/interrupt_agent/list_agents/wait_agent`；这些本地编排/控制工具由默认 `pre_execute` allowlist 自动放行，领域非只读工具仍走审批。子代理发起的审批映射到根会话审批面板。
+- 本地显式配置与默认（`LocalSettings` 启动校验，非法值失败；不再依赖模块静默回退）：`HARNESS_JOB_GLOBAL_LIMIT=64`（全局后台任务上限）、`HARNESS_JOB_MAX_CONCURRENT_PER_OWNER=10`；`HARNESS_SUBAGENT_MAX_ACTIVE=8`（每个根会话并发子代理）、`HARNESS_SUBAGENT_MAX_DEPTH=1`、`HARNESS_MAX_ACTIVE_SUBAGENTS=64`（全局并发子代理上限）。这些是本地进程资源/编排策略，不是多用户配额、计费或准入；可显式关闭或调整。其余模块内部策略（任务保留 `DEFAULT_RETAIN_BYTES=256 KiB`、`DEFAULT_PUMP_POLL_MS=150`、`DEFAULT_INLINE_OUTPUT_BYTES=2048`、`CONTEXT_SUMMARY_MAX_CHARS=120`、子代理 `SETTLE_WAIT_SECONDS=5.0`、控制/等待工具超时与 `DIAGNOSTIC_MAX_BYTES` 等）沿用 `harness/jobs` 与 `harness/subagent` 自身常量，不当作本地配额。
+- 生命周期：`LocalRuntime` 启动时创建 `JobRegistry`（`attach_controller`）、`JobsNotifier` 与 `SubagentRuntime`；`close` 取消/关闭并 `dispose_all`/`shutdown`，`delete_session`/`close` 取消该会话子代理树、`dispose_owner`、`unregister` 并解除根 agent 注册。子代理会话 `origin=subagent` 不出现在会话列表，只读记录经父会话详情 API 查看；子代理/任务里程碑通过 SSE `subagent_event`/`job_event` 刷新父视图。`jobs` 只提供运行时、工具与查看/终止 API；本地不内置具体后台任务生产者，由 domain/上层通过 `runtime.jobs.start(JobSpec(...))`（`owner` 为会话 id）或工具启动。
+- `llm/compat.py`（仅测试使用的旧 client shim）、`session/catalog.py`（未使用）、`AgentBudgetExceeded`（未使用）已删除；旧 `test_llm_compat.py` 与 compat 专用测试同步删除。
+- 用户级硬性限制仍不存在：没有账号/JWT/租户/quota/24M/单轮 token 预算/每用户并发准入；`AgentOptions.max_steps/max_tool_calls/turn_time_budget_s` 默认 `None`，本地可按需显式开启。
+- `.env.example` 只列实际生效配置；instructions 与本地编排配置均已列入。
+
+## 8. 长文本 domain（本轮不做）
+
+文本源、切块、检索、引用/证据、阅读器视图不在本轮范围；本轮仅提供通用机制：工具契约、输出落盘、证据预算、pinned brief、暖前缀、恢复、SSE 与安全边界。后续长文本 domain 通过 `DomainPack`/工具接入，不写进 `harness/`。
+
+## 9. 新增数字的准入规则（S1–S8）
+
+任何限制/默认值必须归入以下一类，并在代码、测试、本文登记：
+
+1. **推导值**：由模型能力或预算公式得出（如 T/R/S/P/E），禁止另写常数。
+2. **可配置策略默认值**：有 env/构造参数、校验、文档（如 headroom、SSE、body、title、max_parallel）。
+3. **协议/安全常量**：由 HTTP/SSE/JSON-RPC/文件格式决定（如状态码、`1 MiB` 帧/响应体、`4096` 诊断字节、`128` session id、`24` 字符证据锚点）。
+4. **provider 策略默认值**：超时/重试/熔断/退避，集中登记，可被 provider 配置覆盖。
+5. **本地编排与指令默认值**：instructions 字节上限（`local/instructions.py`）、jobs/subagent 本地并发/深度（`local/config.py`）与模块内部保留/等待/控制超时常量（`harness/jobs`、`harness/subagent`）；本地装配的这些值可配置且启动校验，禁止被当作多用户配额宣传。
+6. **纯 UX/IO 常量**：如文本域输入框最大高度 220px、传输读块 8192B，需在本文或代码中可追踪，不参与模型/压缩决策。
+
+新增数字还必须：在 `standards.py` 或 `local/config.py` 命名；在读取时校验有限性/范围；加边界测试；在 `README.md` 或本文说明用途；不得用“够用/差不多”作为理由。
+
+## 10. 数字迁移对照（旧 → 标准）
+
+| 旧值/位置 | 旧问题 | 现在 |
+|---|---|---|
+| `summary_max_tokens=2048`（compaction/types, summarizer, local/config） | 拍脑袋、低于常见模型输出上限 | 默认 `None` → `O_eff`；`HARNESS_COMPACT_SUMMARY_MAX_TOKENS` 可显式覆盖 |
+| `headroom=65536`（local/config） | 对 128k 窗口过重、无推导 | 默认 `0`；`HARNESS_COMPACT_HEADROOM_TOKENS` |
+| pruner `8192/4096/1024` 字符 | 与 token/模型脱节 | token 预算 `P` + head/tail 比例 |
+| evidence `2400/1200/600/300`、`240/320` | 固定字符数，与摘要上限无关 | `E = max(128, base*0.25)`、收缩因子、10%/12.5% 条目份额；直调 fallback 600 tokens |
+| `75%` 前端上下文警告 | 与真实 `T` 不一致 | 使用 `compactThresholdTokens` |
+| 标题 `28`（projection） | 与本地标题不一致 | `TITLE_MAX_CHARS=80`，同一 `normalise_title`，压缩后不丢 |
+| `128000/8192` 端点默认 | 不填就假装模型能力 | 能力必填、启动 fail-fast；`W_eff/O_eff/usable/M/T/R/S/P` 推导 |
+| `HARNESS_FALLBACK_*` 半配置忽略 | 静默无备用 | 半配置报错；headers 支持；有效包络 |
+| SSE 无界队列、无 seq | 慢客户端/重连重复 | 有界队列 1024、seq/streamSeq、snapshot 重置、overflow 错误、heartbeat/poll |
+| `4 chars/token` 估算中文 | 低估 CJK 约 4 倍 | `TokenPolicy` 宽字符 1 char/token |
+| `AUTH/QUOTA` 默认 fallback | 可能把终态错误转到备用路由 | 默认只回退瞬态错误 |
+| `compat`/`catalog`/`AgentBudgetExceeded` | 测试专用/未使用死代码 | 删除；对应测试同步清理 |
+| `HARNESS_JOB_GLOBAL_LIMIT` / `HARNESS_MAX_ACTIVE_SUBAGENTS` | 曾只作用于可选模块、本地不生效 | 本地生效并经 `LocalSettings` 校验；新增 `HARNESS_JOB_MAX_CONCURRENT_PER_OWNER`、`HARNESS_SUBAGENT_MAX_ACTIVE`、`HARNESS_SUBAGENT_MAX_DEPTH` |
+| 无 instructions 加载 | prompt 只有 system/untrusted/domain | 启动加载 `HARNESS_INSTRUCTIONS_FILES`（空=自动 cwd `AGENTS.md`，`off` 禁用），`MAX_BYTES=65536`，fail-fast，`local-instructions` section，health 只报元数据 |
+| 网页无审批/工具视图/统计 | 非只读工具只能注入 provider；视图未消费 presentation/usage/熔断 | 默认网页审批 broker + API + SSE + 面板；工具卡片消费 `callView/resultView/meta/...`；运行状态面板展示 usage/熔断/指令/子代理/任务 |
+| jobs/subagent 未接入 | 可选模块孤岛 | 本地注册工具、视图、HTTP/UI、事件刷新、会话侧只读记录与生命周期清理 |
+| 流式半成品不重放 | 崩溃后只存日志，repair 后视图看不到 | `interruptedDraft`（硬崩溃）与 `interrupted` 消息（取消/关闭）标记并在 UI 以“已中断的回复（未完成）”重放 |
+
+## 11. 验证与测试
+
+```bash
+python -m pytest tests -q
+ruff check src/bookfriend tests
+python -m compileall -q src tests
+node --check src/bookfriend/local/web/app.js
+```
+
+当前套件共 670 个测试，全部使用 scripted/fake LLM；真实 uvicorn SSE 测试不访问外网、不调用真实付费 API。新增标准时至少包含：默认值/公式、非法配置 fail-fast、边界行为、HTTP/SSE/恢复集成测试各一条；修改压缩/工具/恢复/安全行为时优先跑对应测试文件，再跑全量。本轮新增覆盖固定用 `tests/test_local_approval.py`、`tests/test_local_presentation.py`、`tests/test_local_instructions.py`、`tests/test_local_orchestration.py`、`tests/test_local_web_ui.py`；真实审批流与 snapshot 重放在 `tests/test_local_sse.py`。
+
+## 12. 已知边界
+
+- 子代理记录对话框是打开时拉取的只读快照；不提供子会话直接输入/继续，也不对子代理内部流式直播（完成通知与里程碑刷新父视图）。
+- instructions 仅在启动时加载，运行中修改文件需重启本地服务；显式配置缺失/非法启动失败，自动发现的 `AGENTS.md` 缺失则跳过。
+- 列表/视图缓存为进程内缓存，重启后首次读取为磁盘扫描；损坏文件被跳过并 warning，不提供自动修复损坏 JSONL 的能力。
+- 本地不内置后台任务生产者；`jobs` 的生产者需由 domain/上层通过 `runtime.jobs.start` 接入。
+- 长文本 domain 的文本源/切块/检索/引用不在本轮，相关工具输出边界、证据预算、pinned brief 与 instructions 已为后续接入做好准备。

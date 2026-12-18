@@ -45,12 +45,14 @@ from ..compaction.types import CompactionError
 from ..context.runtime import RuntimeContextProjection, render_context_sections
 from ..meter.estimate import estimate_block, estimate_messages, estimate_tools
 from ..session import Session, SurfaceOp, ToolCallRecovery, now_ms
+from ..standards import STREAM_PROGRESS_DEFAULT_MS, STREAM_PROGRESS_MIN_MS
 from ..tools import (
     ApprovalAudit,
     ApprovalProvider,
     PostToolDecision,
     PreToolDecision,
     ToolPipeline,
+    ToolOutputPolicy,
     ToolRegistry,
     ToolResult,
     execute_tool_batch,
@@ -86,8 +88,6 @@ from .types import (
 PreStepHook = Callable[[Sequence[dict], int, int, Session], PreStepDecision]
 TurnStoppingHook = Callable[[Session, int], None]
 
-STREAM_PROGRESS_MIN_MS = 250
-
 log = logging.getLogger(__name__)
 
 
@@ -122,11 +122,14 @@ class AgentLoop:
         request_error_hook: Callable[[LlmError, Any, int, int], bool] | None = None,
         status_listener: Callable[[AgentStatus], None] | None = None,
         error_listener: Callable[[BaseException], None] | None = None,
+        warning_listener: Callable[[BaseException], None] | None = None,
         stream_listener: Callable[[dict], None] | None = None,
         live_stream_listener: Callable[[str, dict[str, Any]], None] | None = None,
         outbound_transform: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
         persist_stream_events: bool = True,
         circuit_breaker: ProviderCircuitBreaker | None = None,
+        tool_output_policy: ToolOutputPolicy | None = None,
+        tool_default_timeout_s: float | None = None,
     ) -> None:
         self.llm = llm
         self.tool_registry = tool_registry
@@ -144,11 +147,14 @@ class AgentLoop:
         self.request_error_hook = request_error_hook
         self.status_listener = status_listener
         self.error_listener = error_listener
+        self.warning_listener = warning_listener
         self.stream_listener = stream_listener
         self.live_stream_listener = live_stream_listener
         self.outbound_transform = outbound_transform
         self.persist_stream_events = persist_stream_events
         self.circuit_breaker = circuit_breaker
+        self.tool_output_policy = tool_output_policy
+        self.tool_default_timeout_s = tool_default_timeout_s
 
     def create(
         self,
@@ -187,6 +193,7 @@ class Agent:
         self._lock = threading.RLock()
         self._phase: Phase = IdlePhase(_last_turn(session))
         self._activity: threading.Thread | None = None
+        self._maintenance_done: threading.Event | None = None
         self._disposed = False
         self._cancel_cause: AgentCancelCause | None = None
         self._committed: set[str] = set()
@@ -209,10 +216,11 @@ class Agent:
         self._stream_progress_at = 0
         try:
             self._stream_progress_ms = max(
-                50.0,
+                STREAM_PROGRESS_MIN_MS,
                 float(
                     os.environ.get(
-                        "HARNESS_STREAM_PROGRESS_MS", str(STREAM_PROGRESS_MIN_MS)
+                        "HARNESS_STREAM_PROGRESS_MS",
+                        str(STREAM_PROGRESS_DEFAULT_MS),
                     )
                 ),
             )
@@ -223,6 +231,11 @@ class Agent:
     def status(self) -> AgentStatus:
         with self._lock:
             return phase_status(self._phase)
+
+    @property
+    def busy(self) -> bool:
+        with self._lock:
+            return not isinstance(self._phase, IdlePhase)
 
     @property
     def disposed(self) -> bool:
@@ -262,9 +275,11 @@ class Agent:
     def inject(self, message: dict) -> None:
         self.send(message, "next-step", False)
 
-    def cancel(self, cause: AgentCancelCause, *, keep_inbox: bool = False) -> None:
+    def cancel(self, cause: AgentCancelCause, *, keep_inbox: bool = False) -> bool:
         with self._lock:
-            if not keep_inbox:
+            phase = self._phase
+            running = isinstance(phase, RunningPhase)
+            if not keep_inbox and running:
                 if self._committed:
                     self.inbox.clear(
                         keep_ids=frozenset(self._committed)
@@ -272,11 +287,21 @@ class Agent:
                 else:
                     self.inbox.clear()
             self._cancel_cause = cause
-            phase = self._phase
             if isinstance(phase, RunningPhase | MaintenancePhase):
-                if not keep_inbox:
+                if not keep_inbox and running:
                     phase.wake_requested = False
                 phase.token.cancel(_cancel_reason(cause))
+                return True
+            return False
+
+    def resume_pending(self) -> bool:
+        with self._lock:
+            if self._disposed or not isinstance(self._phase, IdlePhase):
+                return False
+            if not self.inbox.has_pending:
+                return False
+        self._wake_driver()
+        return True
 
     def _has_committed_pending(self) -> bool:
         with self._lock:
@@ -289,6 +314,7 @@ class Agent:
         )
 
     def run_maintenance(self, job: Callable[[CancelToken], Any]) -> Any:
+        done = threading.Event()
         with self._lock:
             if not isinstance(self._phase, IdlePhase):
                 raise AgentError(f'agent "{self.id}" already has active work')
@@ -296,6 +322,7 @@ class Agent:
                 token=CancelToken(), last_turn=self._phase.last_turn
             )
             self._set_phase(maintenance)
+            self._maintenance_done = done
         try:
             return job(maintenance.token)
         finally:
@@ -305,8 +332,11 @@ class Agent:
                 transition = self._set_phase(
                     IdlePhase(maintenance.last_turn), notify=False
                 )
+                if self._maintenance_done is done:
+                    self._maintenance_done = None
                 if maintenance.wake_requested and self.inbox.has_pending:
                     wake = True
+            done.set()
             if transition is not None:
                 self._notify_status(*transition)
             if wake:
@@ -317,27 +347,38 @@ class Agent:
         if engine is None:
             raise AgentError(f'agent "{self.id}" has no compaction engine')
         return self.run_maintenance(
-            lambda token: engine.compact_now(self.session, signal=token)
+            lambda token: engine.compact_now(
+                self.session,
+                tools=ToolStep.capture(
+                    self.registry, self.options.tool_filter
+                ).tool_schemas(),
+                signal=token,
+            )
         )
 
     def when_idle(self) -> None:
         while True:
             with self._lock:
                 activity = self._activity
-            if activity is None:
+                maintenance_done = self._maintenance_done
+            if activity is None and maintenance_done is None:
                 return
-            activity.join()
+            if maintenance_done is not None:
+                maintenance_done.wait()
+            if activity is not None:
+                activity.join()
             with self._lock:
                 if self._activity is activity:
                     self._activity = None
+                if activity is None and self._maintenance_done is None:
                     return
 
-    def dispose(self) -> None:
+    def dispose(self, *, keep_inbox: bool = False) -> None:
         with self._lock:
             if self._disposed:
                 return
             self._disposed = True
-        self.cancel(AgentCancelCause("disposed"))
+        self.cancel(AgentCancelCause("disposed"), keep_inbox=keep_inbox)
         self.when_idle()
 
     def _set_phase(
@@ -623,6 +664,13 @@ class Agent:
             self._header.get("provider"),
             self._header.get("model"),
         ) not in route_keys
+        pending = list(self.inbox.next_step)
+        if self.inbox.next_turn:
+            pending.append(self.inbox.next_turn[0])
+        extra_tokens = estimate_messages(pending) if pending else 0
+        compact_tools = ToolStep.capture(
+            self.registry, self.options.tool_filter
+        ).tool_schemas()
         try:
             engine.compact_if_needed(
                 self.session,
@@ -630,7 +678,8 @@ class Agent:
                 owner=turn,
                 header=self._header if switch else None,
                 require_below_threshold=switch,
-                tools=self.registry.model_schemas(),
+                tools=compact_tools,
+                extra_tokens=extra_tokens,
                 signal=token,
                 deadline=self._turn_deadline(),
             )
@@ -654,12 +703,13 @@ class Agent:
             self._report_warning(error)
 
     def _report_warning(self, error: BaseException | None = None) -> None:
-        if self.loop.error_listener is None:
+        listener = self.loop.warning_listener or self.loop.error_listener
+        if listener is None:
             return
         run_callback(
-            self.loop.error_listener,
+            listener,
             error or RuntimeError("compaction failed"),
-            label="agent error listener",
+            label="agent warning listener",
             logger=log,
         )
 
@@ -747,7 +797,8 @@ class Agent:
             (route.provider, route.model): index
             for index, route in enumerate(plan.routes)
         }
-        prompt_estimate = self._estimate_prompt_tokens(tool_step)
+        schemas = assembly.tools or tool_step.tool_schemas()
+        prompt_estimate = self._estimate_prompt_tokens(tool_step, schemas)
         last_failure = None
         attempt: AssistantStreamAttempt | None = None
 
@@ -770,7 +821,9 @@ class Agent:
                     stop=self.options.stop,
                 )
                 prepared = self.loop.llm.prepare_call(config, token)
-                self._log_request(prepared, tool_step, turn, step)
+                self._log_request(
+                    prepared, tool_step, turn, step, schemas=schemas
+                )
                 self._checkpoint()
                 route_policy = route.retry_policy or policy
                 attempts_left = (
@@ -807,7 +860,7 @@ class Agent:
                     stream_idle_timeout_s = timeouts.stream_idle_timeout_s
                 options = self._generate_options(
                     prepared,
-                    tool_step,
+                    schemas,
                     token,
                     request_timeout_s=request_timeout_s,
                     stream_idle_timeout_s=stream_idle_timeout_s,
@@ -1191,6 +1244,8 @@ class Agent:
         tool_step: ToolStep,
         turn: int,
         step: int,
+        *,
+        schemas: Sequence[ToolSchema] | None = None,
     ) -> None:
         config = prepared.config
         header: dict[str, Any] = {
@@ -1206,9 +1261,13 @@ class Agent:
         ):
             if value is not None:
                 header[key] = value
-        schemas: list[ToolSchema] = list(tool_step.tool_schemas())
-        if schemas:
-            header["tools"] = [{"name": schema.name} for schema in schemas]
+        tool_schemas: list[ToolSchema] = list(
+            schemas if schemas is not None else tool_step.tool_schemas()
+        )
+        if tool_schemas:
+            header["tools"] = [
+                {"name": schema.name} for schema in tool_schemas
+            ]
         generation = self.session.surface_generation
         series = generation != self._logged_surface_generation
         if not self._header_logged:
@@ -1236,7 +1295,7 @@ class Agent:
     def _generate_options(
         self,
         prepared: Any,
-        tool_step: ToolStep,
+        schemas: Sequence[ToolSchema],
         token: CancelToken,
         *,
         request_timeout_s: float | None = None,
@@ -1249,12 +1308,12 @@ class Agent:
         if not messages:
             raise AgentError("model request requires at least one message")
         config = prepared.config
-        schemas = tool_step.tool_schemas()
+        ordered_schemas = tuple(schemas)
         return GenerateOptions(
             provider=config.provider,
             model=config.model,
             messages=messages,
-            tools=schemas or None,
+            tools=ordered_schemas or None,
             temperature=config.temperature,
             max_tokens=config.max_tokens,
             stop=config.stop,
@@ -1280,19 +1339,27 @@ class Agent:
             return None
         return max(0.0, deadline - time.monotonic())
 
-    def _estimate_prompt_tokens(self, tool_step: ToolStep) -> int:
-        schemas = tool_step.tool_schemas()
+    def _estimate_prompt_tokens(
+        self,
+        tool_step: ToolStep,
+        schemas: Sequence[ToolSchema] | None = None,
+    ) -> int:
+        selected = tuple(
+            schemas if schemas is not None else tool_step.tool_schemas()
+        )
         meter = self.loop.token_meter
         if meter is not None:
             try:
                 return max(
                     1,
-                    int(meter.measure(self.session, tools=schemas).total),
+                    int(meter.measure(self.session, tools=selected).total),
                 )
             except Exception:
                 pass
         records = self.session.derive_messages()
-        return max(1, estimate_messages(records) + estimate_tools(schemas))
+        return max(
+            1, estimate_messages(records) + estimate_tools(selected)
+        )
 
     def _estimate_usage(
         self,
@@ -1338,19 +1405,31 @@ class Agent:
             approval_audit=_StepAudit(self, turn, step),
             source_registry=self.registry,
             agent=self,
+            output_policy=self.loop.tool_output_policy,
+            default_timeout_s=self.loop.tool_default_timeout_s,
         )
         call_seqs: dict[str, int] = {}
 
         def on_start(call: ToolCallBlock) -> None:
+            definition = tool_step.definition(call.name)
+            data: dict[str, Any] = {
+                "turn": turn,
+                "step": step,
+                "callId": call.id,
+                "name": call.name,
+                "arguments": call.arguments,
+            }
+            if definition is not None:
+                data["sideEffects"] = {
+                    "readOnly": definition.read_only,
+                    "idempotent": definition.idempotent,
+                    "destructive": definition.destructive,
+                    "openWorld": definition.open_world,
+                    "requiresApproval": definition.requires_approval,
+                }
             event = self.session.append(
                 "tool/call",
-                {
-                    "turn": turn,
-                    "step": step,
-                    "callId": call.id,
-                    "name": call.name,
-                    "arguments": call.arguments,
-                },
+                data,
             )
             call_seqs[call.id] = event.seq
 
@@ -1371,6 +1450,14 @@ class Agent:
                 data["error"] = error
             if result.meta is not None:
                 data["meta"] = _plain_json(result.meta)
+            if result.truncated:
+                data["truncated"] = True
+                if result.original_tokens is not None:
+                    data["originalTokens"] = result.original_tokens
+                if result.omitted_chars is not None:
+                    data["omittedChars"] = result.omitted_chars
+                if result.spill_path is not None:
+                    data["spillPath"] = result.spill_path
             call_view = _presentation_record(result.call_view)
             if call_view is not None:
                 data["callView"] = call_view

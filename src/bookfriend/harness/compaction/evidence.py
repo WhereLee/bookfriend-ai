@@ -4,14 +4,34 @@ from dataclasses import dataclass
 from typing import Any, Sequence
 
 from ..session.events import message_text
+from ..standards import (
+    DEFAULT_TOKEN_POLICY,
+    EVIDENCE_ARGUMENT_SHARE,
+    EVIDENCE_FALLBACK_BUDGET_TOKENS,
+    EVIDENCE_RESULT_SHARE,
+    EVIDENCE_SHRINK_FACTORS,
+)
 from .pairing import SurfaceEntry
 
 EVIDENCE_HEADER = "Tool evidence preserved from compacted span:"
-EVIDENCE_BUDGETS = (2400, 1200, 600, 300)
-_ARGUMENT_LIMIT = 240
-_RESULT_LIMIT = 320
 _RESULT_ANCHOR_CHARS = 24
 _ERROR_MARKERS = ("error", "fail", "错误", "失败", "异常")
+
+
+def evidence_budgets(base_chars: int) -> tuple[int, ...]:
+    if base_chars <= 0:
+        return ()
+    budgets: list[int] = []
+    for factor in EVIDENCE_SHRINK_FACTORS:
+        value = max(1, int(base_chars * factor))
+        if value not in budgets:
+            budgets.append(value)
+    return tuple(budgets)
+
+
+EVIDENCE_BUDGETS = evidence_budgets(
+    DEFAULT_TOKEN_POLICY.chars_budget(EVIDENCE_FALLBACK_BUDGET_TOKENS)
+)
 
 
 @dataclass(frozen=True)
@@ -175,11 +195,10 @@ def _render_compact(item: ToolCallEvidence) -> str:
 
 
 def _limits(max_chars: int) -> tuple[int, int]:
-    if max_chars <= 600:
-        return 80, 120
-    if max_chars <= 1200:
-        return 140, 220
-    return _ARGUMENT_LIMIT, _RESULT_LIMIT
+    return (
+        max(16, int(max_chars * EVIDENCE_ARGUMENT_SHARE)),
+        max(24, int(max_chars * EVIDENCE_RESULT_SHARE)),
+    )
 
 
 def _fit(lines: Sequence[str], budget: int) -> list[str]:
@@ -233,6 +252,7 @@ __all__ = [
     "EVIDENCE_HEADER",
     "ToolCallEvidence",
     "collect_tool_evidence",
+    "evidence_budgets",
     "missing_tool_anchors",
     "render_tool_evidence",
 ]

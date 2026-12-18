@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 from typing import Callable, Sequence
 
+from ..standards import SESSION_ID_MAX_CHARS
 from .events import parse_event_record
 from .persistence import SessionAccess, SessionHandle, SessionLease, SessionPersistence
 from .repair import OpenTurnCloseCause, OpenTurnRepair, open_turn_closers
@@ -30,7 +31,9 @@ from .types import (
 )
 
 HEADER_TYPE = "session/header"
-_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+_SESSION_ID_RE = re.compile(
+    rf"^[A-Za-z0-9][A-Za-z0-9_-]{{0,{SESSION_ID_MAX_CHARS - 1}}}$"
+)
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +41,8 @@ log = logging.getLogger(__name__)
 def _validate_session_id(session_id: str) -> str:
     if not _SESSION_ID_RE.fullmatch(session_id):
         raise SessionValidationError(
-            "session id must be 1-128 chars of A-Z, a-z, 0-9, '_' or '-'"
+            f"session id must be 1-{SESSION_ID_MAX_CHARS} chars of "
+            "A-Z, a-z, 0-9, '_' or '-'"
         )
     return session_id
 
@@ -467,14 +471,29 @@ class JsonlSessionPersistence(SessionPersistence):
             updated_at=updated,
         )
 
-    def list(self) -> list[SessionStat]:
+    def list(self, *, strict: bool = False) -> list[SessionStat]:
         out: list[SessionStat] = []
         for path in sorted(self.root.glob("*.jsonl")):
             try:
                 stat = self.stat(path.stem)
-            except CorruptSessionError:
-                if path.is_file():
+            except (
+                CorruptSessionError,
+                UnsupportedSessionVersionError,
+                SessionValidationError,
+            ) as exc:
+                if strict:
                     raise
+                log.warning(
+                    "skipping unreadable session %s: %s", path.stem, exc
+                )
+                continue
+            except OSError:
+                if path.is_file():
+                    if strict:
+                        raise
+                    log.warning(
+                        "skipping unreadable session %s", path.stem, exc_info=True
+                    )
                 continue
             if stat is not None:
                 out.append(stat)

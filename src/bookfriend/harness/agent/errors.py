@@ -19,10 +19,6 @@ class AgentDisposed(AgentError):
     pass
 
 
-class AgentBudgetExceeded(AgentError):
-    pass
-
-
 class AgentStepRecoveryError(AgentError):
 
     def __init__(self, step_error: BaseException, recovery_error: BaseException):
@@ -35,7 +31,6 @@ class AgentStepRecoveryError(AgentError):
 
 
 __all__ = [
-    "AgentBudgetExceeded",
     "AgentCancelled",
     "AgentDisposed",
     "AgentError",

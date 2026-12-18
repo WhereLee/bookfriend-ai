@@ -97,7 +97,10 @@ def test_pruner_keeps_following_messages_after_replaced_result() -> None:
     _user(session, "after")
     from bookfriend.harness.compaction import PruneConfig, prune_session
 
-    prune_session(session, PruneConfig(threshold=100, head=40, tail=20))
+    prune_session(
+        session,
+        PruneConfig(max_tokens=40, head_ratio=0.5, tail_ratio=0.25),
+    )
     nodes = session.surface_nodes
     assert result_seq not in nodes
     assert nodes[-1] == [

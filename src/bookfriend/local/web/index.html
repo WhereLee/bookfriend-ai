@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>本地 Harness</title>
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
@@ -13,7 +14,7 @@
           <span class="brand-mark">H</span>
           <div>
             <div class="brand-name">Local Harness</div>
-            <div class="brand-sub">本地单用户 · 长文本工作台</div>
+            <div class="brand-sub">本地单用户 · 通用 Agent</div>
           </div>
         </div>
         <button id="new-chat" class="new-chat" type="button">＋ 新对话</button>
@@ -36,11 +37,55 @@
           </div>
           <div class="actions">
             <button id="compact" type="button" class="ghost" disabled title="手动压缩上下文">压缩上下文</button>
+            <button id="resume" type="button" class="ghost hidden" disabled title="继续待处理的输入">继续</button>
             <button id="cancel" type="button" class="danger" disabled>停止</button>
           </div>
         </header>
 
         <div id="notice" class="notice hidden" role="alert"></div>
+        <section id="approvals" class="approvals hidden" aria-live="assertive">
+          <div class="panel-head">
+            <span class="panel-title">需要你的审批</span>
+            <span class="muted">非只读工具默认等待批准；可允许一次或拒绝。</span>
+          </div>
+          <div id="approval-list" class="approval-list"></div>
+        </section>
+        <details id="runtime-panel" class="runtime-panel">
+          <summary class="runtime-summary-bar">
+            <span class="panel-title">运行状态</span>
+            <span id="runtime-summary" class="runtime-summary">加载中…</span>
+          </summary>
+          <div class="runtime-body">
+            <div class="runtime-grid">
+              <section class="runtime-card">
+                <h3>用量</h3>
+                <div id="usage-stats" class="stat-lines"></div>
+              </section>
+              <section class="runtime-card">
+                <h3>熔断</h3>
+                <div id="circuit-stats" class="stat-lines"></div>
+              </section>
+              <section class="runtime-card">
+                <h3>指令</h3>
+                <div id="instructions-stats" class="stat-lines"></div>
+              </section>
+            </div>
+            <section class="runtime-section">
+              <div class="section-head">
+                <h3>子代理</h3>
+                <span id="subagents-summary" class="muted"></span>
+              </div>
+              <div id="subagents-list" class="record-list"></div>
+            </section>
+            <section class="runtime-section">
+              <div class="section-head">
+                <h3>后台任务</h3>
+                <span id="jobs-summary" class="muted"></span>
+              </div>
+              <div id="jobs-list" class="record-list"></div>
+            </section>
+          </div>
+        </details>
         <section id="messages" class="messages" aria-live="polite"></section>
 
         <form id="composer" class="composer">
@@ -54,6 +99,14 @@
         </form>
       </main>
     </div>
+    <dialog id="subagent-dialog" class="dialog">
+      <div class="dialog-head">
+        <h2 id="subagent-title">子代理记录</h2>
+        <button id="subagent-close" type="button" class="ghost">关闭</button>
+      </div>
+      <div id="subagent-meta" class="meta"></div>
+      <div id="subagent-messages" class="dialog-messages"></div>
+    </dialog>
     <script type="module" src="/static/app.js"></script>
   </body>
 </html>

@@ -10,6 +10,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Iterator, Literal, Mapping, Protocol
 
+from ..standards import LLM_TRANSPORT_READ_BYTES
 from .cancel import CancelToken
 
 TransportErrorKind = Literal["timeout", "network", "cancelled"]
@@ -101,9 +102,9 @@ class _UrllibResponse:
                 reader = getattr(raw, "read1", None)
                 while not self._closed and not self._cancel.cancelled:
                     chunk = (
-                        reader(8192)
+                        reader(LLM_TRANSPORT_READ_BYTES)
                         if callable(reader)
-                        else raw.read(8192)
+                        else raw.read(LLM_TRANSPORT_READ_BYTES)
                     )
                     if not chunk:
                         self._queue.put(("eof", None))

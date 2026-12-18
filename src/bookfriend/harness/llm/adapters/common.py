@@ -26,6 +26,10 @@ from ..errors import (
     normalize_failure,
 )
 from ..sse import SseEvent
+from ...standards import (
+    LLM_ERROR_DETAIL_MAX_CHARS,
+    LLM_MAX_RESPONSE_BODY_BYTES,
+)
 from ..transport import HttpResponse, TransportError
 from ..types import ContentBlock, ToolCallBlock
 
@@ -56,7 +60,10 @@ def body_for(config: LlmProviderConfig, payload: Mapping[str, Any]) -> bytes:
     return json.dumps(value, ensure_ascii=False).encode("utf-8")
 
 
-def read_body(response: HttpResponse, limit: int = 1024 * 1024) -> bytes:
+def read_body(
+    response: HttpResponse,
+    limit: int = LLM_MAX_RESPONSE_BODY_BYTES,
+) -> bytes:
     body = bytearray()
     for chunk in response.iter_bytes():
         body.extend(chunk)
@@ -70,7 +77,7 @@ def detail_from_body(body: bytes) -> str:
     try:
         payload = json.loads(text)
     except json.JSONDecodeError:
-        return text[:1000]
+        return text[:LLM_ERROR_DETAIL_MAX_CHARS]
     if isinstance(payload, Mapping):
         error = payload.get("error")
         if isinstance(error, Mapping):
@@ -84,7 +91,7 @@ def detail_from_body(body: bytes) -> str:
         message = payload.get("message")
         if isinstance(message, str):
             return message
-    return text[:1000]
+    return text[:LLM_ERROR_DETAIL_MAX_CHARS]
 
 
 def http_failure(

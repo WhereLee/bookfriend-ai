@@ -23,6 +23,7 @@ from ..session import (
     SessionPersistence,
     now_ms,
 )
+from ..standards import DIAGNOSTIC_MAX_BYTES
 from ..tools import (
     INVALID_ARGS,
     ToolDefinition,
@@ -74,7 +75,7 @@ _TASK_GUIDANCE = (
     "omits your final answer; include the result and relevant evidence in "
     "that message."
 )
-_MAX_DIAGNOSTIC_BYTES = 4096
+_MAX_DIAGNOSTIC_BYTES = DIAGNOSTIC_MAX_BYTES
 SETTLE_WAIT_SECONDS = 5.0
 _DEFAULT_MAX_ACTIVE_TOTAL = object()
 

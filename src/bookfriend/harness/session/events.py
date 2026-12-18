@@ -6,6 +6,7 @@ import math
 import re
 from typing import Any, Iterable
 
+from ..standards import DIAGNOSTIC_MAX_BYTES
 from .types import (
     KNOWN_SESSION_EVENT_TYPES,
     SUBAGENT_STOP_REASONS,
@@ -730,8 +731,10 @@ def _validate_subagent_run(data: dict[str, Any], *, ended: bool) -> None:
         )
     if data.get("diagnostic") is not None:
         diagnostic = _require_str(data.get("diagnostic"), "diagnostic", allow_empty=True)
-        if len(diagnostic.encode("utf-8")) > 4096:
-            raise SessionValidationError("diagnostic must be at most 4096 UTF-8 bytes")
+        if len(diagnostic.encode("utf-8")) > DIAGNOSTIC_MAX_BYTES:
+            raise SessionValidationError(
+                f"diagnostic must be at most {DIAGNOSTIC_MAX_BYTES} UTF-8 bytes"
+            )
 
 
 def validate_event(event: SessionEvent) -> None:

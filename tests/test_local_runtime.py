@@ -8,9 +8,11 @@ import pytest
 
 from bookfriend.harness.agent import AgentOptions
 from bookfriend.harness.llm import (
+    BlockStart,
     LlmRuntime,
     Route,
     RoutePlan,
+    TextDelta,
 )
 from bookfriend.harness.session.types import SessionNotFoundError
 
@@ -32,6 +34,8 @@ def _settings(tmp_path: Path, **overrides) -> LocalSettings:
             max_output_tokens=1024,
         ),
         "compact_enabled": False,
+        "jobs_enabled": False,
+        "subagents_enabled": False,
     }
     values.update(overrides)
     return LocalSettings(**values)
@@ -147,6 +151,47 @@ def test_delete_session_removes_state_and_file(tmp_path: Path) -> None:
     with pytest.raises(SessionNotFoundError):
         runtime.delete_session(session_id)
     runtime.close()
+
+
+def test_running_turn_persists_live_text_for_reconnect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HARNESS_STREAM_PROGRESS_MS", "50")
+
+    def slow(options) -> Iterator[object]:
+        yield BlockStart(index=0, block_type="text")
+        yield TextDelta(index=0, text="partial text")
+        options.cancel.wait(2.0)
+
+    runtime, _adapter = _runtime(tmp_path, [slow])
+    try:
+        session_id = runtime.create_session()["id"]
+        runtime.submit(session_id, "stream please")
+        view = _wait_for(
+            runtime,
+            session_id,
+            lambda item: item["status"] == "running"
+            and item["liveText"] == "partial text",
+        )
+        events = runtime._states[session_id].handle.session.events
+        assert any(
+            event.type == "assistant/stream"
+            and event.data.get("delta") == "partial text"
+            for event in events
+        )
+        assert not any(
+            message.get("role") == "assistant" for message in view["messages"]
+        )
+        assert runtime.cancel(session_id) is True
+        idle = _wait_for(runtime, session_id, lambda item: item["status"] == "idle")
+        assert idle["liveText"] == ""
+        assert any(
+            event.type == "assistant/stream"
+            and event.data.get("delta") == "partial text"
+            for event in runtime._states[session_id].handle.session.events
+        )
+    finally:
+        runtime.close()
 
 
 def test_subscribe_receives_session_events_and_status(tmp_path: Path) -> None:

@@ -91,6 +91,11 @@ class ToolDefinition:
         [Mapping[str, Any], "ToolResult"], ToolResultView | None
     ] | None = None
     guidance: ToolGuidance | None = None
+    read_only: bool = False
+    idempotent: bool = False
+    destructive: bool = False
+    open_world: bool = False
+    requires_approval: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name:
@@ -124,6 +129,20 @@ class ToolDefinition:
             raise TypeError("tool present_result must be callable")
         if self.guidance is not None and not isinstance(self.guidance, ToolGuidance):
             raise TypeError("tool guidance must be a ToolGuidance")
+        for name in (
+            "read_only",
+            "idempotent",
+            "destructive",
+            "open_world",
+            "requires_approval",
+        ):
+            value = getattr(self, name)
+            if not isinstance(value, bool):
+                raise TypeError(f"tool {name} must be a boolean")
+        if self.read_only and self.destructive:
+            raise ValueError("a destructive tool cannot be read_only")
+        if self.read_only and self.requires_approval:
+            raise ValueError("a read_only tool must not require approval")
         object.__setattr__(
             self,
             "parameters",
@@ -186,6 +205,10 @@ class ToolResult:
     result_view: ToolResultView | None = None
     additional_contexts: tuple[dict[str, Any], ...] = ()
     concludes_turn: bool = False
+    truncated: bool = False
+    original_tokens: int | None = None
+    omitted_chars: int | None = None
+    spill_path: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.call, ToolCallBlock):
@@ -200,6 +223,16 @@ class ToolResult:
             raise TypeError("failed tool result must not conclude the turn")
         if not isinstance(self.concludes_turn, bool):
             raise TypeError("tool result concludes_turn must be a boolean")
+        if not isinstance(self.truncated, bool):
+            raise TypeError("tool result truncated must be a boolean")
+        for name in ("original_tokens", "omitted_chars"):
+            value = getattr(self, name)
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, int) or value < 0
+            ):
+                raise TypeError(f"tool result {name} must be a non-negative integer or None")
+        if self.spill_path is not None and not isinstance(self.spill_path, str):
+            raise TypeError("tool result spill_path must be a string or None")
         contexts = tuple(self.additional_contexts)
         if any(not isinstance(item, dict) for item in contexts):
             raise TypeError("tool result additional_contexts must be objects")
@@ -256,6 +289,14 @@ class ToolResult:
             record["error"] = error
         if self.meta is not None:
             record["meta"] = _plain_json(self.meta)
+        if self.truncated:
+            record["truncated"] = True
+            if self.original_tokens is not None:
+                record["originalTokens"] = self.original_tokens
+            if self.omitted_chars is not None:
+                record["omittedChars"] = self.omitted_chars
+            if self.spill_path is not None:
+                record["spillPath"] = self.spill_path
         return record
 
 
@@ -267,6 +308,10 @@ class ToolRunContext:
     cancel: CancelToken
     agent: Any | None = None
     timeout_s: float | None = None
+    read_only: bool = False
+    idempotent: bool = False
+    destructive: bool = False
+    open_world: bool = False
 
 
 _CURRENT_TOOL_CONTEXT: ContextVar[ToolRunContext | None] = ContextVar(

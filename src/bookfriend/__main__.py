@@ -19,13 +19,17 @@ def main(argv: list[str] | None = None) -> int:
 
     from .local.config import LocalSettings
 
-    if args.host:
+    if args.host is not None:
         os.environ["HARNESS_HOST"] = args.host
-    if args.port:
+    if args.port is not None:
         os.environ["HARNESS_PORT"] = str(args.port)
-    if args.data_dir:
+    if args.data_dir is not None:
         os.environ["HARNESS_DATA_DIR"] = args.data_dir
-    settings = LocalSettings.from_env()
+    try:
+        settings = LocalSettings.from_env()
+    except ValueError as exc:
+        print(f"Configuration error: {exc}", file=sys.stderr)
+        return 2
 
     import uvicorn
 

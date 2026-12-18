@@ -18,6 +18,11 @@ from ..errors import (
 )
 from ..retry import RetryPolicy
 from ..sse import parse_event_stream
+from ...standards import (
+    LLM_DEFAULT_MAX_OUTPUT_TOKENS,
+    LLM_REQUEST_TIMEOUT_S,
+    LLM_STREAM_IDLE_TIMEOUT_S,
+)
 from ..transport import (
     HttpRequest,
     HttpResponse,
@@ -51,9 +56,9 @@ class AnthropicMessagesConfig:
     api_key: str
     auth_style: AuthStyle = "bearer"
     headers: Mapping[str, str] = field(default_factory=dict)
-    request_timeout_s: float = 120.0
-    stream_idle_timeout_s: float = 360.0
-    max_output_tokens: int = 65536
+    request_timeout_s: float = LLM_REQUEST_TIMEOUT_S
+    stream_idle_timeout_s: float = LLM_STREAM_IDLE_TIMEOUT_S
+    max_output_tokens: int = LLM_DEFAULT_MAX_OUTPUT_TOKENS
     models: tuple[LlmModelConfig, ...] = ()
     retry_policy: RetryPolicy | None = None
     supports_output_effort: bool = False

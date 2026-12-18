@@ -31,6 +31,7 @@ from .errors import (
     ToolSchemaError,
 )
 from .pipeline import PreparedToolCall, ToolPipeline
+from .output import ToolOutputPolicy, bound_tool_output
 from .presentation import (
     DiffCallView,
     DiffResultView,
@@ -124,6 +125,7 @@ __all__ = [
     "ToolGuidance",
     "ToolInputError",
     "ToolOutput",
+    "ToolOutputPolicy",
     "ToolPipeline",
     "ToolRegistry",
     "ToolResult",
@@ -136,6 +138,7 @@ __all__ = [
     "assert_object_root",
     "assert_supported_schema",
     "bind_tool_context",
+    "bound_tool_output",
     "current_tool_context",
     "exception_failure",
     "execute_tool_batch",

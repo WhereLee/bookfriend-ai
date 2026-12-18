@@ -33,20 +33,23 @@ def _tool_result(session: Session, call_id: str, text: str) -> int:
 
 
 def test_prune_content_keeps_head_and_tail() -> None:
-    config = PruneConfig(threshold=100, head=40, tail=20)
+    config = PruneConfig(max_tokens=40, head_ratio=0.5, tail_ratio=0.25)
     content = [{"type": "text", "text": "H" * 200 + "T" * 50}]
     pruned = prune_content(content, config)
     assert pruned is not None
     text = pruned[0]["text"]
     assert text.startswith("H" * 40)
-    assert text.endswith("T" * 20)
+    assert text.endswith("T" * 10)
     assert MARKER in text
-    assert len(text) <= config.threshold
+    from bookfriend.harness.meter import estimate_text
+
+    assert estimate_text(text) <= config.max_tokens
+    assert "chars omitted" in text
     assert prune_content([{"type": "text", "text": "short"}], config) is None
 
 
 def test_prune_content_preserves_non_text_blocks() -> None:
-    config = PruneConfig(threshold=100, head=40, tail=20)
+    config = PruneConfig(max_tokens=40, head_ratio=0.5, tail_ratio=0.25)
     content = [
         {"type": "text", "text": "x" * 100},
         {"type": "text", "text": "y" * 100},
@@ -58,7 +61,9 @@ def test_prune_content_preserves_non_text_blocks() -> None:
 
 def test_prune_config_rejects_impossible_budget() -> None:
     with pytest.raises(ValueError):
-        PruneConfig(threshold=10, head=20, tail=20)
+        PruneConfig(max_tokens=5)
+    with pytest.raises(ValueError):
+        PruneConfig(max_tokens=40, head_ratio=0.8, tail_ratio=0.4)
 
 
 def test_prune_session_shadows_old_tool_result_and_keeps_pairing() -> None:
@@ -67,7 +72,7 @@ def test_prune_session_shadows_old_tool_result_and_keeps_pairing() -> None:
     before = estimate_message(session.event_at(seq).data["message"])
     results = prune_session(
         session,
-        PruneConfig(threshold=100, head=40, tail=20),
+        PruneConfig(max_tokens=40, head_ratio=0.5, tail_ratio=0.25),
     )
     assert len(results) == 1
     assert results[0].shadowed_seq == seq
@@ -80,6 +85,7 @@ def test_prune_session_shadows_old_tool_result_and_keeps_pairing() -> None:
         event for event in session.events if event.type == "compaction/prune"
     ][0]
     assert prune_event.data["shadowedTokenCount"] == before
+    assert prune_event.data["omittedChars"] > 0
     assert fold_surface(session.events).total > 0
     assert all(
         entry.message is not None for entry in surface_entries(session)

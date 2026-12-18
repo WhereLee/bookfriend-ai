@@ -22,13 +22,10 @@ from .types import (
 
 DEFAULT_FALLBACK_CODES = frozenset(
     {
-        "AUTH",
-        "QUOTA",
         "RATE_LIMIT",
         "SERVER",
         "TIMEOUT",
         "TRANSPORT",
-        "NO_ADAPTER",
         "EMPTY_RESPONSE",
         "STREAM_CLOSED",
     }

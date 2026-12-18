@@ -35,8 +35,16 @@ from .types import (
     TextDelta,
     ToolCallDelta,
 )
+from ..standards import (
+    LLM_DEFAULT_MAX_RETRIES,
+    LLM_RETRY_INITIAL_DELAY_MS,
+    LLM_RETRY_JITTER_RATIO,
+    LLM_RETRY_MAX_DELAY_MS,
+    LLM_RETRY_MAX_EXPONENT,
+    LLM_TIMEOUT_RETRIES,
+)
 
-MAX_EXPONENT = 1024
+MAX_EXPONENT = LLM_RETRY_MAX_EXPONENT
 
 
 def chunk_has_content(chunk: StreamChunk) -> bool:
@@ -56,14 +64,14 @@ def chunk_has_content(chunk: StreamChunk) -> bool:
 @dataclass(frozen=True)
 class RetryPolicy:
     mode: str = "normal"
-    max_retries: int = 5
+    max_retries: int = LLM_DEFAULT_MAX_RETRIES
     retryable_codes: frozenset[str] = field(
         default_factory=lambda: frozenset(DEFAULT_RETRYABLE_CODES)
     )
-    initial_delay_ms: int = 500
-    max_delay_ms: int = 10_000
-    jitter_ratio: float = 0.1
-    timeout_max_retries: int = 1
+    initial_delay_ms: int = LLM_RETRY_INITIAL_DELAY_MS
+    max_delay_ms: int = LLM_RETRY_MAX_DELAY_MS
+    jitter_ratio: float = LLM_RETRY_JITTER_RATIO
+    timeout_max_retries: int = LLM_TIMEOUT_RETRIES
 
     def __post_init__(self) -> None:
         if self.mode not in {"normal", "always"}:

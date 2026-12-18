@@ -9,11 +9,13 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from ..meter.estimate import estimate_message
+from ..session.events import CONTEXT_SOURCE_KINDS
 from ..session.session import Session
 from ..session.types import SurfaceOp
 from .evidence import (
     EVIDENCE_BUDGETS,
     collect_tool_evidence,
+    evidence_budgets,
     missing_tool_anchors,
     render_tool_evidence,
 )
@@ -22,6 +24,7 @@ from .pairing import (
     assert_balanced_region,
     balanced_cut_before,
     balance_profile,
+    is_balanced_cut,
     surface_entries,
 )
 from .types import (
@@ -105,6 +108,7 @@ def select_range(
     nodes: tuple[Any, ...],
     *,
     retain_tokens: int | None = None,
+    pinned_seqs: frozenset[int] = frozenset(),
 ) -> SelectedRange | None:
 
     entries = surface_entries(session)
@@ -143,6 +147,20 @@ def select_range(
     if end_index < first_index:
         return None
     start_index = balanced_cut_before(profile, first_index)
+    if pinned_seqs:
+        pinned_indices = [
+            index
+            for index, entry in enumerate(entries)
+            if entry.seq in pinned_seqs and first_index <= index <= end_index
+        ]
+        if pinned_indices:
+            candidate = max(pinned_indices) + 1
+            if candidate > end_index:
+                return None
+            if is_balanced_cut(profile, candidate):
+                start_index = max(start_index, candidate)
+            else:
+                start_index = max(start_index, balanced_cut_before(profile, candidate))
     if start_index < 0 or start_index > end_index:
         return None
     if system_index is not None and start_index <= system_index <= end_index:
@@ -161,6 +179,28 @@ def select_range(
             prices.get(entry.seq, 0) for entry in selected
         ),
     )
+
+
+def first_user_brief_seqs(
+    session: Session,
+    *,
+    max_tokens: int,
+) -> frozenset[int]:
+    if max_tokens <= 0:
+        return frozenset()
+    for entry in surface_entries(session):
+        if entry.is_system or entry.event.type != "user/message":
+            continue
+        message = entry.message
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        source = message.get("source")
+        if isinstance(source, dict) and source.get("kind") in CONTEXT_SOURCE_KINDS:
+            continue
+        if estimate_message(message) <= max_tokens:
+            return frozenset({entry.seq})
+        return frozenset()
+    return frozenset()
 
 
 def validate_region(session: Session, start_seq: int, end_seq: int) -> SelectedRange:
@@ -229,6 +269,7 @@ def _with_tool_evidence(
     blocks: tuple[dict[str, Any], ...],
     entries: tuple[SurfaceEntry, ...],
     shadowed_token_count: int,
+    budgets: tuple[int, ...] = (),
 ) -> tuple[tuple[dict[str, Any], ...], tuple[dict[str, Any], ...]] | None:
     evidence = collect_tool_evidence(entries)
     if not evidence:
@@ -236,11 +277,12 @@ def _with_tool_evidence(
     missing = missing_tool_anchors(_summary_text(blocks), evidence)
     if not missing:
         return None
+    active = budgets or EVIDENCE_BUDGETS
     candidates = [
-        render_tool_evidence(missing, budget) for budget in EVIDENCE_BUDGETS
+        render_tool_evidence(missing, budget) for budget in active
     ]
     candidates.append(
-        render_tool_evidence(missing, max(EVIDENCE_BUDGETS), compact=True)
+        render_tool_evidence(missing, max(active), compact=True)
     )
     for ledger in candidates:
         if not ledger:
@@ -343,6 +385,7 @@ def compact_region(
     owner: int | None,
     stability: str = "whole-surface",
     flush: Callable[[], None] | None = None,
+    evidence_budget_chars: int | None = None,
 ) -> CompactionResult:
 
     if stability not in {"whole-surface", "selected-span"}:
@@ -397,7 +440,12 @@ def compact_region(
             {"role": "user", "content": list(framed)}
         )
         fitted = _with_tool_evidence(
-            blocks, range_.entries, range_.shadowed_token_count
+            blocks,
+            range_.entries,
+            range_.shadowed_token_count,
+            evidence_budgets(evidence_budget_chars)
+            if evidence_budget_chars is not None
+            else (),
         )
         if fitted is not None:
             blocks, framed = fitted

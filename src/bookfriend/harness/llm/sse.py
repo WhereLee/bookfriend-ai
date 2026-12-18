@@ -6,9 +6,10 @@ import re
 from dataclasses import dataclass
 from typing import Callable, Iterable, Iterator
 
+from ..standards import LLM_MAX_FRAME_BYTES
 from .errors import MALFORMED_RESPONSE, LlmError
 
-DEFAULT_MAX_FRAME_BYTES = 1024 * 1024
+DEFAULT_MAX_FRAME_BYTES = LLM_MAX_FRAME_BYTES
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 

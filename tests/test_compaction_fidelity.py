@@ -293,6 +293,37 @@ def test_summarizer_accepts_openai_style_tool_calls() -> None:
     assert "命中 3 处" in text
 
 
+def test_summarizer_warm_prefix_falls_back_when_input_exceeds_limit() -> None:
+    captured: dict = {}
+    adapter = ScriptedAdapter([_summary_script(captured)])
+    runtime = LlmRuntime()
+    runtime.register_adapter(["p"], adapter)
+    summarizer = LlmSummarizer(
+        runtime,
+        provider="p",
+        model="m",
+        max_tokens=64,
+        warm_prefix=True,
+        max_input_tokens=8,
+    )
+    input_ = SummaryInput(
+        messages=(
+            {
+                "role": "user",
+                "content": [{"type": "text", "text": "material " * 50}],
+            },
+        ),
+        provider="p",
+        model="m",
+    )
+    summarizer(input_)
+    options = captured["options"]
+    assert options.tools is None
+    assert all(message.role == "user" for message in options.messages)
+    text = _request_text(options)
+    assert "[user]\nmaterial" in text
+
+
 def test_compact_region_preserves_tool_evidence_in_summary_and_checkpoint() -> None:
     session = _tool_session()
     range_ = _range(session)

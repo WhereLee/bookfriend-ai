@@ -7,12 +7,14 @@ from typing import Any, Callable
 from ..llm.cancel import CancelToken
 from ..meter.meter import TokenMeter
 from ..session.session import Session
+from ..standards import DEFAULT_TOKEN_POLICY
 from .pruner import PruneConfig, prune_session
 from .pairing import surface_entries
 from .region import (
     RangeChangedError,
     SelectedRange,
     compact_region,
+    first_user_brief_seqs,
     inspect_open_turn,
     recover_stale_compaction,
     select_range,
@@ -38,7 +40,7 @@ class BasicCompactionEngine:
         ask_model: Callable[[SummaryInput], SummaryOutput],
         meter: TokenMeter,
         spec: CompactSpec,
-        prune_config: PruneConfig = PruneConfig(),
+        prune_config: PruneConfig | None = None,
         provider: str | None = None,
         model: str | None = None,
         summary_error_recover: Callable[[BaseException], bool] | None = None,
@@ -49,7 +51,9 @@ class BasicCompactionEngine:
         self._ask_supports_signal = "signal" in parameters
         self.meter = meter
         self.spec = spec
-        self.prune_config = prune_config
+        self.prune_config = prune_config or PruneConfig.from_tokens(
+            spec.prune_tokens
+        )
         self.provider = provider
         self.model = model
 
@@ -57,6 +61,7 @@ class BasicCompactionEngine:
         self,
         range_: SelectedRange,
         session: Session,
+        tools: tuple[Any, ...] = (),
         signal: CancelToken | None = None,
         deadline: float | None = None,
     ) -> SummaryOutput:
@@ -75,6 +80,7 @@ class BasicCompactionEngine:
         )
         input_ = SummaryInput(
             messages=tuple(messages),
+            tools=tuple(tools),
             provider=provider,
             model=model,
             max_tokens=self.spec.summary_max_tokens,
@@ -114,17 +120,33 @@ class BasicCompactionEngine:
         trigger: str,
         header: dict | None = None,
         tools: tuple[Any, ...] | None = None,
+        extra_tokens: int = 0,
         signal: CancelToken | None = None,
         deadline: float | None = None,
     ) -> CompactionResult | None:
         measurement = self.meter.measure(session, header=header, tools=tools)
-        prune_session(session, self.prune_config)
-        measurement = self.meter.measure(session, header=header, tools=tools)
-        if measurement.total < self.spec.threshold and trigger == "pre-step":
+        if (
+            measurement.total + extra_tokens < self.spec.threshold
+            and trigger == "pre-step"
+        ):
             return None
-        range_ = select_range(
-            session, measurement.nodes, retain_tokens=retain_tokens
+        pinned = (
+            first_user_brief_seqs(session, max_tokens=self.spec.retain)
+            if self.spec.pin_first_user_brief
+            else frozenset()
         )
+        range_ = select_range(
+            session,
+            measurement.nodes,
+            retain_tokens=retain_tokens,
+            pinned_seqs=pinned,
+        )
+        if range_ is None and pinned:
+            range_ = select_range(
+                session,
+                measurement.nodes,
+                retain_tokens=retain_tokens,
+            )
         if range_ is None:
             if require_below_threshold:
                 raise CompactionError(
@@ -136,7 +158,11 @@ class BasicCompactionEngine:
         def summarize(_input) -> SummaryOutput:
             try:
                 return self._summarize(
-                    range_, session, signal, deadline=deadline
+                    range_,
+                    session,
+                    tuple(tools or ()),
+                    signal,
+                    deadline=deadline,
                 )
             except BaseException as error:
                 if (
@@ -145,7 +171,11 @@ class BasicCompactionEngine:
                     and self.summary_error_recover(error)
                 ):
                     return self._summarize(
-                        range_, session, signal, deadline=deadline
+                        range_,
+                        session,
+                        tuple(tools or ()),
+                        signal,
+                        deadline=deadline,
                     )
                 raise
 
@@ -155,6 +185,9 @@ class BasicCompactionEngine:
             summarize,
             owner=owner,
             stability="whole-surface",
+            evidence_budget_chars=DEFAULT_TOKEN_POLICY.chars_budget(
+                self.spec.evidence_tokens
+            ),
         )
 
     def compact_if_needed(
@@ -166,6 +199,7 @@ class BasicCompactionEngine:
         header: dict | None = None,
         require_below_threshold: bool = False,
         tools: tuple[Any, ...] | None = None,
+        extra_tokens: int = 0,
         signal: CancelToken | None = None,
         deadline: float | None = None,
     ) -> CompactionResult | None:
@@ -173,17 +207,22 @@ class BasicCompactionEngine:
             signal.raise_if_cancelled()
         if trigger not in {"pre-step", "context-overflow"}:
             raise ValueError(f"unsupported compaction trigger: {trigger!r}")
+        if (
+            isinstance(extra_tokens, bool)
+            or not isinstance(extra_tokens, int)
+            or extra_tokens < 0
+        ):
+            raise ValueError("extra_tokens must be a non-negative integer")
         recover_stale_compaction(session, owner=owner)
+        prune_session(session, self.prune_config)
         if trigger == "pre-step":
             measurement = self.meter.measure(
                 session, header=header, tools=tools
             )
-            if measurement.total < self.spec.threshold:
+            if measurement.total + extra_tokens < self.spec.threshold:
                 return None
-        elif trigger == "context-overflow":
-            prune_session(session, self.prune_config)
         result: CompactionResult | None = None
-        for _attempt in range(max(1, self.spec.compaction_retries)):
+        for _attempt in range(1 + self.spec.compaction_retries):
             try:
                 result = self._compact(
                     session,
@@ -195,6 +234,7 @@ class BasicCompactionEngine:
                     trigger=trigger,
                     header=header,
                     tools=tools,
+                    extra_tokens=extra_tokens,
                     signal=signal,
                     deadline=deadline,
                 )
@@ -204,8 +244,10 @@ class BasicCompactionEngine:
                 raise
             if result is None:
                 return None
-            after = self.meter.measure(session)
-            if after.total < self.spec.threshold:
+            after = self.meter.measure(
+                session, header=header, tools=tools
+            )
+            if after.total + extra_tokens < self.spec.threshold:
                 return result
             if trigger == "context-overflow":
                 return result
@@ -220,6 +262,7 @@ class BasicCompactionEngine:
         self,
         session: Session,
         *,
+        tools: tuple[Any, ...] = (),
         signal: CancelToken | None = None,
         deadline: float | None = None,
     ) -> CompactionResult | None:
@@ -234,9 +277,23 @@ class BasicCompactionEngine:
             raise ManualCompactionError("another compaction is running", code="busy")
         try:
             measurement = self.meter.measure(session)
-            range_ = select_range(
-                session, measurement.nodes, retain_tokens=self.spec.retain
+            pinned = (
+                first_user_brief_seqs(session, max_tokens=self.spec.retain)
+                if self.spec.pin_first_user_brief
+                else frozenset()
             )
+            range_ = select_range(
+                session,
+                measurement.nodes,
+                retain_tokens=self.spec.retain,
+                pinned_seqs=pinned,
+            )
+            if range_ is None and pinned:
+                range_ = select_range(
+                    session,
+                    measurement.nodes,
+                    retain_tokens=self.spec.retain,
+                )
         except RangeChangedError as error:
             raise ManualCompactionError(str(error), code="changed") from error
         except ValueError as error:
@@ -251,7 +308,11 @@ class BasicCompactionEngine:
             def summarize(_input) -> SummaryOutput:
                 try:
                     return self._summarize(
-                        range_, session, signal, deadline=deadline
+                        range_,
+                        session,
+                        tuple(tools),
+                        signal=signal,
+                        deadline=deadline,
                     )
                 except BaseException as error:
                     if (
@@ -260,7 +321,11 @@ class BasicCompactionEngine:
                         and self.summary_error_recover(error)
                     ):
                         return self._summarize(
-                            range_, session, signal, deadline=deadline
+                            range_,
+                            session,
+                            tuple(tools),
+                            signal=signal,
+                            deadline=deadline,
                         )
                     raise
 
@@ -271,6 +336,9 @@ class BasicCompactionEngine:
                 owner=None,
                 stability="selected-span",
                 flush=session.flush,
+                evidence_budget_chars=DEFAULT_TOKEN_POLICY.chars_budget(
+                    self.spec.evidence_tokens
+                ),
             )
         except ManualCompactionError:
             raise

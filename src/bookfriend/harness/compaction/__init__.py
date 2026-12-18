@@ -5,6 +5,7 @@ from .evidence import (
     EVIDENCE_HEADER,
     ToolCallEvidence,
     collect_tool_evidence,
+    evidence_budgets,
     missing_tool_anchors,
     render_tool_evidence,
 )
@@ -16,13 +17,14 @@ from .pairing import (
     open_calls_without_results,
     surface_entries,
 )
-from .pruner import MARKER, PruneConfig, prune_content, prune_session
+from .pruner import MARKER, PruneConfig, prune_content, prune_session, prune_text
 from .region import (
     PREAMBLE,
     RangeChangedError,
     SelectedRange,
     compact_region,
     frame_summary,
+    first_user_brief_seqs,
     inspect_open_turn,
     recover_stale_compaction,
     select_range,
@@ -68,12 +70,15 @@ __all__ = [
     "balance_profile",
     "compact_region",
     "collect_tool_evidence",
+    "evidence_budgets",
     "frame_summary",
+    "first_user_brief_seqs",
     "inspect_open_turn",
     "open_calls_without_results",
     "missing_tool_anchors",
     "prune_content",
     "prune_session",
+    "prune_text",
     "recover_stale_compaction",
     "render_tool_evidence",
     "select_range",

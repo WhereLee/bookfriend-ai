@@ -21,6 +21,8 @@ class ApprovalRequest:
     arguments: Mapping[str, Any]
     reason: str | None = None
     cancel: CancelToken | None = None
+    session_id: str | None = None
+    side_effects: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)

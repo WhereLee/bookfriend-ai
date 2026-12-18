@@ -12,7 +12,8 @@
 ## 结构
 
 - `src/bookfriend/harness/`：通用 Agent harness。`agent`、`session`、`projection`、`llm`、`tools`、`compaction`、`context`、`meter`、`domain`、`jobs`、`subagent`。
-- `src/bookfriend/local/`：本地运行壳。`config.py`（`HARNESS_*` 环境配置）、`runtime.py`（本地会话/Agent 管理）、`server.py`（HTTP/SSE）、`web/`（独立网页 UI）。
+- `src/bookfriend/local/`：本地运行壳。`config.py`（`HARNESS_*` 环境配置）、`runtime.py`（本地会话/Agent 管理/编排装配）、`approval.py`（默认网页审批 broker）、`instructions.py`（`AGENTS.md`/指令文件加载）、`presentation.py`（工具卡片/usage/中断草稿派生）、`server.py`（HTTP/SSE）、`web/`（独立网页 UI）。
+- `src/bookfriend/harness/standards.py` 与 `docs/harness-standards.md`：数字/策略的唯一登记处；新增限制先登记再实现。
 - `tests/`：通用 harness 测试 + 本地运行时/API/config 测试。
 - `.env.example`：本地配置示例；`.env` 不进仓库。
 
@@ -23,7 +24,13 @@
 - **可选工程护栏默认关闭**：`AgentOptions.max_steps=None`、`max_tool_calls=None`、`turn_time_budget_s=None`；需要时由本地配置显式开启，不要改回通用硬编码。`turn_token_budget` 已移除。
 - **保留运行时自保**：上下文压缩、LLM 请求/流超时、重试/回退/错误分类、熔断、工具超时、取消、会话恢复。它们不是 quota。
 - **本地单用户**：默认只绑定 `127.0.0.1`；不引入登录、鉴权、多租户或并发队列；不要暴露公网。
-- **前端独立**：`src/bookfriend/local/web/` 是独立轻量网页 UI；不引入旧 `V1-06` 契约或 `bookfriend-web` 代码。
+- **本地边界**：host 强制 loopback；校验 Host/Origin/`Sec-Fetch-Site` 与请求体大小；`/api/health` 不泄露数据目录/密钥；模型窗口与输出上限必填、启动 fail-fast；SSE 队列有界并有 seq/水位。
+- **恢复语义**：关闭/崩溃保留 pending；空闲且有 pending 时发送新消息返回 409；必须显式 `POST /resume`；运行中发送进入 follow-up 队列。流式半成品不得伪装为正常完成消息：取消/关闭的 `assistant/message` 带 `interrupted`；硬崩溃后由 repair 重建 `interruptedDraft`；UI 统一标为“已中断的回复（未完成）”。
+- **工具边界**：工具声明副作用元数据；本地默认可直接放行只读工具与显式 allowlist 的编排/控制工具（job 工具、subagent 控制工具），其余非只读工具走网页审批面板（允许一次/拒绝）；自定义 `pre_execute` 优先；pipeline 在未注入 provider 时仍 fail-closed。工具输出超预算需落盘并截断入历史；`callView/resultView/meta` 必须由 UI 消费；本地不内置业务工具。
+- **审批生命周期**：`LocalApprovalBroker` 发布 `approval`/`approval_resolved` 并通过 `pendingApprovals` 重连恢复；子代理审批映射到根会话，可跨父回合空闲保留；`cancel`/`delete_session`/`close` 必须清理 pending。非 pending 解决返回 409 `APPROVAL_NOT_PENDING`。
+- **instructions**：`HARNESS_INSTRUCTIONS_FILES` 空=自动发现 cwd `AGENTS.md`（缺失跳过），`off` 禁用，显式列表相对 cwd；显式缺失/非 UTF-8/超 `HARNESS_INSTRUCTIONS_MAX_BYTES`（默认 65536）启动失败；内容只进 system prompt，不写日志/health；启动时加载，修改需重启。
+- **本地编排（jobs/subagent）**：已接入 `LocalRuntime`，默认启用；环境项 `HARNESS_JOBS_ENABLED`、`HARNESS_JOB_GLOBAL_LIMIT`、`HARNESS_JOB_MAX_CONCURRENT_PER_OWNER`、`HARNESS_SUBAGENTS_ENABLED`、`HARNESS_SUBAGENT_MAX_ACTIVE`、`HARNESS_SUBAGENT_MAX_DEPTH`、`HARNESS_MAX_ACTIVE_SUBAGENTS` 由 `LocalSettings` 校验并显式传参，写入 `.env.example`。它们是本地运行时资源/编排上限，不是多用户配额或计费。子代理会话 `origin=subagent` 不进主列表，只读查看走父会话 API；关闭/删除须清理子代理树、job owner 与注册。
+- **前端独立**：`src/bookfriend/local/web/` 是独立轻量网页 UI；消费审批/工具卡片/usage/熔断/instructions/子代理/任务/中断草稿视图；仅用 DOM `textContent`，不拼 `innerHTML`；不引入旧 `V1-06` 契约或 `bookfriend-web` 代码。
 - **密钥与数据**：不输出/提交 `.env`、密钥；`data/` 是本地运行数据，不提交。
 - **通用 harness 保持业务无关**：文本源/切块/检索/引用等长文本能力放 domain/tools 扩展层；不要写进 `harness/`。
 - **代码风格**：harness 目录保持无注释/docstring；靠命名、类型和测试表达。不要堆大段过程文档；架构说明放 `README.md`。
