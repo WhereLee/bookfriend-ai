@@ -4,6 +4,7 @@
 @source not "../test/**";
 @source not "../../tests/**";
 @source not "../../e2e/**";
+@source not "../../README.md";
 
 @theme inline {
   --color-canvas: var(--canvas);

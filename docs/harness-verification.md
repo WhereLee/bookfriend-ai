@@ -16,17 +16,17 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && p
 
 | 套件 | 当前规模 | 本轮实测 | 说明 |
 |---|---|---|---|
-| Python | **65 例 / 14 测试文件**（测试+support+conftest 3,236 LOC；预算 3,250） | **65 passed**，2 个第三方 `websockets` DeprecationWarning，**13.6–14.6s**；`ruff` All checks passed；`compileall` exit 0 | 覆盖标准/配置、事件/修复/恢复、压缩、Agent 生命周期、LLM 韧性、工具/审批/预算、HTTP/SSE、安全、编排、视图 `eventCount`/`streamSeq`、构建产物与边界；P4 增加 job settlement extra 保留探针（0 新测试） |
+| Python | **65 例 / 14 测试文件**（测试+support+conftest 3,236 LOC；预算 3,250） | **65 passed**，2 个第三方 `websockets` DeprecationWarning，**13.2–14.6s**；`ruff` All checks passed；`compileall` exit 0 | 覆盖标准/配置、事件/修复/恢复、压缩、Agent 生命周期、LLM 韧性、工具/审批/预算、HTTP/SSE、安全、编排、视图 `eventCount`/`streamSeq`、构建产物与边界；P4 增加 job settlement extra 保留探针（0 新测试） |
 | 前端 Vitest | **49 例 / 13 文件**；2,070 测试 LOC；support 518 行（预算 ≤50 例/13 文件/≤2,100/≤520） | **10 连跑 10/10**，每次 49 passed / 13 files；wall **10.65–11.78s**（Lead 单跑内部 9.63s；无 flake）；lint/typecheck/format exit 0；build 2.07s | jsdom + Testing Library + jest-dom；流协议/reducer/API/Markdown 安全/工具卡/审批/Composer/Sidebar/Topbar/Inspector/Thread/AppFlows；P4 新增 3s 回退/导航清理、205 条窗口 DOM/“显示更早” |
 | E2E | **6 例 / 5 spec**；spec 401 LOC；support 385 行（fixture 298 + helpers 77 + global-teardown 10；config 51 另计；预算 spec ≤450/support ≤400） | **10 连跑 10/10**；每轮测试 **20.5–22.2s**、含启动 **21.77–23.60s**（目标 ≤25s）；无 flake、无残留端口/进程；稳定态 axe **10 扫描** serious/critical=0（含浅色 3 态、390×844 3 态）+ best-practice 三规则 welcome 0。另 `PLAYWRIGHT_CHANNEL=chromium` **6/6 一次**（19.7s，wall 20.99s） | Playwright 1.66.1 + `@axe-core/playwright` 4.14.1；fixture 为真实 FastAPI + `LocalRuntime` + SSE + 审批 broker + 脚本化 LLM，不访问外网/不调用付费 API；固定运行数据目录 + global teardown（见下） |
-| 构建/同步 | web 4 文件：`index.html`、`favicon.svg`、`index-CjLxh6Jy.js`（850,190 B）、`index-B6qrOtOw.css`（46,319 B）；哈希与 baseline-v8/v9 相同 | `pnpm build`（with/without tests）后与 baseline-v8/v9 **逐字节一致**（4/4 SHA256 相等）；tests/e2e/global-teardown 未进入 CSS/JS（`@source not` 生效） | JS gzip 258.71 KB；CSS gzip 9.99 KB；CI 用 `git diff --exit-code` 校验产物新鲜度 |
+| 构建/同步 | web 4 文件：`index.html`（1,287 B）、`favicon.svg`（326 B）、`index-r3eq5Rei.js`（850,190 B）、`index-Dpgv8NQh.css`（46,298 B） | P4 修复后两次独立/无缓存 `pnpm build` 4/4 SHA256 一致；`index.html` `77A6764B…`、CSS `B7124401…`、JS `AFAA1605…`、favicon `6D214033…`；tests/e2e/global-teardown 不进入 CSS/JS；相对 baseline-v9：JS 字节相同仅文件名随 CSS 哈希链变，CSS 少旧 README 生成的 `.table` 21 B（见 §2.4） | JS gzip 258.71 KB；CSS gzip 9.98 KB；CI 用 `git diff --exit-code` 校验产物新鲜度 |
 
 说明：
 
 - **旧套件已淘汰**：历史全量套件（当时记录 684 Python + 67 Vitest + 13 Playwright E2E）不再保留在当前树；旧 oracle 归档（含被移除的测试）仅用于交叉回看，过滤 6 个依赖已移除 projection API 的模块后 **646 passed / 39.67s**（本轮确认，仅归档参考，**不是当前门禁**；被过滤的 6 模块共 38 例不在此 646 内）。
 - **E2E 支持计与临时目录（P4 加固）**：`spec 401 LOC ≤ 450`，support 385 ≤ 400（fixture 298 + helpers 77 + global-teardown 10；config 51 另计）。config 固定 `E2E_DATA_DIR`（默认 `%TEMP%\bookfriend-e2e-data`）：fixture 启动前清旧目录、正常退出清理；`globalTeardown` 兜底移除；非 `bookfriend-e2e-` 前缀的自定义目录保持旧语义。演练：正常/失败 spec 后 temp **0**；硬杀（`taskkill /T /F`）时 JS globalTeardown 不执行，最多残留单个固定空目录 `bookfriend-e2e-data`，下次运行启动即清、不按轮累积；不写仓库/`.env`/`data`，隔离成立、非产品/安全；可安全手动删除 `%TEMP%\bookfriend-e2e-*`；CI Linux 清理未单独演练。
-- **兼容性验证范围**：本地 10 连跑使用系统 Chrome；另安装 Playwright 1.66.1 对应的 Chromium（`chromium-1260`）并以 `PLAYWRIGHT_CHANNEL=chromium` 跑通 6/6（P4 一次 19.7s）。CI 配置同一通道并用 `--with-deps chromium`；远端 CI 已多次通过（见 §4）。首次 `playwright install chromium` 需联网下载约 317 MB 浏览器；`channel=chromium` 使用完整 Chromium 可执行文件，CI 的 `install --with-deps chromium` 会按官方流程安装完整组件。
-- **CI**：`.github/workflows/python-ci.yml` 保留 `backend`、`frontend` 原步骤，`e2e` job（Python 3.12 + Node 24 + pnpm 11.28.5 + pnpm 缓存 + Playwright 浏览器缓存 + `pnpm exec playwright install --with-deps chromium` + `PLAYWRIGHT_CHANNEL=chromium pnpm e2e` + 上传 `frontend/playwright-report`/`frontend/test-results`）。**P4 起上传步骤改为 `if: always()`（成功/失败均上传）**；P4 首跑与 artifact 上传/下载验证在其推送后记录（见 §4）。此前 run `50506504000`（`6b312f3`）为三 job success 但成功时跳过上传。E2E job 直接使用提交的 web 产物（不重复 build），产物新鲜度由 `frontend` job 的 `git diff --exit-code` 保证。
+- **兼容性验证范围**：本地 10 连跑使用系统 Chrome；另安装 Playwright 1.66.1 对应的 Chromium（`chromium-1260`）并以 `PLAYWRIGHT_CHANNEL=chromium` 跑通 6/6（P4 一次 19.7s）。CI 配置同一通道并用 `--with-deps chromium`；远端 CI 在 P4 前已 3 次通过（见 §4）；P4 首跑 frontend freshness 失败及修复记录见 §2.4/§4。首次 `playwright install chromium` 需联网下载约 317 MB 浏览器；`channel=chromium` 使用完整 Chromium 可执行文件，CI 的 `install --with-deps chromium` 会按官方流程安装完整组件。
+- **CI**：`.github/workflows/python-ci.yml` 保留 `backend`、`frontend` 原步骤，`e2e` job（Python 3.12 + Node 24 + pnpm 11.28.5 + pnpm 缓存 + Playwright 浏览器缓存 + `pnpm exec playwright install --with-deps chromium` + `PLAYWRIGHT_CHANNEL=chromium pnpm e2e` + 上传 `frontend/playwright-report`/`frontend/test-results`）。**P4 起上传步骤改为 `if: always()`（成功/失败均上传）**：P4 run 1（`50517507560`）e2e job 成功且 Upload Playwright report 成功（artifact `playwright-report` 216,560 B；下载 `index.html` 548,856 B），同轮 backend success、frontend freshness 失败（见 §4）；修复与新产物见 §2.4，绿色 run 与 artifact 记录见 §4/归档。E2E job 直接使用提交的 web 产物（不重复 build），产物新鲜度由 `frontend` job 的 `git diff --exit-code` 保证。
 
 ## 2. 本轮新增/恢复的验证重点
 
@@ -52,7 +52,7 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && p
 
 - Python 65：事件/修复/恢复、压缩不变量、Agent 生命周期、LLM 韧性/错误映射、工具审批/预算、本地 HTTP/SSE（真实 uvicorn/审批/重连/水位）、安全（loopback/跨站/静态资源/顶层导航）、编排（jobs/subagent）、视图字段、构建产物/契约标记、harness 边界、标准/配置。
 - 旧 oracle 646（过滤 6 模块）通过，仅归档参考；`ruff`、`compileall` 通过。
-- 前端 49 例 10 连跑、E2E 10 连跑、lint/typecheck/format/build 全绿；web 与 baseline-v8/v9 逐字节一致；E2E/测试/teardown 未改变构建产物。
+- 前端 49 例 10 连跑、E2E 10 连跑、lint/typecheck/format/build 全绿；web 新产物（见 §2.4）两次构建一致；E2E/测试/teardown 未改变构建产物。
 - 后端 P4：`job_settled_data(extra=...)` 保留未知 settlement 键（已知 5 字段优先、`detail` 语义不变；当前合法路径输出与 pre-P4 逐字一致）；删除无引用 `local/presentation.py` shim 后 65/646 不变（见 §2.4）。
 
 ### 2.4 P4 缺口收口（2026-12-20）
@@ -62,6 +62,7 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && p
 - **axe 口径/瞬态记录**：扫描前等待有限 CSS animation/transition 完成（`getAnimations()`，不 sleep）并等目标内容出现；一次早期运行在浅色切换后报 `color-contrast` serious（活动行时间 fg `#5f6368`/bg `#dbdbd9` = 4.36:1），探针证实发生在 150ms color transition 中（32 个 running transition），稳定态 bg `rgb(240,240,238)` 通过；**过渡瞬间不作稳态违规，但已记录**。
 - **teardown 演练**：正常/失败 spec 后 temp 0；硬杀后仅单个固定空目录（globalTeardown 被跳过），下次启动清旧；不按轮累积；`reuseExistingServer: false`、端口 8231 不残留；固定目录不适用并发运行（当前单 worker、本地/CI 单 run）。
 - **真实模型 smoke**：见 §3；**Batch E/大模块**：`_plain_json` 不合并（loop 仅 `dict`、tools 处理任意 `Mapping`，合并必改一侧语义）；`ToolResult.to_record` 保留（公开 API/duck-typing，无调用）；`local/presentation.py` 删除（当前/归档 oracle 0 引用）；server/runtime 可选抽取与大模块拆分不做（见 §4/归档报告）。`job_settled_data(extra=...)` 仅仓库外探针（仓库 65 例不直接断言 extra）；当前合法路径输出不变。
+- **CI 首跑失败与构建修复**：P4 run 1（`50517507560` @ `cc2d5e9`）`backend` success、`e2e` success + artifact 上传成功，但 `frontend` 的 `Verify committed web assets are fresh` 失败：clean build 生成 `index-BAFJYfcc.css`/`index-ctf9OCYq.js`。根因：`frontend/README.md` P4 新增文字“CSS transition”被 Tailwind v4 自动扫描当作候选，生成 `.transition`（+477 B，规则级 diff 仅此一条），CSS 文件名进入 JS 哈希链；同时旧 README 的 `table` 曾生成 `.table`（21 B）。修复：`frontend/src/styles/index.css` 新增 `@source not "../../README.md";`（不改 README 措辞、不为凑旧哈希保留 utility）；新产物 `index-Dpgv8NQh.css`（46,298 B，相对 baseline-v9 仅少 `.table` 21 B）与 `index-r3eq5Rei.js`（850,190 B，与 baseline-v9 JS 字节相同）；`.table`/`.transition` 无生产 markup 使用，Markdown 表格由自有 `.markdown table` 样式覆盖；两次独立/无缓存 build 4/4 SHA256 一致，`pytest` 65/`test_local_web_ui`/Vitest 49/本地 E2E 6/6（22.3s）通过。修复后远端 run 与 artifact 记录见 §4/归档。
 
 ## 3. 真实模型/浏览器验收状态（当前）
 
@@ -74,8 +75,8 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && p
 
 ## 4. 明确未覆盖 / 边界与风险
 
-- **远端 CI 首跑已通过（2026-12-19，run [50506504000](https://github.com/WhereLee/bookfriend-ai/actions/runs/50506504000) @ `6b312f3`）**：`backend`/`frontend`/`e2e` 三 job 全部 success；`e2e` 在 Ubuntu 上完成 `--with-deps chromium` 安装并以 Chromium 6/6 通过（1m10s）；`frontend` 完成 lint/typecheck/Vitest/format/build 与 committed web 新鲜度校验。成功时 report 上传步骤跳过，**失败上传/失败路径未在远端触发**；后续改动仍以每次 run 为准。
-- **Chromium 通道**：本地 10 连跑使用系统 Chrome；另以 Playwright Chromium（`chromium-1260`）跑通 6/6 一次（20.6s）。重构后远端 `e2e` job 已在 Ubuntu 完成 `--with-deps chromium` 安装、启动与 6/6 E2E（run 50506504000）；本地 Windows/系统 Chrome 与远端 Linux/Chromium 的字体/布局差异在远端 axe 四态与 E2E 断言中通过；多浏览器/多视口矩阵仍未覆盖。
+- **远端 CI（P4 后）**：P4 前 3 次全绿：run `50506504000` @ `6b312f3`、`50506827521` @ `ab4677c`、`50507314587` @ `e47ffb4`（`backend`/`frontend`/`e2e` 均 success；成功时 report 上传步骤跳过）。**P4 起 `if: always()`**：run `50517507560` @ `cc2d5e9`（2026-12-20）`backend` success、`e2e` success（Chromium 6/6）且 **Upload Playwright report success**（artifact `playwright-report` 216,560 B；下载报告 `index.html` 548,856 B；成功时无 `test-results`）；`frontend` 仅 `Verify committed web assets are fresh` 失败（原因/修复见 §2.4），非测试失败。修复提交后 run `50517507560` 的后续 run 记录见归档 `ci/` 与 INDEX（修复代码经本地 65/49/E2E 6/6 与 CI 验证）。**失败 run 的 E2E 失败上传路径**未单独制造；`if: always()` 已在成功 run 实跑上传/下载。
+- **Chromium 通道**：本地 10 连跑使用系统 Chrome；另以 Playwright Chromium（`chromium-1260`）跑通 6/6 一次（P4 19.7s，wall 20.99s）。远端 `e2e` job 在 Ubuntu 上完成 `--with-deps chromium` 安装、启动与 6/6 E2E（run `50517507560` e2e success；P4 前 run 50506504000 亦通过）；远端运行的是同一 E2E 套件（含稳定态 axe 扫描）；本地 Windows/系统 Chrome 与远端 Linux/Chromium 的字体/布局差异未做逐像素比对；多浏览器/多视口矩阵仍未覆盖。
 - **已知缺口（P4 后）**：3s 首帧回退/导航清理与 205 条窗口/“显示更早消息”仅在 Vitest/组件层覆盖，未在真实浏览器 E2E 断言；axe 仅扫描稳定态（每轮 10 扫描；扫描前等待有限 CSS transition 完成），过渡瞬间对比度 4.36:1（150ms）已记录但不作稳态违规；best-practice 三规则在 E2E welcome 常驻断言 + 探针 6 状态 0，未纳入全部 E2E 状态；未测多浏览器/多视口矩阵；单 worker、顺序执行；`FailFirstSend` 一次性标志与 CI `retry=1` 的低概率交互未专门覆盖。
 - **E2E 临时目录（P4 加固）**：固定 `E2E_DATA_DIR`（默认 `%TEMP%\bookfriend-e2e-data`）；fixture 启动前清旧、正常退出清；`globalTeardown` 兜底；正常/失败 spec 后 temp 0；硬杀时 JS teardown 被跳过，最多残留单个固定空目录，下次运行启动清，不按轮累积；不写仓库/`.env`/`data`、隔离成立、非产品/安全；固定目录不适用并发运行；CI Linux 未单独演练；可安全手动删除 `%TEMP%\bookfriend-e2e-*`。
 - **真实模型未覆盖**：本轮仅主/回退路由各一次真实 chat smoke（§3）；真实工具/审批、压缩、故障切换、Anthropic Messages/OpenAI Responses 仍以历史记录（附录 A）与 fake transport/回环测试为准；真实 provider 偶发失败仍可能发生。
@@ -93,7 +94,7 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && p
 | 10,000 事件 / 1 会话 | 1.8 MiB | 0.16s | 0.18s | <0.001s | 0.42s | 0.001s | 0.010s | 0.93 MiB |
 | 50,000 事件 / 1 会话 | 9.1 MiB | 0.97s | 0.88s | <0.001s | 1.98s | 0.003s | 0.075s | 4.70 MiB |
 
-结论：**snapshot 是全量历史视图，没有分页**；事件继续增长时首次连接/重连的 JSON 与重算成本线性上升，这是当前本地单用户实现的规模边界，长文本 domain 应通过压缩/工具输出落盘/按需读取控制事件与上下文规模。当前前端构建体积：JS 850.19 KB（gzip 258.71 KB）、CSS 46.31 KB（gzip 9.99 KB）；无远程字体/CDN/分析脚本；未测 LCP/INP。
+结论：**snapshot 是全量历史视图，没有分页**；事件继续增长时首次连接/重连的 JSON 与重算成本线性上升，这是当前本地单用户实现的规模边界，长文本 domain 应通过压缩/工具输出落盘/按需读取控制事件与上下文规模。当前前端构建体积：JS 850.19 KB（gzip 258.71 KB）、CSS 46.30 KB（gzip 9.98 KB）；无远程字体/CDN/分析脚本；未测 LCP/INP。
 
 ## 6. 复现方式
 
@@ -121,7 +122,7 @@ E2E 本地默认使用系统 Chrome；如使用 Playwright Chromium/CI 等价方
 
 ## 附录 A：早期真实模型 / 真实浏览器验收（历史，非当前构建）
 
-> **历史说明**：本附录恢复自 baseline-v8（2026-12-19 早期界面“去 AI 味”重做阶段）的验证记录，对应 **R2/F2/F3/B1/B2 及当前构建之前**的构建与旧测试套件；**不是当前验收**，也不并入当前 65/46/6 门禁。以下旧数据、日期、截图引用与观察按当时原文保留；当时的旧套件规模（684 Python / 67 Vitest / 13 E2E）、旧测试名与旧 e2e 用例（如 `e2e/sessions.spec.ts`）均已随旧套件淘汰。当前自动基线见 §1，当前真实模型状态见 §3，当前缺口见 §4。真实密钥/`.env` 未打印、未提交；以下临时脚本不进入自动测试。
+> **历史说明**：本附录恢复自 baseline-v8（2026-12-19 早期界面“去 AI 味”重做阶段）的验证记录，对应 **R2/F2/F3/B1/B2 及当前构建之前**的构建与旧测试套件；**不是当前验收**，也不并入当前 65/49/6 门禁。以下旧数据、日期、截图引用与观察按当时原文保留；当时的旧套件规模（684 Python / 67 Vitest / 13 E2E）、旧测试名与旧 e2e 用例（如 `e2e/sessions.spec.ts`）均已随旧套件淘汰。当前自动基线见 §1，当前真实模型状态见 §3，当前缺口见 §4。真实密钥/`.env` 未打印、未提交；以下临时脚本不进入自动测试。
 
 ### A.1 真实模型与真实浏览器验收（早期）
 

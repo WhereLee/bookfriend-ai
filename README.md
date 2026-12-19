@@ -103,7 +103,7 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源�
 - **运行状态**：模型/路由/审批模式、上下文与压缩生效值、usage 明细、provider 熔断快照、instructions 元数据、子代理容量与只读记录、任务终止；以细线分节 + 平面列表呈现，窄屏不丢功能。
 - **安全与可访问性**：`react-markdown` 不启用 `rehype-raw`、`skipHtml`、链接白名单、远程图片只渲染为链接，不使用 `dangerouslySetInnerHTML`；跳转链接、`focus-visible`、语义状态/live 区域、Radix 焦点管理、减少动效；`@axe-core/playwright` WCAG A/AA 扫描（serious/critical = 0）。
 - **测试**：Vitest **49 个**（13 文件 / 2,070 测试 LOC + support 518） + Playwright E2E **6 个**（5 spec / 401 LOC + support 385；fixture server 使用真实 FastAPI/`LocalRuntime`/SSE，只替换脚本化 LLM），覆盖首条消息→Markdown/代码复制→刷新恢复、发送脚本失败保留草稿与重试、运行错误 toast 后继续、取消/中断/继续、审批允许/拒绝、深链/非法 hash、Ctrl+K、移动端抽屉/审批/Inspector、长标题无溢出、浅色主题持久化、skip link/landmark、**3s 首帧回退/导航清理**、**205 条窗口/“显示更早消息”DOM**、axe（稳定态 10 扫描，含浅色/移动端 serious/critical=0）与界面基调反回归（`e2e/quality.spec.ts`）。真实模型最小 smoke（2026-12-20：mimo/deepseek 各一次）与历史 MiMo/Chrome 验收见 [docs/harness-verification.md](docs/harness-verification.md)。
-- **构建**：`pnpm build` 生成 hashed 资源（实测 JS 850.19 KB / gzip 258.71 KB，CSS 46.31 KB / gzip 9.99 KB）；CI 用 `git diff --exit-code` 校验构建产物与源码同步，并新增 Chromium E2E job（report/test-results 始终上传）；wheel 打包 `web/*` 与 `web/assets/*`。
+- **构建**：`pnpm build` 生成 hashed 资源（P4 后实测：`index-r3eq5Rei.js` 850.19 KB / gzip 258.71 KB、`index-Dpgv8NQh.css` 46.30 KB / gzip 9.98 KB；`@source not "../../README.md"` 防止文档文本生成 utility）；CI 用 `git diff --exit-code` 校验构建产物与源码同步，并新增 Chromium E2E job（report/test-results 始终上传）；wheel 打包 `web/*` 与 `web/assets/*`。
 
 以下为历史真实 Chrome + MiMo 验收截图（2026-12-19 早期界面重做阶段；非当前 R2/F2/F3/B1/B2 后构建的逐像素截图，仅作历史记录）：
 
