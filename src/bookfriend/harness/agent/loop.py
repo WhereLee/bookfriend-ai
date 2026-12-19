@@ -10,7 +10,14 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any, Callable, Sequence
 
 from ..callbacks import note_failure, run_callback
-from ..llm.budget import attempt_timeout_budget_s, bounded_timeouts
+from ..llm.attempt_plan import (
+    attempt_allowance,
+    attempt_timeouts,
+    build_attempt_run,
+    prepare_attempt_call,
+    remaining_budget_s,
+    route_positions,
+)
 from ..llm.circuit import ProviderCircuitBreaker
 from ..llm.attempts import (
     AbortedOutcome,
@@ -33,7 +40,6 @@ from ..llm.retry import RetrySchedule, RetryStarted, RetryState
 from ..llm.runtime import LlmRuntime
 from ..llm.types import (
     GenerateOptions,
-    LlmCallConfig,
     ModelMessageSource,
     ReasoningDelta,
     TextDelta,
@@ -45,6 +51,24 @@ from ..compaction.types import CompactionError
 from ..context.runtime import RuntimeContextProjection, render_context_sections
 from ..meter.estimate import estimate_block, estimate_messages, estimate_tools
 from ..session import Session, SurfaceOp, ToolCallRecovery, now_ms
+from ..session.payloads import (
+    approval_asked_data,
+    approval_decided_data,
+    assistant_attempt_data,
+    assistant_message_data,
+    assistant_stream_data,
+    llm_retry_data,
+    llm_retry_started_data,
+    request_context_data,
+    request_header_data,
+    step_data,
+    system_message_data,
+    tool_call_data,
+    tool_result_data,
+    tool_side_effects_data,
+    turn_end_data,
+    turn_start_data,
+)
 from ..standards import STREAM_PROGRESS_DEFAULT_MS, STREAM_PROGRESS_MIN_MS
 from ..tools import (
     ApprovalAudit,
@@ -58,10 +82,12 @@ from ..tools import (
     execute_tool_batch,
 )
 from .errors import (
+    AgentBusyError,
     AgentCancelled,
     AgentDisposed,
     AgentError,
     AgentStepRecoveryError,
+    CompactionEngineMissingError,
 )
 from .inbox import AgentInbox
 from .messages import request_messages
@@ -317,7 +343,7 @@ class Agent:
         done = threading.Event()
         with self._lock:
             if not isinstance(self._phase, IdlePhase):
-                raise AgentError(f'agent "{self.id}" already has active work')
+                raise AgentBusyError(f'agent "{self.id}" already has active work')
             maintenance = MaintenancePhase(
                 token=CancelToken(), last_turn=self._phase.last_turn
             )
@@ -345,7 +371,9 @@ class Agent:
     def compact_now(self) -> Any:
         engine = self.loop.compaction
         if engine is None:
-            raise AgentError(f'agent "{self.id}" has no compaction engine')
+            raise CompactionEngineMissingError(
+                f'agent "{self.id}" has no compaction engine'
+            )
         return self.run_maintenance(
             lambda token: engine.compact_now(
                 self.session,
@@ -426,9 +454,11 @@ class Agent:
             thread.start()
 
     def _kick(self) -> None:
+        clean = False
         try:
             while self._turn():
                 pass
+            clean = True
         except AgentCancelled:
             pass
         except Exception as error:
@@ -444,7 +474,9 @@ class Agent:
             transition = None
             with self._lock:
                 if isinstance(self._phase, RunningPhase):
-                    wake = self._phase.wake_requested
+                    wake = self._phase.wake_requested or (
+                        clean and self.inbox.has_pending
+                    )
                     transition = self._set_phase(
                         IdlePhase(self._phase.turn), notify=False
                     )
@@ -463,7 +495,7 @@ class Agent:
             raise AgentError(f'agent "{self.id}": turn without driver reservation')
         token = phase.token
         turn = phase.turn + 1
-        self.session.append("turn/start", {"turn": turn})
+        self.session.append("turn/start", turn_start_data(turn))
         phase.turn = turn
         self._turn_started_at = time.monotonic()
         self._turn_tool_calls = 0
@@ -505,7 +537,7 @@ class Agent:
                 if phase.step == 0 and not messages:
                     turn_ends = {"kind": "completed"}
                     return False
-                self.session.append("step/start", {"turn": turn, "step": step})
+                self.session.append("step/start", step_data(turn, step))
                 phase.step = step
                 recovery_start = self.session.seq
                 try:
@@ -532,7 +564,7 @@ class Agent:
                         ) from step_error
                     raise
                 finally:
-                    self.session.append("step/end", {"turn": turn, "step": step})
+                    self.session.append("step/end", step_data(turn, step))
                 if turn_ends is not None and not self.inbox.next_step:
                     if self.loop.turn_stopping_hook is not None:
                         self.loop.turn_stopping_hook(self.session, turn)
@@ -553,7 +585,8 @@ class Agent:
             if budget_timer is not None:
                 budget_timer.cancel()
             self.session.append(
-                "turn/end", {"turn": turn, "reason": turn_ends or {"kind": "completed"}}
+                "turn/end",
+                turn_end_data(turn, turn_ends or {"kind": "completed"}),
             )
         if not self.inbox.has_pending:
             return False
@@ -793,17 +826,14 @@ class Agent:
         first_attempt = not retry
         plan = self._plan()
         policy = self.loop.llm.provider_retry_policy(self.options.provider)
-        route_positions = {
-            (route.provider, route.model): index
-            for index, route in enumerate(plan.routes)
-        }
+        positions = route_positions(plan)
         schemas = assembly.tools or tool_step.tool_schemas()
         prompt_estimate = self._estimate_prompt_tokens(tool_step, schemas)
         last_failure = None
         attempt: AssistantStreamAttempt | None = None
 
         def attempt_factory(route: Route):
-            route_index = route_positions.get((route.provider, route.model), 0)
+            route_index = positions.get((route.provider, route.model), 0)
 
             def make(_state: RetryState) -> AttemptRun:
                 nonlocal first_attempt
@@ -812,52 +842,37 @@ class Agent:
                         assembly.system_updates(True), turn, step
                     )
                 first_attempt = False
-                config = LlmCallConfig(
-                    provider=route.provider,
-                    model=route.model,
+                prepared = prepare_attempt_call(
+                    self.loop.llm,
+                    route,
+                    token,
                     reasoning_effort=self.options.reasoning_effort,
                     temperature=self.options.temperature,
                     max_tokens=self.options.max_tokens,
                     stop=self.options.stop,
                 )
-                prepared = self.loop.llm.prepare_call(config, token)
                 self._log_request(
                     prepared, tool_step, turn, step, schemas=schemas
                 )
                 self._checkpoint()
                 route_policy = route.retry_policy or policy
-                attempts_left = (
-                    max(1, route_policy.max_retries - _state.retry + 1)
-                    if route_policy.mode == "normal"
-                    else max(1, route_policy.timeout_max_retries + 1)
+                attempts_left = attempt_allowance(
+                    route_policy, _state.retry
                 )
-                budget_s = attempt_timeout_budget_s(
+                timeouts = attempt_timeouts(
+                    prepared,
                     self._remaining_budget_s(),
                     route_index=route_index,
                     route_count=len(plan.routes),
                     attempts_left=attempts_left,
                     timeout_max_retries=route_policy.timeout_max_retries,
                 )
-                request_timeout_s: float | None = None
-                stream_idle_timeout_s: float | None = None
-                if budget_s is not None:
-                    base_request = (
-                        prepared.request_timeout_s
-                        if prepared.request_timeout_s is not None
-                        else budget_s
-                    )
-                    base_idle = (
-                        prepared.stream_idle_timeout_s
-                        if prepared.stream_idle_timeout_s is not None
-                        else budget_s
-                    )
-                    timeouts = bounded_timeouts(
-                        request_timeout_s=base_request,
-                        stream_idle_timeout_s=base_idle,
-                        attempt_budget_s=budget_s,
-                    )
-                    request_timeout_s = timeouts.request_timeout_s
-                    stream_idle_timeout_s = timeouts.stream_idle_timeout_s
+                request_timeout_s = (
+                    None if timeouts is None else timeouts.request_timeout_s
+                )
+                stream_idle_timeout_s = (
+                    None if timeouts is None else timeouts.stream_idle_timeout_s
+                )
                 options = self._generate_options(
                     prepared,
                     schemas,
@@ -865,11 +880,7 @@ class Agent:
                     request_timeout_s=request_timeout_s,
                     stream_idle_timeout_s=stream_idle_timeout_s,
                 )
-                return AttemptRun(
-                    provider=route.provider,
-                    model=route.model,
-                    stream=prepared.stream(options),
-                )
+                return build_attempt_run(route, prepared, options)
 
             return make
 
@@ -1019,23 +1030,13 @@ class Agent:
                 if self.loop.persist_stream_events:
                     self.session.append(
                         "assistant/stream",
-                        {
-                            "turn": turn,
-                            "step": step,
-                            "kind": kind,
-                            "delta": delta,
-                        },
+                        assistant_stream_data(turn, step, kind, delta),
                     )
                 if self.loop.live_stream_listener is not None:
                     run_callback(
                         self.loop.live_stream_listener,
                         self.session.id,
-                        {
-                            "turn": turn,
-                            "step": step,
-                            "kind": kind,
-                            "delta": delta,
-                        },
+                        assistant_stream_data(turn, step, kind, delta),
                         label="agent live stream listener",
                         logger=log,
                     )
@@ -1061,21 +1062,20 @@ class Agent:
                 "assistant/message",
                 lambda: self.session.append(
                     "assistant/message",
-                    {
-                        "turn": turn,
-                        "step": step,
-                        "attemptId": attempt.attempt_id,
-                        "message": outcome.message.to_record(),
-                        **({"usage": outcome.usage.to_record()} if outcome.usage else {}),
-                        **({"usageEstimated": True} if usage_estimated else {}),
-                        **(
-                            {"usageEstimate": usage_estimate}
-                            if usage_estimate is not None
-                            else {}
+                    assistant_message_data(
+                        turn,
+                        step,
+                        attempt.attempt_id,
+                        outcome.message.to_record(),
+                        stream=list(attempt.stream),
+                        usage=(
+                            outcome.usage.to_record()
+                            if outcome.usage
+                            else None
                         ),
-                        "stream": list(attempt.stream),
-                    },
-
+                        usage_estimated=usage_estimated,
+                        usage_estimate=usage_estimate,
+                    ),
                 ).seq,
             )
             return None
@@ -1084,25 +1084,21 @@ class Agent:
                 "assistant/attempt",
                 lambda: self.session.append(
                     "assistant/attempt",
-                    {
-                        "turn": turn,
-                        "step": step,
-                        "attemptId": attempt.attempt_id,
-                        "provider": attempt.provider,
-                        "model": attempt.model,
-                        **(
-                            {"usage": outcome.usage.to_record()}
+                    assistant_attempt_data(
+                        turn,
+                        step,
+                        attempt.attempt_id,
+                        attempt.provider,
+                        attempt.model,
+                        stream=list(attempt.stream),
+                        usage=(
+                            outcome.usage.to_record()
                             if outcome.usage
-                            else {}
+                            else None
                         ),
-                        **({"usageEstimated": True} if usage_estimated else {}),
-                        **(
-                            {"usageEstimate": usage_estimate}
-                            if usage_estimate is not None
-                            else {}
-                        ),
-                        "stream": list(attempt.stream),
-                    },
+                        usage_estimated=usage_estimated,
+                        usage_estimate=usage_estimate,
+                    ),
                 ).seq,
             )
             return None
@@ -1126,17 +1122,20 @@ class Agent:
                 "assistant/message",
                 lambda: self.session.append(
                     "assistant/message",
-                    {
-                        "turn": turn,
-                        "step": step,
-                        "attemptId": attempt.attempt_id,
-                        "message": message.to_record(),
-                        "interrupted": True,
-                        **({"usage": outcome.usage.to_record()} if outcome.usage else {}),
-                        **({"usageEstimated": True} if usage_estimated else {}),
-                        "stream": list(attempt.stream),
-                    },
-
+                    assistant_message_data(
+                        turn,
+                        step,
+                        attempt.attempt_id,
+                        message.to_record(),
+                        stream=list(attempt.stream),
+                        usage=(
+                            outcome.usage.to_record()
+                            if outcome.usage
+                            else None
+                        ),
+                        usage_estimated=usage_estimated,
+                        interrupted=True,
+                    ),
                 ).seq,
             )
         else:
@@ -1144,25 +1143,21 @@ class Agent:
                 "assistant/attempt",
                 lambda: self.session.append(
                     "assistant/attempt",
-                    {
-                        "turn": turn,
-                        "step": step,
-                        "attemptId": attempt.attempt_id,
-                        "provider": attempt.provider,
-                        "model": attempt.model,
-                        **(
-                            {"usage": outcome.usage.to_record()}
+                    assistant_attempt_data(
+                        turn,
+                        step,
+                        attempt.attempt_id,
+                        attempt.provider,
+                        attempt.model,
+                        stream=list(attempt.stream),
+                        usage=(
+                            outcome.usage.to_record()
                             if outcome.usage
-                            else {}
+                            else None
                         ),
-                        **({"usageEstimated": True} if usage_estimated else {}),
-                        **(
-                            {"usageEstimate": usage_estimate}
-                            if usage_estimate is not None
-                            else {}
-                        ),
-                        "stream": list(attempt.stream),
-                    },
+                        usage_estimated=usage_estimated,
+                        usage_estimate=usage_estimate,
+                    ),
                 ).seq,
             )
         return None
@@ -1194,8 +1189,7 @@ class Agent:
                 continue
             self.session.append(
                 "system/message",
-                {"turn": turn, "step": step, "message": message},
-
+                system_message_data(turn, step, message),
             )
             self._system_record = message
 
@@ -1272,22 +1266,28 @@ class Agent:
         series = generation != self._logged_surface_generation
         if not self._header_logged:
             reason = "initial" if self._header is None else "resume"
-            self.session.append("request/header", {"header": header, "reason": reason})
+            self.session.append(
+                "request/header", request_header_data(header, reason)
+            )
             self._header_logged = True
             self._logged_surface_generation = generation
         elif header != self._header:
-            self.session.append("request/header", {"header": header, "reason": "change"})
+            self.session.append(
+                "request/header", request_header_data(header, "change")
+            )
             self._logged_surface_generation = generation
         elif series:
-            self.session.append("request/header", {"header": header, "reason": "series"})
+            self.session.append(
+                "request/header", request_header_data(header, "series")
+            )
             self._logged_surface_generation = generation
         self._header = header
-        context = {
-            "provider": config.provider,
-            "model": config.model,
-            "contextWindow": prepared.context_window,
-            "systemPromptUpdate": prepared.system_prompt_update,
-        }
+        context = request_context_data(
+            config.provider,
+            config.model,
+            prepared.context_window,
+            prepared.system_prompt_update,
+        )
         if context != self._context:
             self.session.append("request/context", context)
             self._context = context
@@ -1334,10 +1334,7 @@ class Agent:
         return self._turn_started_at + self.options.turn_time_budget_s
 
     def _remaining_budget_s(self) -> float | None:
-        deadline = self._turn_deadline()
-        if deadline is None:
-            return None
-        return max(0.0, deadline - time.monotonic())
+        return remaining_budget_s(self._turn_deadline())
 
     def _estimate_prompt_tokens(
         self,
@@ -1412,58 +1409,53 @@ class Agent:
 
         def on_start(call: ToolCallBlock) -> None:
             definition = tool_step.definition(call.name)
-            data: dict[str, Any] = {
-                "turn": turn,
-                "step": step,
-                "callId": call.id,
-                "name": call.name,
-                "arguments": call.arguments,
-            }
+            side_effects = None
             if definition is not None:
-                data["sideEffects"] = {
-                    "readOnly": definition.read_only,
-                    "idempotent": definition.idempotent,
-                    "destructive": definition.destructive,
-                    "openWorld": definition.open_world,
-                    "requiresApproval": definition.requires_approval,
-                }
+                side_effects = tool_side_effects_data(
+                    read_only=definition.read_only,
+                    idempotent=definition.idempotent,
+                    destructive=definition.destructive,
+                    open_world=definition.open_world,
+                    requires_approval=definition.requires_approval,
+                )
             event = self.session.append(
                 "tool/call",
-                data,
+                tool_call_data(
+                    turn,
+                    step,
+                    call.id,
+                    call.name,
+                    call.arguments,
+                    side_effects=side_effects,
+                ),
             )
             call_seqs[call.id] = event.seq
 
         def on_settle(result: ToolResult) -> None:
-            data: dict[str, Any] = {
-                "turn": turn,
-                "step": step,
-                "message": result.to_message().to_record(),
-            }
+            message = result.to_message().to_record()
+            error: dict[str, Any] | None = None
             if result.error is not None:
-                error: dict[str, Any] = {
+                error = {
                     "name": result.error.name or "ToolError",
                     "code": result.error.code or "TOOL_ERROR",
                     "message": result.error.message,
                 }
                 if result.error.reason is not None:
                     error["reason"] = result.error.reason
-                data["error"] = error
-            if result.meta is not None:
-                data["meta"] = _plain_json(result.meta)
-            if result.truncated:
-                data["truncated"] = True
-                if result.original_tokens is not None:
-                    data["originalTokens"] = result.original_tokens
-                if result.omitted_chars is not None:
-                    data["omittedChars"] = result.omitted_chars
-                if result.spill_path is not None:
-                    data["spillPath"] = result.spill_path
-            call_view = _presentation_record(result.call_view)
-            if call_view is not None:
-                data["callView"] = call_view
-            result_view = _presentation_record(result.result_view)
-            if result_view is not None:
-                data["resultView"] = result_view
+            meta = _plain_json(result.meta) if result.meta is not None else None
+            data = tool_result_data(
+                turn,
+                step,
+                message,
+                error=error,
+                meta=meta,
+                truncated=result.truncated,
+                original_tokens=result.original_tokens,
+                omitted_chars=result.omitted_chars,
+                spill_path=result.spill_path,
+                call_view=_presentation_record(result.call_view),
+                result_view=_presentation_record(result.result_view),
+            )
             seq = call_seqs.get(result.call.id)
             self.session.append(
                 "tool/result",
@@ -1487,20 +1479,20 @@ class Agent:
 
     def _on_retry_scheduled(self, turn: int, step: int) -> Callable:
         def scheduled(schedule: RetrySchedule) -> None:
-            data: dict[str, Any] = {
-                "retryId": schedule.retry_id,
-                "turn": turn,
-                "step": step,
-                "provider": schedule.provider,
-                "mode": "always" if schedule.max_retries is None else "normal",
-                "policyKey": schedule.policy_key,
-                "retry": schedule.retry,
-                "delayMs": schedule.delay_ms,
-                "failure": schedule.failure.to_record(),
-            }
-            if schedule.max_retries is not None:
-                data["maxRetries"] = schedule.max_retries
-            self.session.append("llm/retry", data)
+            self.session.append(
+                "llm/retry",
+                llm_retry_data(
+                    retry_id=schedule.retry_id,
+                    turn=turn,
+                    step=step,
+                    provider=schedule.provider,
+                    max_retries=schedule.max_retries,
+                    policy_key=schedule.policy_key,
+                    retry=schedule.retry,
+                    delay_ms=schedule.delay_ms,
+                    failure=schedule.failure.to_record(),
+                ),
+            )
 
         return scheduled
 
@@ -1508,12 +1500,12 @@ class Agent:
         def started(schedule: RetryStarted) -> None:
             self.session.append(
                 "llm/retry-started",
-                {
-                    "retryId": schedule.retry_id,
-                    "turn": turn,
-                    "step": step,
-                    "retry": schedule.retry,
-                },
+                llm_retry_started_data(
+                    schedule.retry_id,
+                    turn,
+                    step,
+                    schedule.retry,
+                ),
             )
 
         return started
@@ -1530,18 +1522,13 @@ class _StepAudit(ApprovalAudit):
         request_id = uuid.uuid4().hex
         self._agent.session.append(
             "approval/asked",
-            {
-                "id": request_id,
-                "toolName": tool_name,
-                "callId": call_id,
-                **({"reason": reason} if reason is not None else {}),
-            },
+            approval_asked_data(request_id, tool_name, call_id, reason),
         )
         return request_id
 
     def decided(self, request_id: str, outcome: str) -> None:
         self._agent.session.append(
-            "approval/decided", {"id": request_id, "outcome": outcome}
+            "approval/decided", approval_decided_data(request_id, outcome)
         )
 
 

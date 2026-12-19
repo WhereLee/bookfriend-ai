@@ -7,12 +7,12 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["node_modules", "playwright-report", "test-results", "coverage"],
+    ignores: ["node_modules", "dist", "coverage", "playwright-report", "test-results"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ["src/**/*.{ts,tsx}", "e2e/**/*.ts", "*.ts", "*.config.ts"],
+    files: ["src/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}", "e2e/**/*.ts", "*.ts", "*.config.ts"],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "module",

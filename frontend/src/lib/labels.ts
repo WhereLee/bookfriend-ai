@@ -1,13 +1,9 @@
 import type { PendingApproval, SideEffects } from "@/api/types";
+import type { Tone } from "@/lib/sessionState";
 
 export interface StatusBadge {
-  tone: "neutral" | "accent" | "success" | "warning" | "danger" | "info";
+  tone: Tone;
   label: string;
-}
-
-export function sessionStatusLabel(status: string | undefined): string {
-  if (status === "running") return "生成中";
-  return "空闲";
 }
 
 export function jobStatusLabel(status: string | undefined): string {
@@ -108,10 +104,6 @@ export function sideEffectBadges(sideEffects: SideEffects | null | undefined): S
     badges.push({ tone: "neutral", label: "幂等" });
   }
   return badges;
-}
-
-export function localPathLabel(path: string): string {
-  return path.replaceAll("\\", "/");
 }
 
 export function approvalSummary(approval: PendingApproval): string {

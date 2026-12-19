@@ -524,14 +524,6 @@ def validate_event_data(event_type: str, data: dict[str, Any]) -> None:
     elif event_type == "session/end-seed":
         if data.get("inherited") is not None and data.get("inherited") is not True:
             raise SessionValidationError("session/end-seed inherited must be true")
-    elif event_type == "ask/request":
-        _require_str(data.get("question"), "question")
-        options = data.get("options")
-        if options is not None:
-            for index, option in enumerate(_require_list(options, "options")):
-                _require_str(option, f"options[{index}]")
-    elif event_type == "ask/resolved":
-        _require_str(data.get("reason"), "reason")
     elif event_type == "compaction/start":
         _require_str(data.get("compactionId"), "compactionId")
         if data.get("sourceCommandId") is not None:
@@ -588,26 +580,6 @@ def validate_event_data(event_type: str, data: dict[str, Any]) -> None:
         _validate_job_registered(data)
     elif event_type == "job/settled":
         _validate_job_settled(data)
-    elif event_type == "citation/attached":
-        _validate_citation_attached(data)
-
-
-def _validate_citation_attached(data: dict[str, Any]) -> None:
-    _require_int(data.get("turn"), "turn")
-    _require_int(data.get("messageSeq"), "messageSeq")
-    if data.get("observedSpans") is not None:
-        _require_int(data.get("observedSpans"), "observedSpans")
-    citations = _require_list(data.get("citations"), "citations")
-    for index, citation in enumerate(citations):
-        path = f"citations[{index}]"
-        citation = _require_dict(citation, path)
-        _require_int(citation.get("chapter"), f"{path}.chapter")
-        _require_str(citation.get("title"), f"{path}.title", allow_empty=True)
-        _require_int(citation.get("line"), f"{path}.line")
-        _require_int(citation.get("end"), f"{path}.end")
-        _require_str(citation.get("text"), f"{path}.text", allow_empty=True)
-        _require_str(citation.get("kind"), f"{path}.kind")
-        _require_str(citation.get("quote_hash"), f"{path}.quote_hash")
 
 
 def _validate_job_registered(data: dict[str, Any]) -> None:

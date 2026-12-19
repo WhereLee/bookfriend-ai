@@ -40,9 +40,6 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBound
               <RotateCcw aria-hidden="true" className="size-4" />
               重新加载页面
             </Button>
-            <Button variant="ghost" onClick={() => window.location.reload()}>
-              刷新当前地址
-            </Button>
           </div>
         </div>
       </div>

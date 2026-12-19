@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
 export const COMPOSER = "#composer-input";
@@ -7,9 +8,7 @@ export function watchPageErrors(page: Page): string[] {
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(`console: ${message.text()}`);
   });
-  page.on("pageerror", (error) => {
-    errors.push(`pageerror: ${error.message}`);
-  });
+  page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
   return errors;
 }
 
@@ -38,8 +37,7 @@ export async function currentSessionId(page: Page): Promise<string> {
   let id = "";
   await expect
     .poll(() => {
-      const hash = new URL(page.url()).hash.replace(/^#\/?/, "");
-      id = decodeURIComponent(hash);
+      id = decodeURIComponent(new URL(page.url()).hash.replace(/^#\/?/, ""));
       return /^[0-9a-f]{16,}$/.test(id);
     })
     .toBe(true);
@@ -50,4 +48,11 @@ export async function waitForIdle(page: Page): Promise<void> {
   await expect(page.locator(".topbar")).toHaveAttribute("data-thread-state", "idle", {
     timeout: 15_000,
   });
+}
+
+export async function expectNoSeriousAxe(page: Page): Promise<void> {
+  const scan = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(
+    scan.violations.filter((violation) => ["serious", "critical"].includes(violation.impact ?? "")),
+  ).toEqual([]);
 }

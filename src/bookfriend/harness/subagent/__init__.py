@@ -9,11 +9,6 @@ from .control import (
 )
 from .errors import SubagentError
 from .names import ROOT_AGENT_NAME, NameReservations, is_agent_name, join_agent_path
-from .projection import (
-    SubagentCatalogProjection,
-    SubagentRunProjection,
-    subagent_registry,
-)
 from .runtime import (
     CATALOG_VERSION,
     DESCRIPTOR_VERSION,
@@ -40,12 +35,10 @@ __all__ = [
     "SubagentActivation",
     "SubagentActivationSpec",
     "SubagentCapacity",
-    "SubagentCatalogProjection",
     "SubagentDelivery",
     "SubagentError",
     "SubagentResult",
     "SubagentRunInfo",
-    "SubagentRunProjection",
     "SubagentRuntime",
     "SubagentStopReason",
     "WAIT_DEFAULT_MS",
@@ -57,5 +50,4 @@ __all__ = [
     "register_delegate_tool",
     "register_subagent_tools",
     "settlement_summary",
-    "subagent_registry",
 ]

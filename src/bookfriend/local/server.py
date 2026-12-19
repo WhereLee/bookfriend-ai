@@ -22,8 +22,14 @@ from ..harness.session.types import (
     UnsupportedSessionVersionError,
 )
 from .config import LocalSettings, LOOPBACK_HOSTS
-from .errors import LocalError, LocalValidationError
-from .runtime import LocalRuntime
+from .errors import (
+    LocalError,
+    LocalValidationError,
+    error_spec,
+    http_error_envelope,
+    sse_error_payload,
+)
+from .runtime import LocalRuntime, view_derived_fields
 
 WEB_DIR = Path(__file__).with_name("web")
 
@@ -49,6 +55,13 @@ def _sse(payload: dict) -> str:
     event_id = payload.get("seq")
     prefix = f"id: {event_id}\n" if isinstance(event_id, int) else ""
     return prefix + "data: " + data + "\n\n"
+
+
+def _json_error(code: str, message: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=error_spec(code).http_status,
+        content=http_error_envelope(code, message),
+    )
 
 
 def _header(scope: dict[str, Any], name: str) -> str | None:
@@ -111,25 +124,17 @@ class _SecurityMiddleware:
     async def _reject(
         self,
         send: Any,
-        status: int,
         code: str,
         message: str,
     ) -> None:
         body = json.dumps(
-            {
-                "detail": message,
-                "error": {
-                    "code": code,
-                    "message": message,
-                    "retryable": False,
-                },
-            },
+            http_error_envelope(code, message),
             ensure_ascii=False,
         ).encode("utf-8")
         await send(
             {
                 "type": "http.response.start",
-                "status": status,
+                "status": error_spec(code).http_status,
                 "headers": [
                     (b"content-type", b"application/json; charset=utf-8"),
                     (b"content-length", str(len(body)).encode("ascii")),
@@ -152,7 +157,6 @@ class _SecurityMiddleware:
         if not host_header or _hostname(host_header) not in self.allowed_hosts:
             await self._reject(
                 send,
-                421,
                 "HOST_NOT_ALLOWED",
                 "host is not an allowed local loopback host",
             )
@@ -165,7 +169,6 @@ class _SecurityMiddleware:
         ):
             await self._reject(
                 send,
-                403,
                 "CROSS_SITE_BLOCKED",
                 "cross-site requests are not allowed",
             )
@@ -184,7 +187,6 @@ class _SecurityMiddleware:
             ):
                 await self._reject(
                     send,
-                    403,
                     "ORIGIN_NOT_ALLOWED",
                     "origin is not an allowed local origin",
                 )
@@ -197,7 +199,6 @@ class _SecurityMiddleware:
             if origin_port not in {self.settings.port, host_port}:
                 await self._reject(
                     send,
-                    403,
                     "ORIGIN_NOT_ALLOWED",
                     "origin does not match the local service port",
                 )
@@ -212,7 +213,6 @@ class _SecurityMiddleware:
             if len(body) + len(chunk) > limit:
                 await self._reject(
                     send,
-                    413,
                     "REQUEST_TOO_LARGE",
                     f"request body exceeds {limit} bytes",
                 )
@@ -258,97 +258,37 @@ def create_app(
 
     @app.exception_handler(LocalError)
     async def local_error_handler(_request: Request, exc: LocalError) -> JSONResponse:
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={
-                "detail": str(exc),
-                "error": {
-                    "code": exc.code,
-                    "message": str(exc),
-                    "retryable": exc.retryable,
-                },
-            },
-        )
+        return _json_error(exc.code, str(exc))
 
     @app.exception_handler(SessionNotFoundError)
     async def not_found_handler(
         _request: Request, exc: SessionNotFoundError
     ) -> JSONResponse:
-        return JSONResponse(
-            status_code=404,
-            content={
-                "detail": str(exc),
-                "error": {
-                    "code": "SESSION_NOT_FOUND",
-                    "message": str(exc),
-                    "retryable": False,
-                },
-            },
-        )
+        return _json_error("SESSION_NOT_FOUND", str(exc))
 
     @app.exception_handler(SessionValidationError)
     async def validation_handler(
         _request: Request, exc: SessionValidationError
     ) -> JSONResponse:
-        return JSONResponse(
-            status_code=400,
-            content={
-                "detail": str(exc),
-                "error": {
-                    "code": "INVALID_SESSION",
-                    "message": str(exc),
-                    "retryable": False,
-                },
-            },
-        )
+        return _json_error("INVALID_SESSION", str(exc))
 
     @app.exception_handler(SessionAlreadyOwnedError)
     async def owned_handler(
         _request: Request, exc: SessionAlreadyOwnedError
     ) -> JSONResponse:
-        return JSONResponse(
-            status_code=409,
-            content={
-                "detail": str(exc),
-                "error": {
-                    "code": "SESSION_BUSY",
-                    "message": str(exc),
-                    "retryable": True,
-                },
-            },
-        )
+        return _json_error("SESSION_BUSY", str(exc))
 
     @app.exception_handler(CorruptSessionError)
     async def corrupt_handler(
         _request: Request, exc: CorruptSessionError
     ) -> JSONResponse:
-        return JSONResponse(
-            status_code=422,
-            content={
-                "detail": str(exc),
-                "error": {
-                    "code": "SESSION_CORRUPT",
-                    "message": str(exc),
-                    "retryable": False,
-                },
-            },
-        )
+        return _json_error("SESSION_CORRUPT", str(exc))
 
     @app.exception_handler(UnsupportedSessionVersionError)
     async def version_handler(
         _request: Request, exc: UnsupportedSessionVersionError
     ) -> JSONResponse:
-        return JSONResponse(
-            status_code=422,
-            content={
-                "detail": str(exc),
-                "error": {
-                    "code": "SESSION_VERSION_UNSUPPORTED",
-                    "message": str(exc),
-                    "retryable": False,
-                },
-            },
-        )
+        return _json_error("SESSION_VERSION_UNSUPPORTED", str(exc))
 
     @app.get("/api/health")
     def health() -> dict:
@@ -365,37 +305,27 @@ def create_app(
                     "maxOutputTokens": endpoint.max_output_tokens,
                 }
             )
+        derived = view_derived_fields(
+            settings,
+            profile,
+            model_configured=runtime.model_configured,
+            fallback_to_primary=True,
+        )
         return {
             "ok": True,
             "mode": "local-single-user",
-            "modelConfigured": runtime.model_configured,
+            "modelConfigured": derived["modelConfigured"],
             "provider": route.provider,
             "model": route.model,
             "protocol": route.protocol,
-            "contextWindow": (
-                profile.context_window
-                if profile is not None
-                else route.context_window
-            ),
-            "maxOutputTokens": (
-                profile.max_output_tokens
-                if profile is not None
-                else route.max_output_tokens
-            ),
+            "contextWindow": derived["contextWindow"],
+            "maxOutputTokens": derived["maxOutputTokens"],
             "routes": routes,
-            "compactEnabled": bool(
-                settings.compact_enabled and profile is not None
-            ),
-            "compactThresholdTokens": (
-                profile.threshold if profile is not None else None
-            ),
-            "compactRetainTokens": (
-                profile.retain if profile is not None else None
-            ),
-            "compactSummaryMaxTokens": (
-                profile.summary_max_tokens if profile is not None else None
-            ),
-            "headroomTokens": settings.compact_headroom_tokens,
+            "compactEnabled": derived["compactEnabled"],
+            "compactThresholdTokens": derived["compactThresholdTokens"],
+            "compactRetainTokens": derived["compactRetainTokens"],
+            "compactSummaryMaxTokens": derived["compactSummaryMaxTokens"],
+            "headroomTokens": derived["headroomTokens"],
             "maxParallelTools": settings.max_parallel_tools,
             "maxBodyBytes": settings.max_body_bytes,
             "instructions": runtime.instructions_info(),
@@ -491,15 +421,12 @@ def create_app(
                 while True:
                     if subscriber.overflow:
                         yield _sse(
-                            {
-                                "type": "error",
-                                "code": "SSE_OVERFLOW",
-                                "message": (
-                                    "subscriber queue overflowed; reconnect for "
-                                    "a fresh snapshot"
-                                ),
-                                "retryable": True,
-                            }
+                            sse_error_payload(
+                                session_id,
+                                "SSE_OVERFLOW",
+                                "subscriber queue overflowed; reconnect for "
+                                "a fresh snapshot",
+                            )
                         )
                         break
                     if await request.is_disconnected():

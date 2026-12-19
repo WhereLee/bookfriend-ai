@@ -16,17 +16,40 @@ import { Composer } from "@/features/thread/Composer";
 import { PendingInputsBar } from "@/features/thread/PendingInputsBar";
 import { Thread } from "@/features/thread/Thread";
 import { useThread } from "@/features/thread/useThread";
-import { useDraft } from "@/hooks/useDraft";
+import { useDraft, type DraftController } from "@/hooks/useDraft";
 import { useIsDesktop, useIsWide } from "@/hooks/useMediaQuery";
 import { useTheme } from "@/hooks/useTheme";
 import { copyText } from "@/lib/clipboard";
 import { INSPECTOR_STORAGE_KEY } from "@/lib/constants";
+import {
+  composerDisabledState,
+  hasSessionActivity,
+  manualCompactDisabledReason,
+  sessionFlags,
+} from "@/lib/sessionState";
 import { draftKey, readBoolean, writeStorage } from "@/lib/storage";
 
 interface DeleteTarget {
   id: string;
   title: string;
   running: boolean;
+}
+
+const DRAFT_SEND_KEY = "new";
+const EMPTY_SEND_TARGETS: ReadonlySet<string> = new Set();
+
+function addSendTarget(current: ReadonlySet<string>, target: string): ReadonlySet<string> {
+  if (current.has(target)) return current;
+  const next = new Set(current);
+  next.add(target);
+  return next;
+}
+
+function removeSendTarget(current: ReadonlySet<string>, target: string): ReadonlySet<string> {
+  if (!current.has(target)) return current;
+  const next = new Set(current);
+  next.delete(target);
+  return next;
 }
 
 function readHash(): string | null {
@@ -129,19 +152,20 @@ export function App() {
   const [subagentTarget, setSubagentTarget] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [sending, setSending] = useState(false);
+  const [sendingTargets, setSendingTargets] = useState<ReadonlySet<string>>(EMPTY_SEND_TARGETS);
   const [pendingSend, setPendingSend] = useState<{
     sessionId: string;
     text: string;
   } | null>(null);
   const [scrollRequest, setScrollRequest] = useState(0);
-  const sendLock = useRef(false);
-  const pendingInFlight = useRef<string | null>(null);
+  const activeSessionIdRef = useRef<string | null>(activeSessionId);
+  const pendingSourceDraftRef = useRef<DraftController | null>(null);
+  const pendingSearchFocus = useRef(false);
 
   const controller = useThread(activeSessionId);
   const view = controller.state.view;
   const draft = useDraft(activeSessionId ?? "new");
-  const draftRef = useRef(draft);
+  const sending = sendingTargets.has(activeSessionId ?? DRAFT_SEND_KEY);
   const sessions = sessionsQuery.data ?? [];
   const health = healthQuery.data ?? null;
   const healthError = healthQuery.isError ? toApiError(healthQuery.error).message : null;
@@ -152,12 +176,10 @@ export function App() {
   const activeSummary = sessions.find((session) => session.id === activeSessionId) ?? null;
 
   useEffect(() => {
-    draftRef.current = draft;
-  }, [draft]);
+    activeSessionIdRef.current = activeSessionId;
+  }, [activeSessionId]);
 
-  const sessionActivity = Boolean(
-    view && (view.status === "running" || view.busy || (view.pendingApprovals?.length ?? 0) > 0),
-  );
+  const sessionActivity = hasSessionActivity(view);
   const previousSessionActivity = useRef(sessionActivity);
   useEffect(() => {
     if (previousSessionActivity.current && !sessionActivity) {
@@ -205,23 +227,25 @@ export function App() {
   useEffect(() => {
     if (!pendingSend) return;
     const target = pendingSend;
+    if (activeSessionId !== target.sessionId) return;
     let timeoutId: number | undefined;
     const send = () => {
-      if (pendingInFlight.current === target.sessionId) return;
-      pendingInFlight.current = target.sessionId;
       setPendingSend((current) => (current === target ? null : current));
+      const sourceDraft = pendingSourceDraftRef.current;
+      pendingSourceDraftRef.current = null;
       void (async () => {
         try {
           await api.sendMessage(target.sessionId, target.text);
+          sourceDraft?.clear();
           void queryClient.invalidateQueries({ queryKey: ["sessions"] });
-          setScrollRequest((current) => current + 1);
+          if (activeSessionIdRef.current === target.sessionId) {
+            setScrollRequest((current) => current + 1);
+          }
         } catch (error) {
           const apiError = toApiError(error);
-          if (activeSessionId === target.sessionId) {
-            draftRef.current.setValue(target.text);
-          } else {
-            writeStorage(draftKey(target.sessionId), target.text);
-          }
+          // Restore only to the originating session's draft, never the currently viewed one.
+          sourceDraft?.clear();
+          writeStorage(draftKey(target.sessionId), target.text);
           pushToast({
             tone: "error",
             title: "发送消息失败",
@@ -236,9 +260,9 @@ export function App() {
           });
           void queryClient.invalidateQueries({ queryKey: ["sessions"] });
         } finally {
-          sendLock.current = false;
-          pendingInFlight.current = null;
-          setSending(false);
+          setSendingTargets((current) =>
+            removeSendTarget(removeSendTarget(current, target.sessionId), DRAFT_SEND_KEY),
+          );
         }
       })();
     };
@@ -258,6 +282,24 @@ export function App() {
     pushToast,
     queryClient,
   ]);
+
+  useEffect(() => {
+    if (!pendingSend || activeSessionId === pendingSend.sessionId) return;
+    // The user navigated away while the first message waited for its live handshake:
+    // drop the pending send, keep the text on the created session's draft, and never
+    // leave a timer that would send to the abandoned target later.
+    /* eslint-disable react-hooks/set-state-in-effect -- navigation cleanup drops the abandoned first-message handshake */
+    const target = pendingSend;
+    const sourceDraft = pendingSourceDraftRef.current;
+    pendingSourceDraftRef.current = null;
+    setPendingSend((current) => (current === target ? null : current));
+    sourceDraft?.clear();
+    writeStorage(draftKey(target.sessionId), target.text);
+    setSendingTargets((current) =>
+      removeSendTarget(removeSendTarget(current, target.sessionId), DRAFT_SEND_KEY),
+    );
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [activeSessionId, pendingSend]);
 
   useEffect(() => {
     if (!routeReady) return;
@@ -286,25 +328,53 @@ export function App() {
   }, [routeReady, sessionsQuery.data, activeSessionId, pushToast]);
 
   useEffect(() => {
+    function focusSessionSearch(): boolean {
+      const search = document.getElementById("session-search");
+      if (!(search instanceof HTMLInputElement)) return false;
+      search.focus();
+      search.select();
+      return true;
+    }
+
     function handleKeyDown(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k") return;
+      event.preventDefault();
+      // Do not pierce a modal dialog: only the mobile session drawer owns a search input.
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]');
+      if (dialog) {
         const search = document.getElementById("session-search");
-        if (search instanceof HTMLInputElement) {
+        if (search instanceof HTMLInputElement && dialog.contains(search)) {
           search.focus();
           search.select();
-        } else {
-          setSidebarOpen(true);
-          window.setTimeout(() => {
-            const input = document.getElementById("session-search");
-            if (input instanceof HTMLInputElement) input.focus();
-          }, 90);
         }
+        return;
       }
+      if (focusSessionSearch()) return;
+      pendingSearchFocus.current = true;
+      setSidebarOpen(true);
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!pendingSearchFocus.current) return;
+    if (!sidebarOpen || isDesktop) {
+      pendingSearchFocus.current = false;
+      return;
+    }
+    const focus = () => {
+      const search = document.getElementById("session-search");
+      if (!(search instanceof HTMLInputElement)) return false;
+      search.focus();
+      search.select();
+      pendingSearchFocus.current = false;
+      return true;
+    };
+    if (focus()) return;
+    const timeoutId = window.setTimeout(focus, 0);
+    return () => window.clearTimeout(timeoutId);
+  }, [isDesktop, sidebarOpen]);
 
   const openInspector = useCallback((tab?: InspectorTab) => {
     if (tab) setInspectorTab(tab);
@@ -408,23 +478,37 @@ export function App() {
   const handleSend = useCallback(
     async (text: string) => {
       const trimmed = text.trim();
-      if (!trimmed || sendLock.current || sending || pendingSend) return;
+      if (!trimmed) return;
       if (!modelConfigured) return;
+      const sourceDraft = draft;
       if (!activeSessionId) {
-        sendLock.current = true;
-        setSending(true);
+        if (sendingTargets.has(DRAFT_SEND_KEY)) return;
+        setSendingTargets((current) => addSendTarget(current, DRAFT_SEND_KEY));
         try {
           const created = await api.createSession();
-          draft.clear();
+          if (activeSessionIdRef.current !== null) {
+            // The user navigated away while the session was being created: keep the
+            // text on the new session's draft instead of hijacking navigation or
+            // leaving a pending send for the abandoned target.
+            sourceDraft.clear();
+            writeStorage(draftKey(created.id), trimmed);
+            setSendingTargets((current) => removeSendTarget(current, DRAFT_SEND_KEY));
+            void queryClient.invalidateQueries({ queryKey: ["sessions"] });
+            return;
+          }
+          pendingSourceDraftRef.current = sourceDraft;
           setActiveSessionId(created.id);
           writeHash(created.id);
           setSubagentTarget(null);
           setPendingSend({ sessionId: created.id, text: trimmed });
+          setSendingTargets((current) => {
+            const next = removeSendTarget(current, DRAFT_SEND_KEY);
+            return addSendTarget(next, created.id);
+          });
           void queryClient.invalidateQueries({ queryKey: ["sessions"] });
         } catch (error) {
           const apiError = toApiError(error);
-          sendLock.current = false;
-          setSending(false);
+          setSendingTargets((current) => removeSendTarget(current, DRAFT_SEND_KEY));
           pushToast({
             tone: "error",
             title: "创建会话失败",
@@ -443,17 +527,18 @@ export function App() {
       if (
         controller.connection !== "live" ||
         controller.state.loading ||
-        controller.state.loadError
+        controller.state.loadError ||
+        sendingTargets.has(activeSessionId)
       ) {
         return;
       }
-      sendLock.current = true;
-      setSending(true);
+      const targetSessionId = activeSessionId;
+      setSendingTargets((current) => addSendTarget(current, targetSessionId));
       const wasRunning =
         controller.state.view?.status === "running" || Boolean(controller.state.liveText);
       try {
-        await api.sendMessage(activeSessionId, trimmed);
-        draft.clear();
+        await api.sendMessage(targetSessionId, trimmed);
+        sourceDraft.clear();
         if (wasRunning) {
           pushToast({
             tone: "info",
@@ -462,9 +547,14 @@ export function App() {
           });
         }
         void queryClient.invalidateQueries({ queryKey: ["sessions"] });
-        setScrollRequest((current) => current + 1);
+        if (activeSessionIdRef.current === targetSessionId) {
+          setScrollRequest((current) => current + 1);
+        }
       } catch (error) {
         const apiError = toApiError(error);
+        // Restore the failed text to the originating session's draft (storage key and
+        // current UI only when that session is still the active one), never into B.
+        sourceDraft.setValue(trimmed);
         pushToast({
           tone: "error",
           title: "发送消息失败",
@@ -479,8 +569,7 @@ export function App() {
         });
         void queryClient.invalidateQueries({ queryKey: ["sessions"] });
       } finally {
-        sendLock.current = false;
-        setSending(false);
+        setSendingTargets((current) => removeSendTarget(current, targetSessionId));
       }
     },
     [
@@ -492,10 +581,9 @@ export function App() {
       controller.state.view,
       draft,
       modelConfigured,
-      pendingSend,
       pushToast,
       queryClient,
-      sending,
+      sendingTargets,
     ],
   );
 
@@ -518,45 +606,26 @@ export function App() {
     return <BootScreen />;
   }
 
-  const running = view?.status === "running";
-  const needsResume = view?.needsResume === true;
-  const approvalCount = view?.pendingApprovals?.length ?? 0;
-  const pendingInputs = view?.pendingInputs ?? [];
-  const inputDisabled =
-    !modelConfigured ||
-    sending ||
-    (activeSessionId !== null &&
-      (controller.state.loading ||
-        Boolean(controller.state.loadError) ||
-        controller.connection !== "live"));
-  const composerDisabledReason = healthError
-    ? "无法读取本地服务状态，请重试"
-    : !modelConfigured
-      ? "模型未配置：请在 .env 中配置后重启本地服务"
-      : sending
-        ? pendingSend
-          ? "正在建立会话并发送…"
-          : "正在发送…"
-        : activeSessionId && controller.state.loading
-          ? "正在加载会话…"
-          : activeSessionId && controller.state.loadError
-            ? "会话加载失败，请先重试"
-            : activeSessionId && controller.connection === "reconnecting"
-              ? "实时连接中断，重连后可继续发送"
-              : activeSessionId &&
-                  (controller.connection === "closed" || controller.connection === "error")
-                ? "实时连接已关闭，请先重新连接"
-                : activeSessionId && controller.connection !== "live"
-                  ? "正在建立实时连接…"
-                  : null;
-  let compactDisabledReason: string | null = null;
-  if (!activeSessionId) compactDisabledReason = "当前没有会话";
-  else if (!modelConfigured) compactDisabledReason = "模型未配置";
-  else if (!view || controller.state.loading) compactDisabledReason = "会话尚未加载";
-  else if (sending || controller.compactBusy) compactDisabledReason = "正在处理中";
-  else if (running || view.busy || controller.cancelBusy) {
-    compactDisabledReason = "运行或压缩中不可手动压缩";
-  } else if (!view.compactEnabled) compactDisabledReason = "自动压缩未启用";
+  const flags = sessionFlags(view, activeSessionId);
+  const composerDisabled = composerDisabledState({
+    modelConfigured,
+    healthError,
+    sending,
+    pendingSend: pendingSend !== null && pendingSend.sessionId === activeSessionId,
+    sessionId: activeSessionId,
+    loading: controller.state.loading,
+    loadError: Boolean(controller.state.loadError),
+    connection: controller.connection,
+  });
+  const compactDisabledReason = manualCompactDisabledReason({
+    sessionId: activeSessionId,
+    modelConfigured,
+    view,
+    loading: controller.state.loading,
+    sending,
+    compactBusy: controller.compactBusy,
+    cancelBusy: controller.cancelBusy,
+  });
 
   const copySessionId = (sessionId: string) => {
     void handleCopySessionId(sessionId);
@@ -576,54 +645,58 @@ export function App() {
       >
         跳到对话内容
       </a>
-      <Sidebar
-        sessions={sessions}
-        sessionsLoading={sessionsQuery.isPending}
-        sessionsError={sessionsError}
-        activeSessionId={activeSessionId}
-        health={health}
-        healthLoading={healthLoading}
-        healthError={healthError}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        onNewChat={handleNewChat}
-        onSelectSession={handleSelectSession}
-        onDeleteSession={(session) =>
-          requestDelete({
-            id: session.id,
-            title: session.title || "新对话",
-            running: session.status === "running",
-          })
-        }
-        onCopySessionId={(session) => copySessionId(session.id)}
-        onOpenInspector={() => openInspector("overview")}
-        onRefreshSessions={refreshSessions}
-      />
-      <MobileSidebar
-        open={sidebarOpen}
-        onOpenChange={setSidebarOpen}
-        sessions={sessions}
-        sessionsLoading={sessionsQuery.isPending}
-        sessionsError={sessionsError}
-        activeSessionId={activeSessionId}
-        health={health}
-        healthLoading={healthLoading}
-        healthError={healthError}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        onNewChat={handleNewChat}
-        onSelectSession={handleSelectSession}
-        onDeleteSession={(session) =>
-          requestDelete({
-            id: session.id,
-            title: session.title || "新对话",
-            running: session.status === "running",
-          })
-        }
-        onCopySessionId={(session) => copySessionId(session.id)}
-        onOpenInspector={() => openInspector("overview")}
-        onRefreshSessions={refreshSessions}
-      />
+      {isDesktop ? (
+        <Sidebar
+          sessions={sessions}
+          sessionsLoading={sessionsQuery.isPending}
+          sessionsError={sessionsError}
+          activeSessionId={activeSessionId}
+          health={health}
+          healthLoading={healthLoading}
+          healthError={healthError}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onNewChat={handleNewChat}
+          onSelectSession={handleSelectSession}
+          onDeleteSession={(session) =>
+            requestDelete({
+              id: session.id,
+              title: session.title || "新对话",
+              running: session.status === "running",
+            })
+          }
+          onCopySessionId={(session) => copySessionId(session.id)}
+          onOpenInspector={() => openInspector("overview")}
+          onRefreshSessions={refreshSessions}
+        />
+      ) : null}
+      {!isDesktop ? (
+        <MobileSidebar
+          open={sidebarOpen}
+          onOpenChange={setSidebarOpen}
+          sessions={sessions}
+          sessionsLoading={sessionsQuery.isPending}
+          sessionsError={sessionsError}
+          activeSessionId={activeSessionId}
+          health={health}
+          healthLoading={healthLoading}
+          healthError={healthError}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onNewChat={handleNewChat}
+          onSelectSession={handleSelectSession}
+          onDeleteSession={(session) =>
+            requestDelete({
+              id: session.id,
+              title: session.title || "新对话",
+              running: session.status === "running",
+            })
+          }
+          onCopySessionId={(session) => copySessionId(session.id)}
+          onOpenInspector={() => openInspector("overview")}
+          onRefreshSessions={refreshSessions}
+        />
+      ) : null}
 
       <main
         id="conversation-region"
@@ -683,8 +756,8 @@ export function App() {
           }}
         />
         <PendingInputsBar
-          pendingInputs={pendingInputs}
-          needsResume={needsResume}
+          pendingInputs={flags.pendingInputs}
+          needsResume={flags.needsResume}
           resumeBusy={controller.resumeBusy}
           onResume={() => {
             void controller.resume();
@@ -697,12 +770,12 @@ export function App() {
             void handleSend(text);
           }}
           sending={sending}
-          running={running}
-          needsResume={needsResume}
-          approvalCount={approvalCount}
+          running={flags.running}
+          needsResume={flags.needsResume}
+          approvalCount={flags.approvalCount}
           modelConfigured={modelConfigured}
-          inputDisabled={inputDisabled}
-          disabledReason={composerDisabledReason}
+          inputDisabled={composerDisabled.inputDisabled}
+          disabledReason={composerDisabled.disabledReason}
         />
       </main>
 

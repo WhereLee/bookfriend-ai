@@ -12,7 +12,8 @@ import type { ToolPresentation } from "@/api/types";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { cn } from "@/lib/cn";
 import { prettyJson } from "@/lib/json";
-import { toolStatusLabel } from "@/lib/labels";
+import { toolStatusLabel, toolStatusTone } from "@/lib/labels";
+import { TONE_TEXT_CLASS } from "@/lib/sessionState";
 
 import { SideEffectBadges } from "./SideEffectBadges";
 import {
@@ -29,6 +30,70 @@ export interface ToolCardProps {
   fallback?: { name?: string; arguments?: unknown } | null;
   approvalPending?: boolean;
   defaultOpen?: boolean;
+}
+
+interface ToolCardTracking {
+  status: string;
+  approvalPending: boolean;
+  expanded: boolean;
+}
+
+interface ToolCardSections {
+  showError: boolean;
+  showResult: boolean;
+  showWaiting: boolean;
+}
+
+function initialTracking(
+  status: string,
+  approvalPending: boolean,
+  defaultOpen: boolean | undefined,
+): ToolCardTracking {
+  return {
+    status,
+    approvalPending,
+    expanded: defaultOpen ?? (status !== "done" || approvalPending),
+  };
+}
+
+function resolveToolCardExpanded(
+  tracking: ToolCardTracking,
+  status: string,
+  approvalPending: boolean,
+): ToolCardTracking {
+  if (tracking.status === status && tracking.approvalPending === approvalPending) {
+    return tracking;
+  }
+  // Derive prop transitions without an effect: open on approval/error, collapse a
+  // running card when it completes, and keep any manual toggle otherwise.
+  const expanded =
+    approvalPending || status === "error"
+      ? true
+      : status === "done" && tracking.status === "running"
+        ? false
+        : tracking.expanded;
+  return { status, approvalPending, expanded };
+}
+
+function deriveToolCardSections(
+  presentation: ToolPresentation,
+  status: string,
+  approvalPending: boolean,
+): ToolCardSections {
+  const resultView = presentation.resultView ?? null;
+  const errorMessage =
+    typeof presentation.error === "string"
+      ? presentation.error
+      : (presentation.error?.message ?? presentation.resultText ?? "");
+  const hasResultBody = Boolean(resultView) || Boolean(presentation.error) || Boolean(errorMessage);
+  const showError = Boolean(presentation.error || status === "error");
+  return {
+    showError,
+    showResult:
+      (!showError || Boolean(presentation.resultText)) &&
+      Boolean(resultView || presentation.resultText),
+    showWaiting: !hasResultBody && status === "running" && !approvalPending,
+  };
 }
 
 function StatusGlyph({ status, approvalPending }: { status: string; approvalPending: boolean }) {
@@ -56,25 +121,12 @@ export function ToolCard({
   defaultOpen,
 }: ToolCardProps) {
   const status = presentation.status ?? "running";
-  const initialOpen = defaultOpen ?? (status !== "done" || approvalPending);
-  const [tracking, setTracking] = useState({
-    status,
-    approvalPending,
-    expanded: initialOpen,
-  });
-  let expanded = tracking.expanded;
-  if (tracking.status !== status || tracking.approvalPending !== approvalPending) {
-    // Derive transitions without an effect: open on approval/error, collapse a
-    // running card when it completes, and keep any manual toggle otherwise.
-    const nextExpanded =
-      approvalPending || status === "error"
-        ? true
-        : status === "done" && tracking.status === "running"
-          ? false
-          : expanded;
-    setTracking({ status, approvalPending, expanded: nextExpanded });
-    expanded = nextExpanded;
-  }
+  const [tracking, setTracking] = useState<ToolCardTracking>(() =>
+    initialTracking(status, approvalPending, defaultOpen),
+  );
+  const currentTracking = resolveToolCardExpanded(tracking, status, approvalPending);
+  if (currentTracking !== tracking) setTracking(currentTracking);
+  const expanded = currentTracking.expanded;
   const bodyId = useId();
   const name = presentation.name || fallback?.name || "tool";
   const argumentsValue =
@@ -85,24 +137,17 @@ export function ToolCard({
   const showToolName = title !== name;
   const sideEffects = presentation.sideEffects ?? {};
   const statusLabel = toolStatusLabel(status, approvalPending);
-  const statusClass =
-    approvalPending || status === "error"
-      ? status === "error" && !approvalPending
-        ? "text-danger"
-        : "text-warning"
-      : status === "running"
-        ? "text-info"
-        : "text-fg-subtle";
+  const statusTone = toolStatusTone(status, approvalPending);
+  // Completed tools keep the quiet status color even though their tone is "success".
+  const statusClass = statusTone === "success" ? "text-fg-subtle" : TONE_TEXT_CLASS[statusTone];
+  const { showError, showResult, showWaiting } = deriveToolCardSections(
+    presentation,
+    status,
+    approvalPending,
+  );
 
   const argsText = callViewCopyText(callView, argumentsValue);
   const resultText = resultViewCopyText(presentation, resultView);
-  const errorMessage =
-    typeof presentation.error === "string"
-      ? presentation.error
-      : (presentation.error?.message ?? presentation.resultText ?? "");
-  const hasResultBody = Boolean(resultView) || Boolean(presentation.error) || Boolean(errorMessage);
-  const errorAlreadyShown = Boolean(presentation.error || status === "error");
-  const showResultSection = !errorAlreadyShown || Boolean(presentation.resultText);
   const metaEntries =
     presentation.meta && Object.keys(presentation.meta).length > 0
       ? prettyJson(presentation.meta)
@@ -162,14 +207,14 @@ export function ToolCard({
               </section>
             ) : null}
 
-            {presentation.error || status === "error" ? (
+            {showError ? (
               <section>
                 <div className="tool-section-label">失败</div>
                 <ToolErrorBody error={presentation.error} fallbackText={presentation.resultText} />
               </section>
             ) : null}
 
-            {showResultSection && (resultView || presentation.resultText) ? (
+            {showResult ? (
               <section>
                 <div className="flex items-center justify-between gap-2">
                   <span className="tool-section-label">结果</span>
@@ -190,9 +235,7 @@ export function ToolCard({
               </section>
             ) : null}
 
-            {!hasResultBody && status === "running" && !approvalPending ? (
-              <div className="text-fg-subtle text-xs">等待工具结果…</div>
-            ) : null}
+            {showWaiting ? <div className="text-fg-subtle text-xs">等待工具结果…</div> : null}
             {approvalPending ? (
               <div className="text-warning text-xs leading-5">等待审批后执行。</div>
             ) : null}

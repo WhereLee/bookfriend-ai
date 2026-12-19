@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Literal, Sequence
 
 from ..callbacks import run_callback
+from ..session.payloads import inbox_spliced_data
 from ..session.session import Session
 from ..session.types import SessionEvent
 
@@ -261,16 +262,16 @@ class AgentInbox:
                 + queue[actual_start + actual_delete :]
             )
             _validate_unique(preview)
-            data: dict[str, Any] = {
-                "target": target,
-                "start": actual_start,
-                "inserted": [dict(message) for message in inserted],
-            }
-            if actual_delete:
-                data["removedCount"] = actual_delete
-            if discard_removed and actual_delete:
-                data["outcome"] = "canceled"
-            event = self._session.append("agent/inbox/spliced", data)
+            event = self._session.append(
+                "agent/inbox/spliced",
+                inbox_spliced_data(
+                    target,
+                    actual_start,
+                    inserted,
+                    removed_count=actual_delete,
+                    discarded=discard_removed,
+                ),
+            )
             self._cache = InboxProjection().apply(state, event)
             self._cache_seq = event.seq + 1
             return state.queues[target][actual_start : actual_start + actual_delete]

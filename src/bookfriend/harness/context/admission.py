@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable
 
 from ..session.events import message_text
+from ..session.payloads import system_admission_data
 from ..session.session import Session
 from ..session.types import SessionEvent, SurfaceOp
 
@@ -84,38 +85,13 @@ def _payload_for(
     complete: bool,
     reset: bool = False,
 ) -> dict[str, Any]:
-    rendered: list[str] = []
-    records: list[dict[str, Any]] = []
-    for index, section in enumerate(sections):
-        text = str(section.get("text") or "")
-        if text.strip():
-            rendered.append(text.strip())
-        records.append(
-            {
-                "name": str(section.get("name") or ""),
-                "state": "active",
-                "contentIndex": str(index),
-                "text": text,
-                **(
-                    {"order": int(section["order"])}
-                    if section.get("order") is not None
-                    else {}
-                ),
-            }
-        )
-    source: dict[str, Any] = {
-        "kind": "system-prompt",
-        "sections": records,
-        "complete": bool(complete),
-    }
-    if reset:
-        source["reset"] = True
-    message = {
-        "role": "system",
-        "content": [{"type": "text", "text": "\n\n".join(rendered)}],
-        "source": source,
-    }
-    return {"turn": turn, "step": step, "message": message}
+    return system_admission_data(
+        turn,
+        step,
+        sections,
+        complete=complete,
+        reset=reset,
+    )
 
 
 def _same_state(state: AdmissionState, sections: list[dict[str, Any]]) -> bool:

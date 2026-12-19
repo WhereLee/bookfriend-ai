@@ -49,21 +49,21 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源�
 
 | 路径 | 职责 |
 |---|---|
-| `src/bookfriend/harness/` | 通用 harness：`agent`（turn/step/attempt、inbox、取消、恢复）、`session`（append-only 事件、JSONL、修复）、`projection`、`llm`（适配器、流式、工具调用、usage、重试/回退、熔断）、`tools`（registry/schema/pipeline/审批/批次/输出预算/presentation）、`compaction`（压缩/裁剪/摘要/证据/pinned brief）、`context`（system prompt/动态上下文）、`meter`（token 估算）、`standards.py`（集中策略）、`domain`、`jobs`/`subagent`（本地已接入的编排模块） |
-| `src/bookfriend/local/` | 本地运行壳：`config.py`（校验与有效模型包络）、`runtime.py`（会话/Agent 生命周期/SSE/恢复/编排装配）、`approval.py`（网页审批 broker）、`instructions.py`（`AGENTS.md`/指令加载）、`presentation.py`（工具卡片/usage/中断草稿视图派生）、`server.py`（HTTP/SSE/安全边界）、`web/`（独立本地网页前端） |
-| `frontend/` | 前端工程源码（React 19 + TypeScript 5.9 + Vite 8 + Tailwind CSS 4 + Radix UI + TanStack Query）；Vitest/Testing Library 单测、Playwright E2E + axe、fixture server；**构建产物写入 `src/bookfriend/local/web/`** |
+| `src/bookfriend/harness/` | 通用 harness：`agent`（turn/step/attempt、inbox、取消、恢复）、`session`（append-only 事件、JSONL、修复、`surface`/`views` 读模型、`payloads` 事件载荷）、`llm`（适配器、流式、工具调用、usage、重试/回退/熔断、attempt 计划与 HTTP transport helper）、`tools`（registry/schema/pipeline/审批/批次/输出预算/presentation）、`compaction`（压缩/裁剪/摘要/证据/pinned brief）、`context`（system prompt/动态上下文）、`meter`（token 估算）、`standards.py`（集中策略）、`domain`、`jobs`/`subagent`（本地已接入的编排模块） |
+| `src/bookfriend/local/` | 本地运行壳：`config.py`（校验与有效模型包络）、`runtime.py`（会话/Agent 生命周期/SSE 双水位/恢复/编排装配）、`approval.py`（网页审批 broker）、`instructions.py`（`AGENTS.md`/指令加载）、`presentation.py`（工具卡片/usage/中断草稿视图派生）、`server.py`（HTTP/SSE/安全边界）、`web/`（独立本地网页前端） |
+| `frontend/` | 前端工程源码（React 19 + TypeScript 5.9 + Vite 8 + Tailwind CSS 4 + Radix UI + TanStack Query）；Vitest/Testing Library 单测、Playwright E2E 6 条 + axe、fixture server；**构建产物写入 `src/bookfriend/local/web/`** |
 | `src/bookfriend/local/web/` | 提交进仓库的前端构建产物：`index.html`、`favicon.svg`、`assets/index-<hash>.js|css`；不要手改，改 `frontend/` 后 `pnpm build` |
 | `docs/harness-standards.md` | 标准、公式、默认值、数字迁移表、已知边界 |
 | `docs/harness-verification.md` | 自动测试结果、真实模型/浏览器验收、性能基线与未覆盖边界 |
-| `docs/screenshots/` | 构建产物在真实 Chrome 下的空状态、桌面/移动端、审批、Inspector 与主题截图 |
-| `tests/` | 通用 harness 测试 + 本地运行时/接口/安全/SSE/恢复测试 |
+| `docs/screenshots/` | 历史真实 Chrome 验收截图（2026-12-19 早期界面重做阶段；当前构建以源码与 E2E 为准） |
+| `tests/` | 通用 harness 测试 + 本地运行时/接口/安全/SSE/恢复/编排测试（14 文件 / 65 例） |
 | `.env.example` | 实际生效的本地配置示例 |
 
 `harness/` 不导入 `local/` 或任何业务层；没有 novel 目录、书库/知识库/档案、quota、gateway、Java 契约或旧前端联动。
 
 ## 本地运行模型
 
-- 会话事件以 append-only JSONL 存在 `<HARNESS_DATA_DIR>/sessions/`；重启时修复未闭合 turn，读取/投影是事件纯 fold。
+- 会话事件以 append-only JSONL 存在 `<HARNESS_DATA_DIR>/sessions/`；重启时修复未闭合 turn，读取与视图派生是事件纯 fold（`SessionSurface` / `session/views.py`；不再有独立 `projection` 模块）。
 - 模型能力必须显式：`HARNESS_CONTEXT_WINDOW`、`HARNESS_MAX_OUTPUT_TOKENS`。主/备用路由都配置时取保守包络，压缩阈值、保留量、摘要上限、剪枝/证据/工具输出预算由标准公式推导（见标准文档第 2 节）。
 - 上下文超过阈值时自动压缩；也可 `POST /api/sessions/{id}/compact` 手动触发。压缩是上下文治理，不是花费限制；摘要上限默认等于模型输出上限，不再写死 2048；headroom 默认 0，不再写死 65536。
 - 摘要采用结构化暖前缀（system + 消息 + 工具 schema），超出预算时回退扁平 transcript；首个任务 brief 在不超过保留预算时 pinned；工具证据有派生预算；pending 输入在持久化前参与预压缩。
@@ -87,7 +87,7 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源�
 - `POST /api/sessions/{id}/approvals/{approval_id}`：`{"decision":"allow"|"reject"}`；非 pending 返回 `409 APPROVAL_NOT_PENDING`，非法 decision `400`；审批可经 `pendingApprovals` 重连恢复。
 - `GET /api/sessions/{id}/subagents`、`GET /api/sessions/{id}/subagents/{child_id}`：父会话的子代理目录与只读对话记录；直接 `GET /api/sessions/{child_id}` 返回 `409 SUBAGENT_SESSION_READ_ONLY`。
 - `GET /api/sessions/{id}/jobs`、`POST /api/sessions/{id}/jobs/{job_id}/kill`：查看/终止后台任务（`404 JOB_NOT_FOUND` / `403 JOB_FOREIGN_SESSION` / `409 JOBS_DISABLED`）。
-- `GET /api/sessions/{id}/events`：SSE；`snapshot` 携带 `streamSeq` 水位、`liveText`、`pendingApprovals`、`presentations`、`usage`、`circuit`、`instructions`、`jobs`、`subagents` 等完整视图，之后推送 `seq` 单调的事件/live delta/状态/警告/错误/`approval`/`approval_resolved`/`job_event`/`subagent_event`/`closed`；慢订阅溢出发送 `SSE_OVERFLOW` 并断开重连。
+- `GET /api/sessions/{id}/events`：SSE；`snapshot` 携带 `eventCount`（=P，已反映到 `messages`/`presentations`/`usage`/`interruptedDraft` 的事件前缀数；提交与发布之间的窗口可暂时小于 `session.seq`）与 `streamSeq`（全局一致水位）以及 `liveText`、`pendingApprovals`、`circuit`、`instructions`、`jobs`、`subagents` 等完整视图；之后只推送 `seq > snapshot.streamSeq` 的事件/live delta/状态/警告/错误/`approval`/`approval_resolved`/`job_event`/`subagent_event`/`closed`，慢订阅溢出发送 `SSE_OVERFLOW` 并断开重连。双水位语义：`eventCount=P` 定位一致的事件前缀，`streamSeq` 定位流帧不重不漏；前端 `threadReducer` 另以已应用帧水位 `streamSeq` 与最近采纳视图水位 `viewSeq` 做刷新守卫（旧刷新丢弃、领先视图抬升水位并采用其 `liveText`、本地帧领先时保留本地 live 文本）。
 - 错误响应统一包含 `detail` 字符串和 `error: {code, message, retryable}`；HTTP 状态映射见标准文档第 6 节。
 
 安全边界：服务只监听 loopback；校验 Host、Origin、`Sec-Fetch-Site`；请求体默认上限 8 MiB；跨站请求/非 loopback Host 被拒绝。浏览器打开 <http://127.0.0.1:8000>，不要通过反向代理暴露。
@@ -102,8 +102,10 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源�
 - **审批与恢复**：审批区停靠 Composer 上方，展示参数与 `非只读 · 幂等` 纯文本副作用，逐项允许/拒绝；等待时隐藏“正在思考”，内联工具卡保持展开并提示“等待审批后执行。”。`needsResume` 显式显示“恢复执行”，绝不自动 resume；运行中发送进入队列。
 - **运行状态**：模型/路由/审批模式、上下文与压缩生效值、usage 明细、provider 熔断快照、instructions 元数据、子代理容量与只读记录、任务终止；以细线分节 + 平面列表呈现，窄屏不丢功能。
 - **安全与可访问性**：`react-markdown` 不启用 `rehype-raw`、`skipHtml`、链接白名单、远程图片只渲染为链接，不使用 `dangerouslySetInnerHTML`；跳转链接、`focus-visible`、语义状态/live 区域、Radix 焦点管理、减少动效；`@axe-core/playwright` WCAG A/AA 扫描（serious/critical = 0）。
-- **测试**：Vitest 67 个 + Playwright E2E 13 个（fixture server 使用真实 FastAPI/`LocalRuntime`/SSE，只替换脚本化 LLM），覆盖 Markdown/XSS、工具卡/审批、取消/中断、恢复、错误、搜索/删除/深链、移动端、浅色主题、long-title 布局、axe 与界面基调反回归（`e2e/tone.spec.ts`）。真实 MiMo/Chrome 验收记录见 [docs/harness-verification.md](docs/harness-verification.md)。
-- **构建**：`pnpm build` 生成 hashed 资源（实测 JS 约 845 KB / gzip 257 KB，CSS 约 46.5 KB / gzip 10 KB）；CI 用 `git diff --exit-code` 校验构建产物与源码同步；wheel 打包 `web/*` 与 `web/assets/*`。
+- **测试**：Vitest 46 个（13 文件 / 1,985 测试 LOC） + Playwright E2E 6 个（5 spec / 365 LOC；fixture server 使用真实 FastAPI/`LocalRuntime`/SSE，只替换脚本化 LLM），覆盖首条消息→Markdown/代码复制→刷新恢复、发送脚本失败保留草稿与重试、运行错误 toast 后继续、取消/中断/继续、审批允许/拒绝、深链/非法 hash、Ctrl+K、移动端抽屉/审批/Inspector、长标题无溢出、浅色主题持久化、axe（欢迎/对话/审批/运行状态 serious/critical=0）与界面基调反回归（`e2e/quality.spec.ts`）。真实 MiMo/Chrome 验收历史见 [docs/harness-verification.md](docs/harness-verification.md)。
+- **构建**：`pnpm build` 生成 hashed 资源（实测 JS 850.19 KB / gzip 258.71 KB，CSS 46.31 KB / gzip 9.99 KB）；CI 用 `git diff --exit-code` 校验构建产物与源码同步，并新增 Chromium E2E job；wheel 打包 `web/*` 与 `web/assets/*`。
+
+以下为历史真实 Chrome + MiMo 验收截图（2026-12-19 早期界面重做阶段；非当前 R2/F2/F3/B1/B2 后构建的逐像素截图，仅作历史记录）：
 
 ![空状态（深色）](docs/screenshots/desktop-welcome-dark.png)
 
@@ -130,7 +132,7 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源�
 | 通用层 | 借鉴点 |
 |---|---|
 | Agent 循环 | turn/step/attempt、inbox/steer、取消、生命周期钩子、失败恢复 |
-| 会话/事件 | append-only 事件、投影、JSONL 持久化、崩溃修复、会话恢复 |
+| 会话/事件 | append-only 事件、surface/视图派生、JSONL 持久化、崩溃修复、会话恢复 |
 | LLM/provider | 流式、工具调用、推理块、usage 归一、重试/回退/错误分类、超时/熔断 |
 | 工具管线 | schema 校验、registry、并行、超时、审批/权限、结果归一与有界输出 |
 | 上下文/压缩 | system/instructions、token 估算、压力压缩、溢出恢复、证据保留、暖前缀 |
@@ -180,9 +182,9 @@ pnpm build
 pnpm e2e
 ```
 
-当前共 **684 个 Python 测试**（`tests/`）与 **67 个前端单元/组件测试 + 13 个 Playwright E2E**；全部使用 scripted/fake LLM、本机回环假 provider 或前端脚本化 fixture server，不调用真实付费 API；不连接 Java 或旧前端。真实 uvicorn SSE 测试在本机回环端口启动，不访问外网。真实模型/浏览器验证需配置 `.env` 后手工进行。
+当前共 **65 个 Python 测试**（`tests/`，14 文件）与 **46 个前端单元/组件测试（13 文件）+ 6 个 Playwright E2E（5 spec）**；全部使用 scripted/fake LLM、本机回环假 provider 或前端脚本化 fixture server，不调用真实付费 API；不连接 Java 或旧前端。真实 uvicorn SSE 测试在本机回环端口启动，不访问外网；E2E 默认使用系统 Chrome，CI 使用 `PLAYWRIGHT_CHANNEL=chromium` 与 Playwright Chromium。旧全量套件（历史 684 Python / 67 Vitest / 13 E2E）已淘汰，旧 oracle 仅作归档参考（见验证文档）。真实模型/浏览器验证需配置 `.env` 后手工进行。
 
-覆盖范围：标准/公式、配置 fail-fast、CJK 计量、压缩/pinned brief/暖前缀/pending 预压缩、工具输出/spill/domain 契约、工具卡片与 usage/熔断视图、网页审批与真实 SSE 审批流、instructions 加载、本地 jobs/subagent 与子代理审批路由、恢复/pending/resume/中断草稿重放、标题/列表/坏文件隔离、紧凑错误映射、Host/Origin/body 安全、有界 SSE 与真实 uvicorn 流；本机真实 HTTP 故障矩阵（重试/回退/超时/取消/截断/上下文超限/max-steps/max-tokens）与 10k 事件规模预算；前端工程另覆盖构建产物托管/本地资源边界、XSS/URL 白名单、工具卡/审批/恢复/取消/长历史/主题/移动端/axe/界面基调反回归。标准与测试的对应关系见标准文档第 11 节；真实 MiMo/DeepSeek/Chrome 验收结果与未覆盖边界见验证文档。
+覆盖范围：标准/公式与配置 fail-fast、session 事件/修复/恢复、压缩不变量、Agent 生命周期、工具审批/输出预算、LLM 韧性与错误映射、本机真实 HTTP/SSE 审批流/重连/视图水位、安全边界（Host/Origin/跨站/静态资源/顶层导航）、本地编排（jobs/subagent）、构建产物与契约标记、harness 边界；前端工程另覆盖流协议/reducer/API 错误归一/Markdown 安全/工具卡/审批/Composer/Sidebar/Topbar/Inspector/Thread、6 条真实浏览器 E2E、axe、界面基调、移动端/浅色/长标题。标准与测试的对应关系见标准文档第 11 节；真实 MiMo/DeepSeek/Chrome 历史验收与未覆盖边界见验证文档。
 
 ## 后续
 

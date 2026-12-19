@@ -6,26 +6,31 @@ export interface ThreadState {
   liveText: string;
   loading: boolean;
   loadError: ApiError | null;
+  /** Highest stream-frame seq applied to this state; frames with seq <= streamSeq are dropped. */
+  streamSeq: number;
+  /** streamSeq of the most recently adopted view; older refreshes are ignored. */
+  viewSeq: number;
 }
 
 export type ThreadAction =
-  | { type: "reset" }
-  | { type: "loading" }
   | { type: "load_error"; error: ApiError }
   | { type: "initial"; view: SessionView }
   | { type: "snapshot"; view: SessionView }
   | { type: "refresh"; view: SessionView }
-  | { type: "live"; delta: { kind?: string; delta?: string } }
-  | { type: "approval"; approval: PendingApproval }
-  | { type: "approval_resolved"; approvalId: string }
-  | { type: "status"; status: SessionStatus }
-  | { type: "clear_live" };
+  | { type: "live"; seq?: number; delta: { kind?: string; delta?: string } }
+  | { type: "event"; seq?: number; clearLive: boolean }
+  | { type: "frame"; seq?: number }
+  | { type: "approval"; seq?: number; approval: PendingApproval }
+  | { type: "approval_resolved"; seq?: number; approvalId: string }
+  | { type: "status"; seq?: number; status: SessionStatus };
 
 export const initialThreadState: ThreadState = {
   view: null,
   liveText: "",
   loading: false,
   loadError: null,
+  streamSeq: -1,
+  viewSeq: -1,
 };
 
 function withApprovals(
@@ -38,59 +43,98 @@ function withApprovals(
   };
 }
 
+/** Returns the state with streamSeq advanced past a fresh frame, or null if the frame is stale. */
+function acceptFrame(state: ThreadState, seq: number | undefined): ThreadState | null {
+  if (typeof seq !== "number") return state;
+  if (seq <= state.streamSeq) return null;
+  return { ...state, streamSeq: seq };
+}
+
+function adoptView(view: SessionView): ThreadState {
+  return {
+    view,
+    liveText: view.liveText ?? "",
+    loading: false,
+    loadError: null,
+    streamSeq: view.streamSeq,
+    viewSeq: view.streamSeq,
+  };
+}
+
 export function threadReducer(state: ThreadState, action: ThreadAction): ThreadState {
   switch (action.type) {
-    case "reset":
-      return initialThreadState;
-    case "loading":
-      return { ...initialThreadState, loading: true };
     case "load_error":
-      return { view: null, liveText: "", loading: false, loadError: action.error };
+      return { ...initialThreadState, loadError: action.error };
     case "initial":
-      return {
-        view: action.view,
-        liveText: action.view.liveText ?? "",
-        loading: false,
-        loadError: null,
-      };
     case "snapshot":
-      return {
-        view: action.view,
-        liveText: action.view.liveText ?? "",
-        loading: false,
-        loadError: null,
-      };
+      return adoptView(action.view);
     case "refresh": {
-      if (!state.view) {
+      const view = action.view;
+      const incoming = view.streamSeq;
+      if (!state.view) return adoptView(view);
+      // A view older than the last adopted one is a late/reconnected refresh: ignore it.
+      if (incoming < state.viewSeq) return state;
+      // The view is ahead of every applied frame: adopt its live text and lift the floor
+      // so in-flight frames <= incoming are dropped instead of re-appended.
+      if (incoming > state.streamSeq) {
         return {
-          view: action.view,
-          liveText: action.view.liveText ?? "",
+          ...state,
+          view,
+          liveText: view.liveText ?? "",
           loading: false,
           loadError: null,
+          streamSeq: incoming,
+          viewSeq: incoming,
         };
       }
-      const running = action.view.status === "running";
+      // Local frames are at or ahead of the view (viewSeq <= incoming <= streamSeq).
+      // When local frames lead, keep their status/busy/pendingApprovals; adopt the rest.
+      const localAhead = incoming < state.streamSeq;
+      const effectiveStatus = localAhead ? state.view.status : view.status;
+      const nextView: SessionView = localAhead
+        ? {
+            ...view,
+            status: state.view.status,
+            busy: state.view.busy,
+            pendingApprovals: state.view.pendingApprovals,
+          }
+        : view;
       return {
         ...state,
-        view: action.view,
-        liveText: running ? state.liveText : "",
+        view: nextView,
+        liveText: effectiveStatus === "running" ? state.liveText : "",
         loading: false,
         loadError: null,
+        viewSeq: incoming,
       };
     }
     case "live": {
       if (!state.view) return state;
-      if (action.delta.kind !== undefined && action.delta.kind !== "text") return state;
+      const base = acceptFrame(state, action.seq);
+      if (!base) return state;
+      if (action.delta.kind !== undefined && action.delta.kind !== "text") return base;
       const chunk = action.delta.delta;
-      if (typeof chunk !== "string" || !chunk) return state;
-      return { ...state, liveText: state.liveText + chunk };
+      if (typeof chunk !== "string" || !chunk) return base;
+      return { ...base, liveText: base.liveText + chunk };
+    }
+    case "event": {
+      const base = acceptFrame(state, action.seq);
+      if (!base) return state;
+      if (!action.clearLive || !base.liveText) return base;
+      return { ...base, liveText: "" };
+    }
+    case "frame": {
+      const base = acceptFrame(state, action.seq);
+      return base ?? state;
     }
     case "approval": {
       if (!state.view) return state;
+      const base = acceptFrame(state, action.seq);
+      if (!base?.view) return state;
       const approval = action.approval;
       return {
-        ...state,
-        view: withApprovals(state.view, (approvals) => {
+        ...base,
+        view: withApprovals(base.view, (approvals) => {
           const rest = approvals.filter((item) => item.id !== approval.id);
           return [...rest, approval].sort(
             (left, right) => (left.createdAt ?? 0) - (right.createdAt ?? 0),
@@ -100,40 +144,34 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
     }
     case "approval_resolved": {
       if (!state.view) return state;
-      if (!state.view.pendingApprovals.some((item) => item.id === action.approvalId)) {
-        return state;
+      const base = acceptFrame(state, action.seq);
+      if (!base?.view) return state;
+      if (!base.view.pendingApprovals.some((item) => item.id === action.approvalId)) {
+        return base;
       }
       return {
-        ...state,
-        view: withApprovals(state.view, (approvals) =>
+        ...base,
+        view: withApprovals(base.view, (approvals) =>
           approvals.filter((item) => item.id !== action.approvalId),
         ),
       };
     }
     case "status": {
       if (!state.view) return state;
+      const base = acceptFrame(state, action.seq);
+      if (!base?.view) return state;
       const running = action.status === "running";
       return {
-        ...state,
+        ...base,
         view: {
-          ...state.view,
+          ...base.view,
           status: action.status,
-          busy: running ? state.view.busy : false,
+          busy: running ? base.view.busy : false,
         },
-        liveText: running ? state.liveText : "",
+        liveText: running ? base.liveText : "",
       };
     }
-    case "clear_live":
-      return state.liveText ? { ...state, liveText: "" } : state;
     default:
       return state;
   }
-}
-
-export function isThreadStreaming(state: ThreadState): boolean {
-  return state.view?.status === "running" || Boolean(state.liveText);
-}
-
-export function isAwaitingApproval(view: SessionView | null): boolean {
-  return Boolean(view?.pendingApprovals?.length);
 }

@@ -28,7 +28,3 @@ export function useIsWide(): boolean {
 export function usePrefersCoarsePointer(): boolean {
   return useMediaQuery("(pointer: coarse)");
 }
-
-export function usePrefersReducedMotion(): boolean {
-  return useMediaQuery("(prefers-reduced-motion: reduce)");
-}

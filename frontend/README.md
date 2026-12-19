@@ -37,18 +37,11 @@ pnpm preview      # 本地预览构建产物（只托管静态文件，API 需�
 pnpm lint         # ESLint 9 flat config + react-hooks + jsx-a11y，0 warning 门禁
 pnpm typecheck    # tsc --noEmit（strict + noUncheckedIndexedAccess）
 pnpm format:check # Prettier + tailwindcss 插件
-pnpm test         # Vitest + jsdom + Testing Library（67 个测试）
-pnpm e2e          # Playwright + 真实 Chromium/Chrome + fixture server（13 个测试）
+pnpm test         # Vitest + jsdom + Testing Library（46 个测试 / 13 个文件，约 9s）
+pnpm e2e          # Playwright 真实浏览器 E2E（6 条 / 5 spec；fixture server 用脚本化 LLM，不访问外网）
 ```
 
-E2E 默认使用本机 Chrome（`channel: "chrome"`）。没有 Chrome 时：
-
-```bash
-pnpm exec playwright install chromium
-PLAYWRIGHT_CHANNEL=chromium pnpm e2e
-```
-
-E2E 的 fixture server 是 `e2e/fixture_server.py`：它启动真实 FastAPI/`LocalRuntime`/SSE 栈，只把 LLM adapter 换成确定性的脚本模型。**自动测试不调用真实付费 API**；真实模型验收另见验证文档。
+> **E2E 状态（T3-P3 已恢复）**：`playwright.config.ts`、`frontend/e2e/`（5 个 spec / 6 条用例）与 `fixture_server.py` 已恢复；`pnpm e2e` 使用真实 FastAPI + `LocalRuntime` + SSE + 脚本化 `FixtureAdapter`（默认系统 Chrome，CI 用 `PLAYWRIGHT_CHANNEL=chromium` 与 Playwright Chromium），不访问外网/不调用真实付费 API。axe（欢迎/对话/审批/运行状态 serious/critical=0）、界面基调、移动端/浅色/审批/中断/草稿重试由 E2E 回归；真实模型验收历史见验证文档。**自动测试不调用真实付费 API**。
 
 ## 工程结构
 
@@ -57,7 +50,7 @@ frontend/
 ├─ index.html                  # 唯一入口；含首屏前主题引导脚本（防止主题闪烁）
 ├─ public/favicon.svg
 ├─ vite.config.ts              # base=/static/、outDir=../src/bookfriend/local/web、dev 代理、Vitest 配置
-├─ playwright.config.ts        # webServer 启 fixture server、单 worker、Chromium/Chrome
+├─ playwright.config.ts        # E2E：单 worker、Chrome/Chromium、fixture server 生命周期、html/list 报告
 ├─ eslint.config.js            # TS/React Hooks/JSX a11y/Prettier
 ├─ src/
 │  ├─ main.tsx                 # QueryClient + ToastProvider + ErrorBoundary + App
@@ -76,9 +69,9 @@ frontend/
 │  │  └─ ErrorBoundary.tsx
 │  ├─ hooks/                   # useMediaQuery、useTheme、useDraft（逐会话 localStorage 草稿）
 │  ├─ lib/                     # 纯工具：format、messages、labels、storage、clipboard、json、constants
-│  ├─ styles/index.css         # 设计 token、base、组件与 Markdown/工具/响应式样式
-│  └─ test/                    # Vitest setup（matchMedia/ResizeObserver/scroll/pointer capture polyfill）与 factories
-└─ e2e/                        # Playwright specs + fixture_server.py + helpers
+│  └─ styles/index.css         # 设计 token、base、组件与 Markdown/工具/响应式样式
+├─ tests/                      # Vitest 测试：setup + support/（factories/fixtures/app harness）+ lib/api/components/features
+└─ e2e/                        # Playwright：chat/interrupt/approval/shell/quality 5 spec（6 条）+ helpers.ts + fixture_server.py
 ```
 
 分层约束：
@@ -100,15 +93,15 @@ frontend/
 ### 线程控制器（`useThread`）
 
 - 先 `GET /api/sessions/{id}` 得到初始视图，再打开 `EventSource /api/sessions/{id}/events`。
-- SSE 协议：首帧 `snapshot`（带 `streamSeq`）+ 后续 `seq` 单调帧：`live`（文本增量）、`event`（持久化事件）、`status`、`approval`/`approval_resolved`、`job_event`、`subagent_event`、`error`/`warning`、`closed`；慢订阅溢出会收到 `SSE_OVERFLOW` 并触发重连。
+- SSE 协议：首帧 `snapshot`（带 `eventCount` 与 `streamSeq`）+ 后续 `seq` 单调帧：`live`（文本增量）、`event`（持久化事件）、`status`、`approval`/`approval_resolved`、`job_event`、`subagent_event`、`error`/`warning`、`closed`；慢订阅溢出会收到 `SSE_OVERFLOW` 并触发重连。
 - 去抖刷新：持久化事件（`user/message`、`assistant/message`、`tool/call|result`、`turn/end`、压缩等）合流为一次 `GET` 刷新（60ms 窗口），不会为每个文本增量重新拉全量会话；`live` 增量只做 reducer 追加。
-- `streamSeq` 去重：断线重连到同一会话时丢弃旧 `seq` 帧；`snapshot` 以 `liveText` 重置本地 live 缓冲，避免重连重复文本。
+- 双水位与刷新守卫：后端 `snapshot.eventCount=P` 是已反映进 `messages`/`presentations`/`usage`/`interruptedDraft` 的事件前缀长度（提交与发布之间的窗口可暂时小于 `session.seq`，静止后相等），`snapshot.streamSeq` 是全局一致水位，SSE 只发送 `seq > snapshot.streamSeq` 的帧。前端 reducer 维护 `streamSeq`（已应用帧最高 seq）与 `viewSeq`（最近采纳视图的 `streamSeq`）：`refresh` 结果旧于 `viewSeq` 丢弃；领先于 `streamSeq` 时采用其 `liveText` 并抬升水位；本地帧领先时保留本地 live 文本，仅采纳视图字段并推进 `viewSeq`。`snapshot` 以 `liveText` 重置本地 live 缓冲并初始化两水位，避免断线重连重复文本/丢半成品/旧刷新覆盖新状态。
 - 重连：手动退避 `1s → 8s`，`SSE_OVERFLOW` 直接重连；`closed` 停止并显示手动“重新连接”横幅。连接不是 `live` 时禁止发送（Composer 显示原因），防止错误事件在重连窗口丢失。
 - 写入动作（发送、取消、恢复、压缩、审批、终止任务）带独立 busy 集合与错误 toast；`409 APPROVAL_NOT_PENDING` 视为陈旧并触发刷新。
 
 ### 首条消息握手（避免“太快而错过事件”）
 
-草稿发送时先把文字清空并把消息暂存在 `pendingSend`：创建会话 → 激活会话并等待首个 snapshot + SSE `live` → 再 `POST /messages`。这样即使是立即失败的请求，其 `error` 帧也一定落在已订阅的 SSE 连接上，不会出现“用户消息已入会话、错误却丢失”的竞态；若 3s 内实时连接尚未就绪则回退直接发送，发送失败会把文本恢复到该会话草稿。真实模型/夹具的“先报错、再继续对话”E2E 覆盖了这条路径。
+草稿发送时先把文字清空并把消息暂存在 `pendingSend`：创建会话 → 激活会话并等待首个 snapshot + SSE `live` → 再 `POST /messages`。这样即使是立即失败的请求，其 `error` 帧也一定落在已订阅的 SSE 连接上，不会出现“用户消息已入会话、错误却丢失”的竞态；若 3s 内实时连接尚未就绪则回退直接发送，发送失败会把文本恢复到该会话草稿。E2E `chat.spec.ts` 覆盖脚本化发送失败→toast→草稿保留→重试成功，以及运行错误 toast 后继续对话；3s 回退本身仍由 Vitest 覆盖。
 
 ### 恢复、中断与长历史
 
@@ -165,8 +158,8 @@ frontend/
 
 ### 反回归
 
-- 新增 `e2e/tone.spec.ts`：首屏不是营销着陆页（“开始对话”短标题、3 条任务、无 hero/功能卡/运行环境卡/品牌块/口号）；`.chat-canvas`/`.sidebar-canvas` 无渐变背景；`--accent` 不是旧金色 `#d6b276`；空闲顶栏无常驻状态/事件/上下文遥测；侧栏无事件计数/口号；Composer 无隐私口号；完成后消息头只有模型名、无品牌头像/字符计数。
-- 真实 Chrome + MiMo 重新截图（2026-12-19）：更新 `docs/screenshots/` 全部 7 张，新增 `desktop-welcome-dark.png`；`a11y.spec.ts` 的 axe 扫描按新配色保持 serious/critical = 0。
+- **当前自动化（T3-P3 已恢复）**：`e2e/quality.spec.ts` 在真实浏览器中回归界面基调（非营销首屏、无渐变/旧金色、空闲无遥测/口号、无 `.brand-mark`/`.welcome-grid`、消息头仅模型名、无字符计数、`.composer-dock` 无审批）与欢迎/对话/审批/运行状态四态 axe（serious/critical=0）；`Sidebar`/`Topbar` 组件测试保留空闲无常驻状态/无事件计数断言；`shell.spec.ts` 覆盖移动端抽屉/审批/Inspector 无横向溢出、长标题、浅色持久化与 Ctrl+K。跳转链接/地标等旧 `a11y.spec.ts` 细项未单列进 6 条 E2E，属已知覆盖缺口。
+- 真实 Chrome + MiMo 截图（2026-12-19）为早期界面重做阶段历史记录；`docs/screenshots/` 7 张保留作历史参照，非当前 R2/F2/F3/B1/B2 后构建的逐像素截图；当前 axe 结果以 `quality.spec.ts` 为准。
 
 ## 安全模型
 
@@ -186,37 +179,39 @@ frontend/
 - 键盘：所有交互可 Tab 到达，`focus-visible` 清晰；`Ctrl/Cmd+K` 聚焦搜索；Composer 支持 IME 安全 Enter 与显式换行；Radix Dialog/AlertDialog/DropdownMenu/Tabs 提供焦点陷阱、Escape、方向键与恢复焦点；关闭按钮不自动弹出 tooltip 干扰。
 - 语义与状态：动态状态行（生成中/等待审批/待恢复/压缩中/模型未配置/断线）使用 `role="status"`/`aria-live="polite"` 的文本标签；空闲时不渲染常驻 live 区域；审批区有隐藏 live 计数播报；Inspector 上下文进度条为 `role="progressbar"` 并带 `aria-valuenow`；工具卡使用 `aria-expanded`/`aria-controls`；纯图标按钮具备中文 `aria-label`。
 - 对比度：正文/辅助文本 token 按 WCAG AA 设计；禁用态不依赖颜色单独表达；状态同时有图标/文字。
-- 自动化：`e2e/a11y.spec.ts` 对欢迎页、对话页、审批等待、Inspector 执行 `@axe-core/playwright`（WCAG 2 A/AA）扫描，过滤 `serious`/`critical` 为 0；移动端与浅色主题通过 E2E 检查无横向溢出与主题切换可读性。
+- 自动化：Testing Library 断言主要 `role`、3 类 aria 状态（`aria-current`/`aria-disabled`/`aria-valuenow`）、键盘焦点（Ctrl+K 搜索聚焦）与工具卡展开行为；`e2e/quality.spec.ts` 覆盖欢迎/对话/审批/运行状态四态 axe（serious/critical=0）与界面基调；`shell.spec.ts` 覆盖移动端抽屉/审批/Inspector 无横向溢出、长标题、浅色主题持久化与 Ctrl+K。跳转链接/地标等旧 a11y 细项未纳入当前 6 条 E2E，记为已知缺口。
 
 ## 测试策略
 
-| 层       | 工具                                          | 覆盖重点                                                                                                                                                                                                                                                                                                                                                                                                       |
-| -------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 纯逻辑   | Vitest                                        | 流协议解析/事件分类、线程 reducer（snapshot/live/refresh/审批/状态）、API 客户端错误归一/网络/取消/204、格式化/消息块/键稳定/分组                                                                                                                                                                                                                                                                              |
-| 组件     | Vitest + Testing Library + user-event         | Markdown 安全与代码复制、工具卡 5 种视图与折叠/自动展开/截断/安全链接、审批区（多审批、busy、禁用、去重标题）、Composer（IME、Enter/Shift/Ctrl、排队、恢复、禁用原因）、PendingInputsBar、侧栏搜索/分组/菜单/空态/错误态/缺失事件计数、顶栏仅动态状态/队列/菜单、Inspector 概览/标签/终止确认/禁用态/健康错误、子代理只读对话框、Thread 欢迎/错误/流式/中断/长历史窗口                                         |
-| 端到端   | Playwright + Chrome/Chromium + fixture server | 草稿→换行→首条消息→GFM/代码复制→刷新恢复；流式取消→中断保留→继续；错误 toast→继续对话；审批允许（等待态/无流式指示/参数/结果/完成）/拒绝（错误卡/不执行）；搜索/复制 ID/删除确认/失效深链；超长会话标题不撑破侧栏；移动端抽屉/审批/Inspector/无溢出；浅色主题持久化与代码块；axe 扫描、跳转链接、建议填充不自动发送；**界面基调反回归**（非营销首页、无渐变、无旧金色、空闲无常驻遥测、消息头无品牌/字符计数） |
-| 后端集成 | pytest                                        | `test_local_web_ui.py`：构建产物完整性/本地资源/旧资源 404/关键契约标记；`test_local_security.py`：静态资源仍受 loopback/跨站防护；`test_local_server.py`：真实 FastAPI 托管构建产物                                                                                                                                                                                                                           |
+| 层       | 工具                                  | 覆盖重点                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 纯逻辑   | Vitest                                | 流协议解析/事件分类、线程 reducer（snapshot/live/refresh 三态/seq/迟到帧/审批/状态）、API 客户端错误归一/网络/取消/204、共享消息投影（投影 key 间接断言）、`messageWindow`（200 条尾部窗口/隐藏计数）与 `visibleInterruptedDraft`（流式隐藏/非流式显示）纯函数断言、格式化/标签/审批摘要/副作用徽章、会话状态与禁用原因矩阵                                                                                                                                                                                                   |
+| 组件     | Vitest + Testing Library + user-event | Markdown 安全与代码复制、ToolViews 各卡片/折叠/自动展开/截断/安全链接/无 raw HTML、审批区（参数、忙态、允许/拒绝、空态）、Composer（IME、Enter/Shift/Ctrl、排队、恢复、禁用原因）、侧栏搜索/分组/菜单/空态/错误态/缺失事件计数、顶栏动态状态/队列/菜单、Inspector 概览/标签/终止确认/禁用态/健康错误、子代理只读对话框、Thread 欢迎/错误/流式文本/流式中隐藏草稿/工具审批占位/空 running 占位唯一、AppFlows（审批失败保留与 `APPROVAL_NOT_PENDING`、会话级刷新与 busy 隔离、失败发送恢复原草稿、首条握手、Ctrl+K 移动端抽屉） |
+| 端到端   | Playwright（已恢复：6 条 / 5 spec）   | 首条消息/Markdown/代码复制/刷新恢复；脚本失败草稿保留→重试与运行错误 toast→继续；慢流停止→中断→继续；审批允许一次/拒绝（`APPROVAL_REJECTED`+续答）；深链/非法 hash、Ctrl+K、长标题、移动端抽屉/审批/Inspector、浅色持久化；欢迎/对话/审批/运行状态四态 axe serious/critical=0 与界面基调反回归。fixture 用真实 FastAPI/`LocalRuntime`/SSE + 脚本化 LLM，不访问外网；`pnpm e2e` 默认系统 Chrome，CI 用 `PLAYWRIGHT_CHANNEL=chromium`                                                                                           |
+| 后端集成 | pytest                                | `test_local_web_ui.py`：构建产物完整性/本地资源/旧资源 404/关键契约标记；`test_local_security.py`：静态资源/顶层导航仍受 loopback/跨站防护；`test_local_http_sse.py`：真实 uvicorn SSE、snapshot 重连与审批流；`test_local_view_model.py`：视图字段/`eventCount` 前缀与水位一致性                                                                                                                                                                                                                                             |
 
-测试运行：
+### 当前单元/组件测试栈（T3-P2）
 
-```bash
-pnpm test            # 67 passed（15 文件）
-pnpm e2e             # 13 passed；自动启动 fixture server 并等待 /api/health
-```
+- 位置与规模：`frontend/tests/`（13 个测试文件 / 46 个用例；1,985 测试 LOC；`tests/setup.ts` + `tests/support/` 共 498 行，按 T3 §1.3 支撑不计入测试 LOC 且 ≤500）；不保留 `src/**/*.test.tsx` 或旧 `src/test/`。
+- 运行：`pnpm test`（`vitest run`，jsdom + Testing Library + jest-dom）；10 连跑约 8.7–9.7s（46 通过 / 13 文件；冷启动首跑可约 10s），无 flake；CI 在 Typecheck 后新增 `pnpm test`，Build 与 `git diff --exit-code -- ../src/bookfriend/local/web` 新鲜度检查保留；另新增 Chromium `e2e` job。
+- 覆盖映射（对旧 164 例精选/合并/重写，不逐条复制）：F1 状态/禁用原因/tone/连接/压缩/健康 → `sessionState` + 组件 wiring；F2 共享消息投影、隐藏 tool-result、孤儿工具、ToolViews 各卡片/安全 URL/无 raw HTML → `helpers` + `ToolViews` + `Markdown`；F3 审批失败保留/`APPROVAL_NOT_PENDING`、会话级刷新与 busy、发送/草稿目标、首条握手、桌面/移动 Ctrl+K 唯一搜索 → `AppFlows` + `Topbar` + `Composer` + `sessionState`；R2-A/B/D：`streamSeq`/`viewSeq` 双水位刷新守卫、seq 去重、迟到帧、snapshot 重置、本地无 seq 审批、持久化标题唯一与空 running 占位 → `threadReducer` + `Thread`；长历史窗口/中断草稿显示纯函数 → `helpers`（`messageWindow`/`visibleInterruptedDraft`）。
+- 不复刻/未纳入：旧组件状态穷举与快照式断言、部分适配器内部分支、旧 `src/test/` factories、旧 axe/a11y 细项（跳转链接/地标）单列用例。
+- 明确未覆盖：3s 首帧回退与导航取消分支（E2E 覆盖脚本失败保留草稿→重试与运行错误继续；3s 回退/导航清理由 Vitest 覆盖，未在真实浏览器断言）；旧 a11y 细项（跳转链接/地标）与浅色/移动端 axe 扫描（当前 axe 仅 4 个深色状态）；200 条窗口渲染与“显示更早消息”DOM 交互（`messageWindow` 200 条尾部窗口/隐藏计数与 `visibleInterruptedDraft` 流式隐藏/非流式显示纯函数已覆盖；`messageKey` 仅经投影键名间接覆盖；`Thread` 仅覆盖欢迎/加载失败、流式文本、流式中隐藏草稿、工具/审批占位与空 running 标题唯一主路径）；E2E 不覆盖真实付费模型。
+- B1 已删除的死导出（`isTextDeltaKind`/`truncateMiddle` 等）不做断言；`ToolViews` 内部适配器只经 `ResultViewBody`/`CallViewBody`/`ToolCard` 行为覆盖。
+- E2E 6 条与 axe/基调回归已恢复（`pnpm e2e`）；真实 Chrome/模型历史验收与未覆盖边界见 [harness-verification.md](../docs/harness-verification.md)；自动测试不调用付费 API。
 
-E2E fixture 的设计：
+### E2E 现状（T3-P3 已恢复）
 
-- `e2e/fixture_server.py` 使用真实 `LocalRuntime`/`create_app`/JSONL/SSE/审批 broker，只替换 `LlmAdapter` 为脚本化 `FixtureAdapter`；`save_note` 是真实注册的非只读 domain 工具，审批/执行/展示卡全部走真实链路。
-- 脚本按最后一条消息决定行为：默认返回含标题/列表/表格/代码块/引用的 GFM；包含“保存/笔记/tool”返回 `save_note` 调用；包含“慢/slow”输出一段后等待取消；包含“错误/error”返回 `FINISH(Error(...))`；工具结果后回复“已保存。/已拒绝保存。”。因此 E2E 不依赖外网、密钥或随机模型输出。
-- 每个 Playwright 测试用独立 browser context（独立 localStorage）；fixture 数据在测试进程生命周期内共享，所以测试用唯一提示词/会话标题避免互相依赖。
-
-真实模型/Chrome 验收不使用这套夹具模型，结果与原始观察记录在 [harness-verification.md](../docs/harness-verification.md)；自动测试不调用付费 API。
+- `playwright.config.ts` + `e2e/fixture_server.py` + 5 个 spec（`chat.spec.ts` 2 条、`interrupt.spec.ts` 1 条、`approval.spec.ts` 1 条、`shell.spec.ts` 1 条、`quality.spec.ts` 1 条），共 **6 条 / 365 spec LOC**；support：`helpers.ts` 58 行、`fixture_server.py` 293 行（另计）。fixture 使用真实 `LocalRuntime`/SSE/审批 broker + 脚本化 `FixtureAdapter`，不依赖外网/密钥/随机模型；首次匹配“请模拟发送失败”的 `POST /messages` 由 ASGI 包装返回 500，以确定性覆盖草稿保留与重试。
+- 配置：单 worker、`retries` 本地 0 / CI 1、45s 超时、html+list 报告、失败 trace/screenshot、`E2E_PORT` 默认 8231、`reuseExistingServer: false` 每次启动独立 fixture 与独立临时数据目录；**正常退出尽力清理，异常/强杀/超时可能残留 OS temp `bookfriend-e2e-*`**（隔离仍成立、不入仓库/`.env`/`data`，非产品/安全；可安全手动删除）；默认 `channel=chrome`，CI 设 `PLAYWRIGHT_CHANNEL=chromium` 并使用 `pnpm exec playwright install --with-deps chromium`。
+- 覆盖：首条消息/Markdown/代码复制/刷新恢复；发送失败草稿保留→重试与运行错误 toast→继续；慢流停止→中断→继续；审批允许一次/拒绝（结果卡片、`APPROVAL_REJECTED`、模型续答）；深链/非法 hash、Ctrl+K、长标题、移动端抽屉/审批/Inspector/无横向溢出、浅色主题持久化；axe 欢迎/对话/审批/运行状态四态 serious/critical=0 与界面基调反回归。手开移动抽屉焦点按 V3 现状断言为 Radix 关闭按钮，Ctrl+K 才聚焦搜索。
+- 验证：`pnpm e2e` **10 连跑 6/6 通过**（测试 17.3–18.2s/轮，含启动约 19–20s/轮，≤25s 目标；无 flake）；另以 `PLAYWRIGHT_CHANNEL=chromium` 跑通 6/6 一次（20.6s，需先 `pnpm exec playwright install chromium`）；CI 新增 `e2e` job（Chromium + fixture + 失败上传 report，远端未实跑）。自动测试不调用付费 API。
 
 ## 构建与交付
 
-- Vite `base` 在生产为 `/static/`，开发为 `/`；`build.outDir = ../src/bookfriend/local/web`，`emptyOutDir: true`，生成 `index.html`、`favicon.svg`、`assets/index-<hash>.js` 与 `assets/index-<hash>.css`。**构建产物提交进仓库**（Playwright 与 Python 测试直接托管它们，安装后无需 Node）。
+- Vite `base` 在生产为 `/static/`，开发为 `/`；`build.outDir = ../src/bookfriend/local/web`，`emptyOutDir: true`，生成 `index.html`、`favicon.svg`、`assets/index-<hash>.js` 与 `assets/index-<hash>.css`。**构建产物提交进仓库**（Python 测试直接托管它们，安装后无需 Node；E2E 直接复用提交产物）。
 - `index.html` 中 favicon 经 `%BASE_URL%` 解析为 `/static/favicon.svg`；FastAPI 的 `/static` 挂载指向 `web/` 根，根路由 `/` 返回 `index.html`。
-- 实测构建体积（2026-12-19 本轮重做后）：JS 844.83 KB（gzip 257.04 KB）、CSS 46.54 KB（gzip 10.04 KB）。应用是本地单页工作台，React 19 + Radix + react-markdown/highlight.js 形成单个依赖较重的块；本地回环加载无网络延迟，暂不做路由级拆包。`vite.config.ts` 将 chunk 警告阈值设为 1 MB 并据此记录预算；若超过需拆分 Markdown/highlight 或改为按需加载，而不是静默忽略。
+- 实测构建体积（2026-12-19 V7/B1+B2 后）：JS 850.19 KB（gzip 258.71 KB）、CSS 46.31 KB（gzip 9.99 KB）。应用是本地单页工作台，React 19 + Radix + react-markdown/highlight.js 形成单个依赖较重的块；本地回环加载无网络延迟，暂不做路由级拆包。`vite.config.ts` 将 chunk 警告阈值设为 1 MB 并据此记录预算；若超过需拆分 Markdown/highlight 或改为按需加载，而不是静默忽略。
 - `npm`/`pnpm` 锁文件为 `frontend/pnpm-lock.yaml`；CI 使用 `pnpm install --frozen-lockfile`，构建后 `git diff --exit-code -- ../src/bookfriend/local/web` 检查产物是否与源码同步。
 - Python wheel 通过 `pyproject.toml` 的 `package-data = ["web/*", "web/assets/*"]` 打包静态资源；轮子实测包含 `index.html`、`favicon.svg`、JS 与 CSS。
 - 后端 `create_app` 在 `web/` 缺失时返回安装提示 JSON（开发态无构建产物时不会崩溃）。
@@ -249,12 +244,13 @@ E2E fixture 的设计：
 - Markdown 远程图片按链接呈现，不自动加载；若未来要支持内联图片，需要明确隐私选项与代理/白名单设计。
 - SSE 断开期间 composer 禁用；这段时间服务端若发生快速错误，恢复连接后的 snapshot 不包含临时 error 帧（视图仍会显示用户消息与空闲状态）；这是有意选择“禁止在断线窗口发送”的剩余边界。
 - 仅中文界面（`lang="zh-CN"`），未做多语言框架；未提供 PWA/离线缓存；不声明支持旧版浏览器（依赖现代 Chromium/Firefox/Safari）。
-- 自动 E2E 只使用脚本化 fixture 模型；真实 MiMo/DeepSeek 验收需要本地 `.env` 并手工执行（记录见验证文档），不进入 CI 或自动测试。
-- 单包体积 ~845 KB（gzip ~257 KB）；本地离线加载可接受，但若继续增加编辑器/Mermaid 等重依赖，应拆包。
+- E2E 已恢复（6 条/5 spec），仍只使用脚本化 fixture 模型；自动测试不访问外网/不调用真实付费 API。真实 MiMo/DeepSeek 验收需要本地 `.env` 并手工执行（历史记录见验证文档），不进入 CI 或自动测试。
+- E2E fixture 使用独立临时数据目录（`bookfriend-e2e-*`）：正常退出尽力清理；异常/强杀/超时可能残留 OS temp（V8 在 Windows 10 连跑 + Chromium 后观察到 11 个残留，约 6 文件≈49 KB/个，已清理；不写仓库/`.env`/`data`，隔离成立、非产品/安全）。CI Linux 的清理行为未单独验证；可安全手动删除 `%TEMP%\bookfriend-e2e-*`。
+- 单包体积 ~850 KB（gzip ~259 KB）；本地离线加载可接受，但若继续增加编辑器/Mermaid 等重依赖，应拆包。
 
 ## 截图
 
-截图由真实 Chrome 对构建产物拍摄，内容来自本地真实模型（MiMo `mimo-v2.6-flash`）验收会话；未使用设计稿或合成图。`desktop-welcome-dark.png` 为空会话首屏；`desktop-chat-dark.png` / `desktop-light.png` / `mobile-chat.png` 为简短 Markdown 对话；`desktop-approval-dark.png` / `mobile-approval.png` 为真实 `save_note` 待审批状态；`desktop-inspector.png` 为该对话的运行状态面板。文件在 `docs/screenshots/`：
+以下截图由真实 Chrome 对早期构建产物拍摄（2026-12-19 界面重做阶段；内容来自本地真实模型 MiMo `mimo-v2.6-flash` 验收会话）；R2/F2/F3/B1/B2 后的当前构建未重新截图，保留作历史参照。`desktop-welcome-dark.png` 为空会话首屏；`desktop-chat-dark.png` / `desktop-light.png` / `mobile-chat.png` 为简短 Markdown 对话；`desktop-approval-dark.png` / `mobile-approval.png` 为真实 `save_note` 待审批状态；`desktop-inspector.png` 为该对话的运行状态面板。文件在 `docs/screenshots/`：
 
 ![空状态（深色）](../docs/screenshots/desktop-welcome-dark.png)
 
@@ -272,9 +268,9 @@ E2E fixture 的设计：
 
 ## 维护清单
 
-- 新增 API 字段：先更新 `api/types.ts` 与 `test/factories.ts`，再改 reducer/组件与测试；同步更新根 README 的 API 列表与验证文档。
-- 新增工具结果视图：在 `components/tool/ToolViews.tsx` 添加解析与渲染，在 `ToolCard.test.tsx` 加正反例（含不安全 URL/截断），并更新 `lib/labels.ts` 的摘要；仍不得注入 HTML。
-- 新增交互/组件：优先复用 `components/ui` 与语义 token；补 Vitest 交互测试；涉及真实流/审批/滚动/移动端时补 Playwright。
-- 改前端代码后：`pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm build`；运行 `pnpm e2e`；检查 `git diff` 中构建产物与源码一致。
-- 改 SSE/视图字段：检查 `stream.ts`、`threadReducer.ts`、`useThread.ts` 与 `test_local_sse.py` / `test_local_presentation.py`；保持“快照 + seq 增量 + 合流刷新”模型，不要在每帧做全量 GET。
-- 改主题/token：同时检查深浅两套主题、代码块、工具卡、审批卡与 `a11y.spec.ts` 的 axe 扫描；不要新增远程字体/CDN。
+- 新增 API 字段：先更新 `api/types.ts` 与 `tests/support/factories.ts`，再改 reducer/组件与测试；同步更新根 README 的 API 列表与验证文档。
+- 新增工具结果视图：在 `components/tool/ToolViews.tsx` 添加解析与渲染，在 `ToolViews.test.tsx` 加正反例（含不安全 URL/截断），并更新 `lib/labels.ts` 的摘要；仍不得注入 HTML。
+- 新增交互/组件：优先复用 `components/ui` 与语义 token；补 Vitest 交互测试（放 `tests/`，不新增 `src/**/*.test.tsx`）；涉及真实流/审批/滚动/移动端时补 `frontend/e2e/` 用例（保持 5 spec/6 用例预算，优先置换）。
+- 改前端代码后：`pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm e2e`；检查 `git diff` 中构建产物与源码一致。
+- 改 SSE/视图字段：检查 `stream.ts`、`threadReducer.ts`、`useThread.ts` 与 `tests/test_local_http_sse.py` / `tests/test_local_view_model.py`；保持“快照 + 双水位刷新守卫 + seq 增量 + 合流刷新”模型，不要在每帧做全量 GET。
+- 改主题/token：同时检查深浅两套主题、代码块、工具卡、审批卡；`e2e/quality.spec.ts` 的 axe 与基调回归、`e2e/shell.spec.ts` 的浅色持久化/移动端布局需重跑；不要新增远程字体/CDN。

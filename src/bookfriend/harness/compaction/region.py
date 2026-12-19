@@ -10,6 +10,12 @@ from typing import Any, Callable
 
 from ..meter.estimate import estimate_message
 from ..session.events import CONTEXT_SOURCE_KINDS
+from ..session.payloads import (
+    compaction_checkpoint_data,
+    compaction_end_data,
+    compaction_start_data,
+    compaction_summary_data,
+)
 from ..session.session import Session
 from ..session.types import SurfaceOp
 from .evidence import (
@@ -305,11 +311,7 @@ def _close_once(
     try:
         session.append(
             "compaction/end",
-            {
-                "compactionId": compaction_id,
-                "turn": owner,
-                "error": error,
-            },
+            compaction_end_data(compaction_id, owner, error=error),
         )
         return True
     except Exception:
@@ -417,7 +419,7 @@ def compact_region(
                 )
         session.append(
             "compaction/start",
-            {"compactionId": compaction_id, "turn": owner},
+            compaction_start_data(compaction_id, owner),
         )
         _mark_active_compaction(session, compaction_id)
 
@@ -464,41 +466,24 @@ def compact_region(
         )
         summary_event = session.append(
             "compaction/summary",
-            {
-                "compactionId": compaction_id,
-                "summary": list(blocks),
-                "shadowedRange": {
-                    "start": range_.start_seq,
-                    "end": range_.end_seq,
-                },
-                "shadowedSeqs": list(range_.shadowed_seqs),
-                "shadowedTokenCount": range_.shadowed_token_count,
-                "provider": output.provider,
-                "model": output.model,
-                **(
-                    {"maxTokens": output.max_tokens}
-                    if output.max_tokens is not None
-                    else {}
-                ),
-                **({"usage": output.usage} if output.usage is not None else {}),
-                **(
-                    {"rawOutput": list(output.raw_output)}
+            compaction_summary_data(
+                compaction_id,
+                summary=list(blocks),
+                shadowed_range=(range_.start_seq, range_.end_seq),
+                shadowed_seqs=list(range_.shadowed_seqs),
+                shadowed_token_count=range_.shadowed_token_count,
+                provider=output.provider,
+                model=output.model,
+                max_tokens=output.max_tokens,
+                usage=output.usage,
+                raw_output=(
+                    list(output.raw_output)
                     if output.raw_output is not None
-                    else {}
+                    else None
                 ),
-                **(
-                    {"llmStreamCall": True} if output.llm_stream_call else {}
-                ),
-            },
+                llm_stream_call=output.llm_stream_call,
+            ),
         )
-        checkpoint = {
-            "role": "user",
-            "content": list(framed),
-            "source": {
-                "kind": "compact-checkpoint",
-                "compactionId": compaction_id,
-            },
-        }
         sources = tuple(
             dict.fromkeys(
                 (range_.start_seq, summary_event.seq, *range_.shadowed_seqs)
@@ -506,7 +491,7 @@ def compact_region(
         )
         message_event = session.append(
             "user/message",
-            checkpoint,
+            compaction_checkpoint_data(framed, compaction_id),
             surface_op=SurfaceOp(
                 "replace", range_.start_seq, range_.end_seq
             ),
@@ -514,7 +499,7 @@ def compact_region(
         )
         end_event = session.append(
             "compaction/end",
-            {"compactionId": compaction_id, "turn": owner},
+            compaction_end_data(compaction_id, owner),
         )
         closed = True
         if flush is not None:

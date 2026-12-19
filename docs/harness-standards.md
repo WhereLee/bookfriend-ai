@@ -9,7 +9,7 @@
 - `TokenPolicy` 是唯一估算口径：ASCII `4 chars/token`，CJK/全角/emoji `1 char/token`，文本块固定 `4 tokens` 开销。估算取上界，不用于配额。
 - 计量不计费、不设 24M 或单轮累计 token 上限；provider 返回的 usage 按原样记录；缺失时用估算补齐仅作诊断。会话视图 `usage` 汇总 `assistant/message` 与 `assistant/attempt` 的 `inputTokens/outputTokens/totalTokens/cacheReadTokens/cacheWriteTokens/reasoningTokens` 以及 `calls/estimatedCalls`，仅用于本机展示。
 - CJK 不能再用 `chars/4`：`你好世界` 估 4 tokens；旧口径会把中文上下文低估约 4 倍。
-- 回归：`tests/test_meter.py`、`tests/test_harness_standards.py`。
+- 回归：`tests/test_standards_config.py`（标准/计量/配置 fail-fast）。
 
 ## 2. 模型能力、上下文压缩与摘要
 
@@ -49,7 +49,7 @@ M       = usable - headroom
 - pending-input 预压缩：`next_step` 全部 + `next_turn` 首条在进入 step 前计入 `T` 与压缩后的复测；压缩发生在 pending 消息持久化前，避免先写入再压缩造成同一消息重复或丢失。
 - 剪枝：`prune` 与工具输出都使用 token 预算的 head+tail+marker，不再按字符阈值；marker 精确记录省略字符数。
 - 推理模型提醒：摘要生成同样消耗推理/可见输出 token，`S` 过小会以 `summarizer finished with max-tokens` 失败；失败按 warning 处理（`COMPACTION_SUMMARY_FAILED`），不改变当前 turn 的完成状态。默认取 `O_eff` 留足余量；真实 MiMo 验收中的调参观察见 [harness-verification.md](harness-verification.md)。
-- 回归：`tests/test_compaction_fidelity.py`、`tests/test_compaction_pruner.py`、`tests/test_local_prompt_context.py`、`tests/test_harness_standards.py`。
+- 回归：`tests/test_compaction_invariants.py`、`tests/test_standards_config.py`。
 
 ## 3. 工具契约、输出边界与审批
 
@@ -68,13 +68,13 @@ M       = usable - headroom
 - `ToolResult` / `tool/result` 事件记录 `truncated`、`originalTokens`、`omittedChars`、`spillPath`；经执行/超时/输出校验路径的成功与失败结果都过同一预算。
 - 事件消费：`tool/call` 记录 `sideEffects`；`tool/result` 记录可选的 `callView`、`resultView`、`meta`（由 `ToolDefinition.present_call/present_result/presentation_meta` 生成，类型校验失败则不写视图）以及 `error`。会话视图按 `callId` 组装 `presentations`（运行中 → 完成/失败，保留顺序、`callView/resultView/meta/error/truncated/originalTokens/omittedChars/spillPath/resultText/isError`），网页据此渲染工具卡片；尚未产生结果时显示调用中。
 - 进入执行前的结构性拒绝（未知工具、审批失败、参数错误等）由 pipeline 直接生成短文本，不携带模型/工具的大段输出；它们不写 spill。
-- 回归：`tests/test_local_tools.py`、`tests/test_harness_v1_03_pipeline.py`。
+- 回归：`tests/test_tools_approval_budget.py`。
 
 ### 3.3 工具顺序与 domain 契约
 
 - `DomainPolicies.tool_order` 必须真正改变模型 payload 的 `tools` 顺序（修复前只影响内部顺序）。模型请求、日志与 token 估算使用同一份 ordered schema。
 - `DomainPack` 的 prompt section、tool guidance、context 与工具经 `LocalRuntime(domains=...)` 挂载到共享 `ToolRegistry`/`SystemPrompt`；不重写 harness。
-- 最小契约由 `tests/test_local_tools.py` 验证：payload 顺序、 guidance 进入 system、只读工具执行、`sideEffects` 入事件、非只读工具 fail-closed。
+- 最小契约由 `tests/test_tools_approval_budget.py` 验证：payload 顺序、 guidance 进入 system、只读工具执行、`sideEffects` 入事件、非只读工具 fail-closed。
 - 工具超时：`ToolDefinition.timeout_s` 优先；未声明时使用 `HARNESS_TOOL_DEFAULT_TIMEOUT_S`（默认空 → 无统一 deadline，不拍脑袋设全局超时）。超时返回 `TOOL_TIMEOUT`，线程取消/宽限由 `ToolRuntimePolicy` 的 `batch/body` 参数控制。
 
 ### 3.4 指令文件（instructions）
@@ -89,9 +89,9 @@ M       = usable - headroom
 - 熔断环境变量 `HARNESS_LLM_CIRCUIT_*` 非法值启动失败，不再静默回退；`enabled` 只接受明确布尔词。
 - 会话视图与 `/api/health` 的 `circuit` 暴露 `providers` 快照（state/consecutiveFailures/opens/failures/recoveries/cooldownRemainingS）、`counters` 与生效 `config`；网页运行状态 Inspector（桌面侧栏/窄屏抽屉）展示，便于本机诊断。
 - 回退默认只覆盖瞬态错误：`RATE_LIMIT / SERVER / TIMEOUT / TRANSPORT / EMPTY_RESPONSE / STREAM_CLOSED`。`AUTH / QUOTA / INVALID_REQUEST / CONTENT_REFUSED / CONTEXT_WINDOW_EXCEEDED` 等终态错误不自动换路由；需要时显式配置 `RoutePlan.allow_fallback_codes`。
-- SSE `error` 的 `retryable` 统一取 `DEFAULT_RETRYABLE_CODES`（含 `STREAM_CLOSED` 等瞬态错误，不含 `AUTH`/`CONTEXT_WINDOW_EXCEEDED`），与重试/回退分类一致；本地映射回归见 `tests/test_local_http_provider.py`。
+- SSE `error` 的 `retryable` 统一取 `DEFAULT_RETRYABLE_CODES`（含 `STREAM_CLOSED` 等瞬态错误，不含 `AUTH`/`CONTEXT_WINDOW_EXCEEDED`），与重试/回退分类一致；本地映射回归见 `tests/test_local_errors_parity.py`，重试/回退/超时/取消见 `tests/test_llm_resilience.py`。
 - 主/备用路由必须 provider+protocol 路由不同；重复路由启动失败；备用路由可带独立 headers/能力。
-- 回归：`tests/test_harness_v1_02a_fallback.py`、`tests/test_llm_finish_conformance.py`、`tests/test_harness_standards.py`。
+- 回归：`tests/test_llm_resilience.py`、`tests/test_standards_config.py`。
 
 ## 5. 会话、恢复与生命周期
 
@@ -100,12 +100,12 @@ M       = usable - headroom
 - 运行中再提交消息进入 follow-up 队列；回合出错后队列保留并等待显式 resume。
 - 流式增量（`assistant/stream`）持久化到事件文件；运行中重连时 snapshot 的 `liveText` 由已持久化增量重建，UI 以它为起点续接后续 live delta，避免重复或丢半成品。
 - 半成品重放：正常取消/关闭时已输出的可见块以 `assistant/message(interrupted=true)` 结算，视图给对应消息加 `interrupted` 标记；硬崩溃/重启时 repair 闭合 turn（`turn/end(interrupted)`），视图从持久化 `assistant/stream` 重建 `interruptedDraft = {text, turn, reason}`。网页把 `interrupted` 消息和 `interruptedDraft` 都标为“已中断的回复（未完成）”，不伪装成正常完成消息；下一轮开始或正常回答后 draft 自然清除。
-- 本地编排的可观测字段随会话视图/snapshot 暴露：`presentations`、`usage`、`interruptedDraft`、`pendingApprovals`、`jobs`、`subagents`、`circuit`、`instructions`。对应测试见 `tests/test_local_orchestration.py`、`tests/test_local_presentation.py`、`tests/test_local_approval.py`。
+- 本地编排的可观测字段随会话视图/snapshot 暴露：`presentations`、`usage`、`interruptedDraft`、`pendingApprovals`、`jobs`、`subagents`、`circuit`、`instructions`。对应测试见 `tests/test_local_view_model.py`、`tests/test_local_orchestration.py`；审批/工具卡片行为另见 `tests/test_tools_approval_budget.py`、`tests/test_local_http_sse.py`。
 - 手动压缩：运行中/维护中返回 `409 AGENT_BUSY`；禁用返回 `409 COMPACTION_DISABLED`；取消返回 `409 COMPACTION_CANCELLED`；摘要/模型失败返回 `502 COMPACTION_SUMMARY_FAILED`；持久化/提交冲突返回 `409/503`，不再裸 500。压缩可被 `cancel` 取消；`delete_session`/`close` 会取消并等待维护任务结束，不留下孤儿 turn/文件。
 - 会话创建/打开失败会关闭 handle、释放写租约；创建失败删除孤儿文件；失败后可以重试。
 - 标题：显式标题优先（规范化、80 字符上限、超出加 `…`）；无显式标题时取**全部事件**中第一条非 context 的人类 user 消息；`compact-checkpoint`/runtime context 不会覆盖标题；压缩后标题稳定。列表标题来自同一规则。
 - 列表：坏 JSONL 文件跳过并记录 warning，不影响其他会话；直接 GET 坏会话返回 `422 SESSION_CORRUPT`；严格解析可用 `persistence.list(strict=True)`。
-- 视图/列表缓存按事件 seq/计数版本失效；运行中不反复全量重算上下文 token。子代理会话以 `origin=subagent` 保存且不出现在会话列表，只能经父会话的只读详情 API 查看；直接打开返回 `409 SUBAGENT_SESSION_READ_ONLY`。测试固定用 `tests/test_local_sessions.py`、`tests/test_local_recovery.py`、`tests/test_local_errors.py`、`tests/test_local_runtime.py`、`tests/test_local_orchestration.py`。
+- 视图/列表缓存按事件 seq/计数版本失效；运行中不反复全量重算上下文 token。子代理会话以 `origin=subagent` 保存且不出现在会话列表，只能经父会话的只读详情 API 查看；直接打开返回 `409 SUBAGENT_SESSION_READ_ONLY`。测试固定用 `tests/test_local_sessions_recovery.py`、`tests/test_local_view_model.py`、`tests/test_local_errors_parity.py`、`tests/test_local_orchestration.py`。
 
 ## 6. 本地 HTTP、SSE、安全与网页
 
@@ -114,12 +114,12 @@ M       = usable - headroom
 - 顶层链接导航：浏览器从其它页面点击本机工作台链接时会带 `Sec-Fetch-Site: same-site/cross-site` + `Sec-Fetch-Mode: navigate` + `Sec-Fetch-Dest: document`。仅对非 `/api` 路径的 `GET`/`HEAD` 文档导航放行（`index` 响应附带 `X-Frame-Options: DENY` 与 `Content-Security-Policy: frame-ancestors 'none'`）；跨站 API 请求、表单提交、iframe 嵌套与子资源加载仍返回 `403 CROSS_SITE_BLOCKED`，`Origin` 检查不变。回归：`tests/test_local_security.py::test_cross_site_top_level_navigation_is_allowed_but_actions_remain_blocked`。
 - `GET /api/health` 只暴露模式、路由/能力、压缩生效值和本地策略，并含 `instructions`（files/chars/maxBytes，不含正文）、`circuit`、`approval`、`orchestration`；不返回 `dataDir`、路径或密钥。`--host`/配置错误在启动时退出码 2，不创建数据目录。
 - `HARNESS_SSE_QUEUE_MAX_EVENTS` 默认 `1024`；订阅者队列有界，溢出时移除订阅并发送 `SSE_OVERFLOW`（可重连），内存不随慢客户端增长。
-- SSE：每条事件带单调递增 `seq` 与 `id:`；snapshot 携带 `streamSeq` 水位、`liveText`、`pendingApprovals`、`presentations`、`jobs`、`subagents` 等完整视图；连接先收到 snapshot，随后只发送 `seq > snapshot.streamSeq` 的 live/event/status/error/approval/approval_resolved/job_event/subagent_event；事件顺序为事件先于状态；`closed` 终止流；心跳 `HARNESS_SSE_HEARTBEAT_S`（10s）、轮询 `HARNESS_SSE_POLL_S`（0.05s）可配。
+- SSE：每条事件带单调递增 `seq` 与 `id:`；snapshot 携带双水位 `eventCount=P` 与 `streamSeq=V`，以及 `liveText`、`pendingApprovals`、`presentations`、`jobs`、`subagents` 等完整视图；连接先收到 snapshot，随后只发送 `seq > snapshot.streamSeq` 的 live/event/status/error/approval/approval_resolved/job_event/subagent_event；事件顺序为事件先于状态；`closed` 终止流；心跳 `HARNESS_SSE_HEARTBEAT_S`（10s）、轮询 `HARNESS_SSE_POLL_S`（0.05s）可配。`eventCount=P` 是已发布并反映进 `messages`/`presentations`/`usage`/`interruptedDraft`/`updatedAt`/`title` 的事件前缀长度；提交与 runtime listener 之间的窗口可暂时小于 `session.seq`，静止后相等；`streamSeq` 是“事件/帧/状态/liveText 同锁发布”的一致水位，不新增 `eventSeq` 字段（旧 v1 的 `eventCount + eventSeq` 双字段方案已放弃）。
 - 本地 API（续）：`POST /api/sessions/{id}/approvals/{approval_id}`，body `{"decision":"allow"|"reject"}`；成功返回 `{resolved, sessionId, approvalId, outcome}`；非 pending 返回 `409 APPROVAL_NOT_PENDING`，非法 decision `400`。`GET /api/sessions/{id}/subagents`、`GET /api/sessions/{id}/subagents/{child_id}` 返回父会话子代理目录与只读记录；`GET /api/sessions/{id}/jobs` 返回任务视图，`POST /api/sessions/{id}/jobs/{job_id}/kill` 终止运行中任务（`404 JOB_NOT_FOUND` / `403 JOB_FOREIGN_SESSION` / `409 JOBS_DISABLED`）。
-- 网页前端（`frontend/`，React 19 + TypeScript + Vite + Tailwind CSS 4，构建产物在 `src/bookfriend/local/web/`）：`useThread` 以“初始 GET + SSE snapshot + seq 增量”驱动纯 reducer；snapshot 用 `liveText` 重置 `live`，重连不会重复显示旧 live，也不会丢掉已持久化的半成品；持久化事件合流刷新（不按文本帧全量 GET）；错误显示 code；上下文告警使用服务端 `compactThresholdTokens`（不再写死 75%），并在 Inspector 中显示阈值/告警；`needsResume` 显示“恢复执行”并显式 POST `/resume`，绝不自动恢复；运行中发送进入队列（“排队发送”/“已排队 N 条”）；`busy`/压缩中可停止。审批区消费 `pendingApprovals`、`approval`、`approval_resolved`，提供“拒绝/允许一次”并调用审批 API；工具卡消费 `presentations` 的 `callView/resultView/meta/sideEffects/error/truncated/originalTokens/omittedChars/spillPath/resultText`（generic/diff/read/search/terminal/web）；运行状态 Inspector 展示 `usage`、`circuit`、`instructions`、上下文/压缩生效值、子代理容量/只读记录与 `jobs`（运行中经确认对话框终止）；`interrupted` 消息与 `interruptedDraft` 统一显示为“已中断的回复（未完成）”。草稿懒创建会话，首条消息等待 SSE `live` 后再提交（避免快速错误帧丢失）；逐会话草稿、IME 安全 Enter、200 条历史窗口、贴底/未读提示、深浅主题与移动端抽屉均可用。界面基调为中性石墨/纸白 + 单一低饱和蓝强调，主操作单色反相；空状态只保留短标题、说明与 3 条任务行，顶栏仅在动态/异常状态显示状态行（空闲无徽章/事件数/上下文条），模型名与诊断计数进入消息头与 Inspector；辅助字号下限 12px；调研与取舍见 `frontend/README.md`。
-- 前端安全与可访问性：Markdown 使用 `react-markdown` + `remark-gfm`，**不启用 `rehype-raw`**、`skipHtml`；只允许 `http/https/mailto/tel/#` URL，远程图片只渲染为链接不自动加载；不使用 `dangerouslySetInnerHTML`、`eval` 或动态 HTML 拼接。跳转链接、`focus-visible`、动态状态 `role="status"`/live 区域、进度条语义、Radix 焦点管理、减少动效；`e2e/a11y.spec.ts` 用 axe 扫描 WCAG A/AA（serious/critical = 0）。源码说明、去 AI 味调研与借鉴清单见 `frontend/README.md`。
+- 网页前端（`frontend/`，React 19 + TypeScript + Vite + Tailwind CSS 4，构建产物在 `src/bookfriend/local/web/`）：`useThread` 以“初始 GET + SSE snapshot + seq 增量”驱动纯 reducer；snapshot 用 `liveText` 重置 `live` 并初始化 `streamSeq`/`viewSeq` 两水位，重连不会重复显示旧 live，也不会丢掉已持久化的半成品；刷新守卫按 `streamSeq`（已应用帧最高 seq）与 `viewSeq`（最近采纳视图的 `streamSeq`）判定：旧于 `viewSeq` 的 `refresh` 丢弃，领先于 `streamSeq` 时采用其 `liveText` 并抬升两水位，本地帧领先时保留本地 live 文本、仅采纳视图字段并推进 `viewSeq`；持久化事件合流刷新（不按文本帧全量 GET）；错误显示 code；上下文告警使用服务端 `compactThresholdTokens`（不再写死 75%），并在 Inspector 中显示阈值/告警；`needsResume` 显示“恢复执行”并显式 POST `/resume`，绝不自动恢复；运行中发送进入队列（“排队发送”/“已排队 N 条”）；`busy`/压缩中可停止。审批区消费 `pendingApprovals`、`approval`、`approval_resolved`，提供“拒绝/允许一次”并调用审批 API；工具卡消费 `presentations` 的 `callView/resultView/meta/sideEffects/error/truncated/originalTokens/omittedChars/spillPath/resultText`（generic/diff/read/search/terminal/web）；运行状态 Inspector 展示 `usage`、`circuit`、`instructions`、上下文/压缩生效值、子代理容量/只读记录与 `jobs`（运行中经确认对话框终止）；`interrupted` 消息与 `interruptedDraft` 统一显示为“已中断的回复（未完成）”。草稿懒创建会话，首条消息等待 SSE `live` 后再提交（避免快速错误帧丢失）；逐会话草稿、IME 安全 Enter、200 条历史窗口、贴底/未读提示、深浅主题与移动端抽屉均可用。界面基调为中性石墨/纸白 + 单一低饱和蓝强调，主操作单色反相；空状态只保留短标题、说明与 3 条任务行，顶栏仅在动态/异常状态显示状态行（空闲无徽章/事件数/上下文条），模型名与诊断计数进入消息头与 Inspector；辅助字号下限 12px；调研与取舍见 `frontend/README.md`。
+- 前端安全与可访问性：Markdown 使用 `react-markdown` + `remark-gfm`，**不启用 `rehype-raw`**、`skipHtml`；只允许 `http/https/mailto/tel/#` URL，远程图片只渲染为链接不自动加载；不使用 `dangerouslySetInnerHTML`、`eval` 或动态 HTML 拼接。跳转链接、`focus-visible`、动态状态 `role="status"`/live 区域、进度条语义、Radix 焦点管理、减少动效；`e2e/quality.spec.ts` 用 axe 扫描欢迎/对话/审批/运行状态四个 WCAG A/AA 状态（serious/critical = 0）并做界面基调反回归；移动/浅色/长标题由 `e2e/shell.spec.ts` 覆盖。源码说明、去 AI 味调研与借鉴清单见 `frontend/README.md`。
 - HTTP 错误统一为 `{"detail": "...", "error": {"code", "message", "retryable"}}`，同时保留 `detail` 字符串兼容旧客户端。
-- 验证：`tests/test_local_security.py`（静态资源同样受 loopback/跨站防护）、`tests/test_local_sse.py`（真实 uvicorn + HTTP 流，含真实审批流与 snapshot 重放）、`tests/test_local_server.py`（真实托管构建产物）、`tests/test_local_web_ui.py`（SPA 产物完整性、本地资源、旧手写资源 404、关键契约标记）；前端交互与界面基调由 `frontend/src/**/*.test.tsx` 与 `frontend/e2e/*.spec.ts`（含 `tone.spec.ts` 反 AI 味回归）覆盖。
+- 验证：`tests/test_local_security.py`（静态资源/顶层导航的 loopback 与跨站防护）、`tests/test_local_http_sse.py`（真实 uvicorn + HTTP 流，含审批流、snapshot 重连与水位）、`tests/test_local_web_ui.py`（SPA 产物完整性、本地资源、旧手写资源 404、关键契约标记）、`tests/test_local_view_model.py`（视图字段/`eventCount` 前缀与 `streamSeq`）、`tests/test_local_errors_parity.py`（错误映射/状态码）、`tests/test_local_sessions_recovery.py`（恢复/needsResume/标题/列表）；前端交互与界面基调由 `frontend/tests/`（13 文件/46 例）与 `frontend/e2e/`（5 spec/6 条，含 `quality.spec.ts` axe/基调反回归）覆盖。
 
 ## 7. 本地编排（jobs / subagent）与清理
 
@@ -156,10 +156,10 @@ M       = usable - headroom
 | pruner `8192/4096/1024` 字符 | 与 token/模型脱节 | token 预算 `P` + head/tail 比例 |
 | evidence `2400/1200/600/300`、`240/320` | 固定字符数，与摘要上限无关 | `E = max(128, base*0.25)`、收缩因子、10%/12.5% 条目份额；直调 fallback 600 tokens |
 | `75%` 前端上下文警告 | 与真实 `T` 不一致 | 使用 `compactThresholdTokens` |
-| 标题 `28`（projection） | 与本地标题不一致 | `TITLE_MAX_CHARS=80`，同一 `normalise_title`，压缩后不丢 |
+| 标题 `28`（旧 `projection`，模块已移除；历史） | 与本地标题不一致 | `TITLE_MAX_CHARS=80`，同一 `normalise_title`，压缩后不丢 |
 | `128000/8192` 端点默认 | 不填就假装模型能力 | 能力必填、启动 fail-fast；`W_eff/O_eff/usable/M/T/R/S/P` 推导 |
 | `HARNESS_FALLBACK_*` 半配置忽略 | 静默无备用 | 半配置报错；headers 支持；有效包络 |
-| SSE 无界队列、无 seq | 慢客户端/重连重复 | 有界队列 1024、seq/streamSeq、snapshot 重置、overflow 错误、heartbeat/poll |
+| SSE 无界队列、无 seq | 慢客户端/重连重复 | 有界队列 1024、`seq`、`streamSeq` + `eventCount=P` 双水位、前端 `streamSeq`/`viewSeq` 刷新守卫、snapshot 重置、overflow 错误、heartbeat/poll |
 | `4 chars/token` 估算中文 | 低估 CJK 约 4 倍 | `TokenPolicy` 宽字符 1 char/token |
 | `AUTH/QUOTA` 默认 fallback | 可能把终态错误转到备用路由 | 默认只回退瞬态错误 |
 | `compat`/`catalog`/`AgentBudgetExceeded` | 测试专用/未使用死代码 | 删除；对应测试同步清理 |
@@ -186,16 +186,16 @@ pnpm build
 pnpm e2e
 ```
 
-当前套件共 **684 个 Python 测试**（`tests/`）与 **67 个前端 Vitest + 13 个 Playwright E2E**，全部使用 scripted/fake LLM、本机回环假 provider 或前端 fixture server 的脚本化模型；真实 uvicorn SSE 测试不访问外网、不调用真实付费 API。新增标准时至少包含：默认值/公式、非法配置 fail-fast、边界行为、HTTP/SSE/恢复集成测试各一条；修改压缩/工具/恢复/安全行为时优先跑对应测试文件，再跑全量。本轮新增覆盖固定用 `tests/test_local_approval.py`、`tests/test_local_presentation.py`、`tests/test_local_instructions.py`、`tests/test_local_orchestration.py`、`tests/test_local_web_ui.py`；真实审批流与 snapshot 重放在 `tests/test_local_sse.py`。真实 HTTP（本机假 provider）故障矩阵在 `tests/test_local_http_provider.py`，10k 事件规模预算在 `tests/test_local_scale.py`。前端：`frontend/src/**/*.test.{ts,tsx}` 覆盖流协议/reducer/API/Markdown 安全/工具卡/审批区/Composer/Sidebar/Topbar/Inspector/子代理/Thread；`frontend/e2e/*.spec.ts` 以真实 FastAPI + `LocalRuntime` + SSE + 脚本化 LLM 覆盖主流程、取消/中断、错误、审批、搜索/删除/深链、长标题布局、移动端、主题、axe 与界面基调反回归。真实模型/浏览器手工验收、性能基线与未覆盖边界见 [harness-verification.md](harness-verification.md)；前端工程说明见 [frontend/README.md](../frontend/README.md)。
+当前套件共 **65 个 Python 测试**（`tests/`，14 文件）与 **46 个前端 Vitest（13 文件）+ 6 个 Playwright E2E（5 spec）**，全部使用 scripted/fake LLM、本机回环假 provider 或前端 fixture server 的脚本化模型；真实 uvicorn SSE 测试不访问外网、不调用真实付费 API。旧全量套件（历史 684 Python / 67 Vitest / 13 E2E）已淘汰，旧 oracle 过滤 6 模块后的 646 例仅作归档回归参考（不计入当前门禁）。新增标准时至少包含：默认值/公式、非法配置 fail-fast、边界行为、HTTP/SSE/恢复集成测试各一条；修改压缩/工具/恢复/安全行为时优先跑对应测试文件，再跑全量。当前测试映射：`test_standards_config.py`（标准/配置/计量）、`test_session_events_repair.py`（事件/修复）、`test_local_sessions_recovery.py`（恢复/标题/列表/needsResume）、`test_local_view_model.py`（视图字段/`eventCount`/`streamSeq`）、`test_local_http_sse.py`（真实 uvicorn SSE/审批/重连/水位）、`test_local_security.py`（Host/Origin/跨站/静态资源/顶层导航）、`test_local_web_ui.py`（构建产物/契约标记）、`test_local_errors_parity.py`（错误映射）、`test_llm_resilience.py`（重试/回退/超时/取消/中断）、`test_tools_approval_budget.py`（工具/审批/输出预算）、`test_agent_lifecycle.py`（Agent 生命周期）、`test_compaction_invariants.py`（压缩）、`test_local_orchestration.py`（jobs/subagent）、`test_harness_boundaries.py`（边界）；规模基线仅保留历史本机观测（旧 `test_local_scale.py` 已淘汰）。前端：`frontend/tests/`（13 文件/46 例）覆盖流协议/reducer/API/Markdown 安全/工具卡/审批区/Composer/Sidebar/Topbar/Inspector/Thread/AppFlows；`frontend/e2e/`（5 spec/6 条）以真实 FastAPI + `LocalRuntime` + SSE + 脚本化 LLM 覆盖首条消息/刷新恢复、脚本失败草稿重试与运行错误、取消/中断/继续、审批允许/拒绝、深链/非法 hash、Ctrl+K、长标题、移动抽屉/审批/Inspector、浅色主题、axe 四态与界面基调反回归。真实模型/浏览器历史验收、旧 oracle 归档与未覆盖边界见 [harness-verification.md](harness-verification.md)；前端工程说明见 [frontend/README.md](../frontend/README.md)。
 
 ## 12. 已知边界
 
 - 子代理记录对话框是打开时拉取的只读快照；不提供子会话直接输入/继续，也不对子代理内部流式直播（完成通知与里程碑刷新父视图）。
 - instructions 仅在启动时加载，运行中修改文件需重启本地服务；显式配置缺失/非法启动失败，自动发现的 `AGENTS.md` 缺失则跳过。
 - 列表/视图缓存为进程内缓存，重启后首次读取为磁盘扫描；损坏文件被跳过并 warning，不提供自动修复损坏 JSONL 的能力。
-- 真实联网模型验收只覆盖 MiMo/DeepSeek 的 Chat Completions；Anthropic Messages/OpenAI Responses 只有 fake transport 测试，未做真实联网验证（无对应密钥）。真实 MiMo 验收记录与偶发失败观察见 [harness-verification.md](harness-verification.md)。
+- 真实联网模型验收只覆盖 MiMo/DeepSeek 的 Chat Completions（为早期界面重做阶段的历史记录，当前构建未重跑真实模型）；Anthropic Messages/OpenAI Responses 只有 fake transport 测试，未做真实联网验证（无对应密钥）。真实 MiMo 历史验收记录与偶发失败观察见 [harness-verification.md](harness-verification.md)。
 - 声明窗口 `W_eff`/阈值 `T` 驱动压缩，不是本地发送前的硬性长度拦截：压缩只能压已有历史；单条消息本身超过窗口时不会自动截断/裁剪，provider 拒绝则报 `CONTEXT_WINDOW_EXCEEDED`。`max_steps` 到点硬停（`turn/end=aborted`），`max-tokens` 保留部分 assistant 消息并结束该 turn，均不自动续写。
-- snapshot 是全量历史视图，无分页；10k/50k 事件基线约 0.93/4.70 MiB 首帧、首读约 0.42/1.98s（本机观测）。事件继续增长时连接/重算成本线性上升，长文本 domain 应通过压缩与工具输出落盘控制规模。
+- snapshot 是全量历史视图，无分页；10k/50k 事件基线约 0.93/4.70 MiB 首帧、首读约 0.42/1.98s（历史本机观测；旧规模测试已淘汰，未作为当前门禁复测）。事件继续增长时连接/重算成本线性上升，长文本 domain 应通过压缩与工具输出落盘控制规模。
 - 本地不内置后台任务生产者；`jobs` 的生产者需由 domain/上层通过 `runtime.jobs.start` 接入。
-- 前端边界：无会话重命名 API；快照全量无分页（前端仅 200 条窗口挂载）；子代理只读快照、无实时直播；job 完整输出/退出码无读取接口；实时 `reasoning` 增量不展示（只显示落盘后的思考过程）；Markdown 远程图片只渲染为链接；SSE 断开期间禁止发送，但断线窗口内服务端快速错误帧不会在重连快照中重放；仅中文；单包约 845 KB（gzip ~257 KB）。详见 [frontend/README.md](../frontend/README.md) 的已知边界。
+- 前端边界：无会话重命名 API；快照全量无分页（前端仅 200 条窗口挂载）；子代理只读快照、无实时直播；job 完整输出/退出码无读取接口；实时 `reasoning` 增量不展示（只显示落盘后的思考过程）；Markdown 远程图片只渲染为链接；SSE 断开期间禁止发送，但断线窗口内服务端快速错误帧不会在重连快照中重放；仅中文；单包约 850 KB（gzip ~259 KB）。详见 [frontend/README.md](../frontend/README.md) 的已知边界。
 - 长文本 domain 的文本源/切块/检索/引用不在本轮，相关工具输出边界、证据预算、pinned brief 与 instructions 已为后续接入做好准备。

@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from ..session import Session, now_ms
+from ..session.payloads import job_registered_data, job_settled_data
 from .pump import Pump
 from .ring import OutputRing
 from .types import (
@@ -32,7 +33,6 @@ DEFAULT_RETAIN_BYTES = 256 * 1024
 DEFAULT_SETTLED_RETAIN_BYTES = 16 * 1024
 DEFAULT_PUMP_POLL_MS = 150
 
-_TERMINAL = frozenset({"completed", "killed", "failed"})
 _UNOWNED = object()
 _UNSET = object()
 
@@ -511,14 +511,14 @@ class JobRegistry:
             try:
                 session.append(
                     "job/settled",
-                    {
-                        **data,
-                        "finishedAt": now_ms(),
-                        "status": "failed",
-                        "cause": "teardown",
-                        "producerReported": False,
-                        "detail": "orphaned: no live job after restart",
-                    },
+                    job_settled_data(
+                        data,
+                        finished_at=now_ms(),
+                        status="failed",
+                        cause="teardown",
+                        producer_reported=False,
+                        detail="orphaned: no live job after restart",
+                    ),
                 )
                 marked += 1
             except Exception as error:
@@ -637,22 +637,30 @@ class JobRegistry:
         session = job.session
         if session is None:
             return
-        data: dict[str, Any] = {
-            "jobId": job.id,
-            "owner": job.owner_id,
-            "kind": job.kind,
-            "label": job.label,
-            "startedAt": job.started_at,
-        }
-        if job.tool_call is not None:
-            data["toolCall"] = dict(job.tool_call)
-        if job.scope is not None:
-            data["scope"] = dict(job.scope)
+        data = job_registered_data(
+            job_id=job.id,
+            owner=job.owner_id,
+            kind=job.kind,
+            label=job.label,
+            started_at=job.started_at,
+            tool_call=job.tool_call,
+            scope=job.scope,
+        )
         try:
             if settlement is None:
                 session.append("job/registered", data)
             else:
-                session.append("job/settled", {**data, **settlement})
+                session.append(
+                    "job/settled",
+                    job_settled_data(
+                        data,
+                        finished_at=settlement["finishedAt"],
+                        status=settlement["status"],
+                        cause=settlement["cause"],
+                        producer_reported=settlement["producerReported"],
+                        detail=settlement.get("detail"),
+                    ),
+                )
             session.flush()
         except Exception as error:
             log.warning(
@@ -741,7 +749,7 @@ class JobRegistry:
         with self._lock:
             if is_terminal(job.status):
                 return
-            status = outcome.status if outcome.status in _TERMINAL else "failed"
+            status = outcome.status if is_terminal(outcome.status) else "failed"
             detail = outcome.detail
             if status != outcome.status:
                 detail = f"invalid producer outcome status: {outcome.status!r}"

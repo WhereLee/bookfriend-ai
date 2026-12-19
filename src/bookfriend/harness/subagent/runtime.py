@@ -23,6 +23,12 @@ from ..session import (
     SessionPersistence,
     now_ms,
 )
+from ..session.payloads import (
+    session_end_seed_data,
+    subagent_catalog_data,
+    subagent_descriptor_data,
+    subagent_run_data,
+)
 from ..standards import DIAGNOSTIC_MAX_BYTES
 from ..tools import (
     INVALID_ARGS,
@@ -782,22 +788,20 @@ class SubagentRuntime:
     def _descriptor_data(
         self, spec: SubagentActivationSpec
     ) -> dict[str, Any]:
-        data: dict[str, Any] = {
-            "version": DESCRIPTOR_VERSION,
-            "mode": "continuable",
-            "provider": spec.provider,
-            "label": spec.label,
-        }
-        if spec.agent_options is not None:
-            data["agentProvider"] = spec.agent_options.provider
-            data["agentModel"] = spec.agent_options.model
-            if spec.agent_options.reasoning_effort:
-                data["agentReasoningEffort"] = spec.agent_options.reasoning_effort
-        if spec.preset:
-            data["persona"] = spec.preset
-        if spec.tool_filter is not None:
-            data["toolFilter"] = {"allow": list(spec.tool_filter)}
-        return data
+        options = spec.agent_options
+        return subagent_descriptor_data(
+            version=DESCRIPTOR_VERSION,
+            mode="continuable",
+            provider=spec.provider,
+            label=spec.label,
+            agent_provider=options.provider if options is not None else None,
+            agent_model=options.model if options is not None else None,
+            agent_reasoning_effort=(
+                options.reasoning_effort if options is not None else None
+            ),
+            persona=spec.preset,
+            tool_filter=spec.tool_filter,
+        )
 
     def _child_options(
         self, parent: Agent, spec: SubagentActivationSpec, depth: int
@@ -913,7 +917,7 @@ class SubagentRuntime:
         try:
             session = handle.session
             if seed:
-                session.append("session/end-seed", {"inherited": True})
+                session.append("session/end-seed", session_end_seed_data())
             session.append("subagent/descriptor", self._descriptor_data(spec))
             run_id = uuid.uuid4().hex
             info = SubagentRunInfo(
@@ -958,14 +962,14 @@ class SubagentRuntime:
                 agent.followup(task)
                 parent.session.append(
                     "subagent/catalog",
-                    {
-                        "version": CATALOG_VERSION,
-                        "childId": child_id,
-                        "childCreatedAt": header.created_at,
-                        "mode": "continuable",
-                        "label": spec.label,
-                        "name": name,
-                    },
+                    subagent_catalog_data(
+                        version=CATALOG_VERSION,
+                        child_id=child_id,
+                        child_created_at=header.created_at,
+                        mode="continuable",
+                        label=spec.label,
+                        name=name,
+                    ),
                 )
                 parent.session.flush()
                 act.accepted = True
@@ -1007,16 +1011,16 @@ class SubagentRuntime:
                 if act is not None or agent is not None:
                     handle.session.append(
                         "subagent/end",
-                        {
-                            "runId": run_id or uuid.uuid4().hex,
-                            "provider": spec.provider,
-                            "parentSessionId": ancestors[-1],
-                            "id": child_id,
-                            "local": True,
-                            "stopReason": "error",
-                            "diagnostic": _diagnostic_of(None, error)
+                        subagent_run_data(
+                            run_id=run_id or uuid.uuid4().hex,
+                            provider=spec.provider,
+                            parent_session_id=ancestors[-1],
+                            child_id=child_id,
+                            local=True,
+                            stop_reason="error",
+                            diagnostic=_diagnostic_of(None, error)
                             or "activation failed before acceptance",
-                        },
+                        ),
                     )
                     handle.session.flush()
             except Exception:
@@ -1132,12 +1136,16 @@ class SubagentRuntime:
             self.unregister(act.agent)
             self._notify(act, terminal)
             try:
-                record = act.run_info.start_record()
-                record["stopReason"] = terminal.stop_reason
-                if terminal.output:
-                    record["lastAssistantMessage"] = list(terminal.output)
-                if terminal.diagnostic is not None:
-                    record["diagnostic"] = terminal.diagnostic
+                record = subagent_run_data(
+                    run_id=act.run_info.run_id,
+                    provider=act.run_info.provider,
+                    parent_session_id=act.run_info.parent_session_id,
+                    child_id=act.run_info.child_id,
+                    local=act.run_info.local,
+                    stop_reason=terminal.stop_reason,
+                    last_assistant_message=terminal.output,
+                    diagnostic=terminal.diagnostic,
+                )
                 act.session_handle.session.append("subagent/end", record)
                 act.session_handle.session.flush()
             except Exception:
@@ -1679,15 +1687,15 @@ class SubagentRuntime:
                     data = last_start.data
                     session.append(
                         "subagent/end",
-                        {
-                            "runId": data.get("runId"),
-                            "provider": data.get("provider"),
-                            "parentSessionId": data.get("parentSessionId"),
-                            "id": data.get("id"),
-                            "local": True,
-                            "stopReason": "aborted",
-                            "diagnostic": "orphaned: no live activation after restart",
-                        },
+                        subagent_run_data(
+                            run_id=data.get("runId"),
+                            provider=data.get("provider"),
+                            parent_session_id=data.get("parentSessionId"),
+                            child_id=data.get("id"),
+                            local=True,
+                            stop_reason="aborted",
+                            diagnostic="orphaned: no live activation after restart",
+                        ),
                     )
                     session.flush()
                     marked += 1

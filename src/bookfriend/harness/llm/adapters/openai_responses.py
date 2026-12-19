@@ -5,10 +5,9 @@ from dataclasses import dataclass
 from typing import Any, Iterator, Mapping
 
 from ..adapter import LlmAdapter, PreparedAdapterCall
-from ..cancel import CancelToken, IdleWatchdog
+from ..cancel import CancelToken
 from ..config import LlmProviderConfig
 from ..errors import (
-    ABORTED,
     CONTENT_REFUSED,
     EMPTY_RESPONSE,
     INVALID_REQUEST,
@@ -16,16 +15,11 @@ from ..errors import (
     MALFORMED_RESPONSE,
     MISSING_CREDENTIAL,
     STREAM_CLOSED,
-    TIMEOUT,
-    TRANSPORT,
     LlmError,
 )
-from ..sse import SseEvent, parse_event_stream
+from ..sse import SseEvent
 from ..transport import (
-    HttpRequest,
-    HttpResponse,
     HttpTransport,
-    TransportError,
     UrllibHttpTransport,
 )
 from ..types import (
@@ -58,15 +52,13 @@ from .common import (
     endpoint,
     ensure_object,
     headers_for,
-    http_failure,
     provider_error,
-    read_body,
     sse_json,
     text_of,
     tool_text,
-    transport_failure,
 )
 from .finish import RESPONSES_INCOMPLETE_FINISH_POLICY
+from .http_stream import stream_http
 
 
 @dataclass
@@ -240,67 +232,23 @@ class OpenAIResponsesAdapter(LlmAdapter):
         return payload
 
     def _generate(self, options: GenerateOptions) -> Iterator[StreamChunk]:
-        self._require_credential()
-        caller = options.cancel or CancelToken()
-        request_timeout_s = (
-            options.request_timeout_s or self.config.request_timeout_s
+        yield from stream_http(
+            options,
+            preflight=self._require_credential,
+            timeouts=lambda: (
+                options.request_timeout_s or self.config.request_timeout_s,
+                options.stream_idle_timeout_s
+                or self.config.stream_idle_timeout_s,
+            ),
+            transport=self.transport,
+            url=lambda: endpoint(self.config.base_url, "/responses"),
+            headers=lambda: headers_for(self.config),
+            body=lambda: body_for(self.config, self._payload(options)),
+            translate=lambda events, cancel: self._translate(
+                events, options, cancel
+            ),
+            label="Responses",
         )
-        stream_idle_timeout_s = (
-            options.stream_idle_timeout_s or self.config.stream_idle_timeout_s
-        )
-        watchdog = IdleWatchdog(stream_idle_timeout_s, caller)
-        cancel = CancelToken.combine(caller, watchdog.token)
-        response: HttpResponse | None = None
-        try:
-            endpoint_url = endpoint(self.config.base_url, "/responses")
-            request = HttpRequest(
-                method="POST",
-                url=endpoint_url,
-                headers=headers_for(self.config),
-                body=body_for(self.config, self._payload(options)),
-                timeout_s=request_timeout_s,
-                read_timeout_s=stream_idle_timeout_s,
-            )
-            response = self.transport.open(request, cancel)
-            if response.status < 200 or response.status >= 300:
-                raise http_failure(
-                    response.status,
-                    response.headers,
-                    read_body(response),
-                )
-            events = parse_event_stream(response.iter_bytes(), on_activity=watchdog.pulse)
-            yield from self._translate(events, options, cancel)
-        except LlmError as error:
-            if watchdog.timed_out:
-                raise LlmError.create(
-                    "Responses stream idle timeout",
-                    TIMEOUT,
-                ) from error
-            if caller.cancelled:
-                raise LlmError.create(
-                    "Responses request cancelled",
-                    ABORTED,
-                ) from error
-            raise
-        except TransportError as error:
-            if watchdog.timed_out:
-                raise LlmError.create("Responses stream idle timeout", TIMEOUT) from error
-            if caller.cancelled:
-                raise LlmError.create("Responses request cancelled", ABORTED) from error
-            raise transport_failure(error, cancel) from error
-        except Exception as error:
-            if watchdog.timed_out:
-                raise LlmError.create("Responses stream idle timeout", TIMEOUT) from error
-            if caller.cancelled:
-                raise LlmError.create("Responses request cancelled", ABORTED) from error
-            raise LlmError.create(
-                f"Responses transport failed: {error}",
-                TRANSPORT,
-            ) from error
-        finally:
-            if response is not None:
-                response.close()
-            watchdog.close()
 
     def _require_credential(self) -> None:
         headers = {key.lower() for key in self.config.headers}

@@ -76,11 +76,3 @@ export function MenuItem({
 export function MenuSeparator() {
   return <DropdownMenuPrimitive.Separator className="bg-line my-1.5 h-px" />;
 }
-
-export function MenuLabel({ children }: { children: ReactNode }) {
-  return (
-    <DropdownMenuPrimitive.Label className="text-fg-subtle px-2.5 pt-1.5 pb-1 text-xs font-medium">
-      {children}
-    </DropdownMenuPrimitive.Label>
-  );
-}

@@ -1,13 +1,21 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowDown, ChevronUp, RefreshCw, WifiOff } from "lucide-react";
 
-import type { ChatMessage, HealthPayload, PendingApproval, ToolPresentation } from "@/api/types";
+import type { HealthPayload } from "@/api/types";
 import { ToolCard } from "@/components/tool/ToolCard";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
 import { MESSAGE_WINDOW } from "@/lib/constants";
-import { messageKey, toolCallBlocks, toolCallIdOf } from "@/lib/messages";
 import { cn } from "@/lib/cn";
+import { connectionInterruption, isThreadStreaming } from "@/lib/sessionState";
+import {
+  EMPTY_APPROVALS,
+  EMPTY_MESSAGES,
+  EMPTY_PRESENTATIONS,
+  messageWindow,
+  projectThreadMessages,
+  visibleInterruptedDraft,
+} from "@/lib/threadView";
 
 import { InterruptedDraft } from "./InterruptedDraft";
 import { MessageItem } from "./MessageItem";
@@ -15,10 +23,6 @@ import { StreamingMessage } from "./StreamingMessage";
 import type { ThreadController } from "./useThread";
 import { useStickToBottom } from "./useStickToBottom";
 import { Welcome } from "./Welcome";
-
-const EMPTY_PRESENTATION_LIST: ToolPresentation[] = [];
-const EMPTY_APPROVAL_LIST: PendingApproval[] = [];
-const EMPTY_MESSAGES: ChatMessage[] = [];
 
 export interface ThreadProps {
   sessionId: string | null;
@@ -87,7 +91,8 @@ function ConnectionBanner({
   connection: ThreadController["connection"];
   onRetry: () => void;
 }) {
-  if (connection === "reconnecting") {
+  const interruption = connectionInterruption(connection);
+  if (interruption === "reconnecting") {
     return (
       <div
         role="status"
@@ -98,7 +103,7 @@ function ConnectionBanner({
       </div>
     );
   }
-  if (connection === "closed" || connection === "error") {
+  if (interruption === "closed") {
     return (
       <div
         role="status"
@@ -136,64 +141,26 @@ export function Thread({
   const [visibleCount, setVisibleCount] = useState(MESSAGE_WINDOW);
   const pendingAnchor = useRef<number | null>(null);
 
-  const presentations = view?.presentations ?? EMPTY_PRESENTATION_LIST;
-  const pendingApprovals = view?.pendingApprovals ?? EMPTY_APPROVAL_LIST;
+  const presentations = view?.presentations ?? EMPTY_PRESENTATIONS;
+  const pendingApprovals = view?.pendingApprovals ?? EMPTY_APPROVALS;
   const messages = view?.messages ?? EMPTY_MESSAGES;
-  const presentationByCall = useMemo(
-    () => new Map(presentations.map((item) => [item.callId, item])),
-    [presentations],
+  const interruptedDraft = view?.interruptedDraft ?? null;
+  const projection = useMemo(
+    () =>
+      projectThreadMessages({
+        messages,
+        presentations,
+        approvals: pendingApprovals,
+        interruptedDraft,
+      }),
+    [messages, presentations, pendingApprovals, interruptedDraft],
   );
-  const approvalsByCall = useMemo(
-    () => new Map(pendingApprovals.map((item) => [item.callId, item])),
-    [pendingApprovals],
-  );
+  const { hiddenCount, visibleMessages } = messageWindow(projection.messages, visibleCount);
+  const streaming = isThreadStreaming(state);
+  const visibleDraft = visibleInterruptedDraft(projection, streaming);
+  const showWelcome = !sessionId || Boolean(view && projection.isEmpty && !streaming);
 
-  const allInlineCallIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const message of messages) {
-      for (const block of toolCallBlocks(message)) ids.add(block.id);
-    }
-    return ids;
-  }, [messages]);
-
-  const unmatchedPresentations = useMemo(
-    () => presentations.filter((item) => !allInlineCallIds.has(item.callId)),
-    [presentations, allInlineCallIds],
-  );
-
-  const allMessages = useMemo(() => {
-    const prepared: Array<{ key: string; message: ChatMessage }> = [];
-    for (const [index, message] of messages.entries()) {
-      if (message.role === "system" || message.role === "developer") continue;
-      if (message.role === "tool") {
-        const callId = toolCallIdOf(message);
-        if (callId && presentationByCall.has(callId)) continue;
-      }
-      prepared.push({ key: messageKey(message, index), message });
-    }
-    return prepared;
-  }, [messages, presentationByCall]);
-
-  const hiddenCount = Math.max(0, allMessages.length - visibleCount);
-  const visibleMessages = hiddenCount > 0 ? allMessages.slice(-visibleCount) : allMessages;
-  const draft = view?.interruptedDraft ?? null;
-  const hasDraft = Boolean(draft?.text);
-  const awaitingApproval = pendingApprovals.length > 0;
-  const toolRunning = presentations.some((item) => item.status === "running");
-  const streaming =
-    Boolean(state.liveText) ||
-    (state.view?.status === "running" && !awaitingApproval && !toolRunning);
-  const showWelcome =
-    !sessionId ||
-    Boolean(
-      view &&
-      allMessages.length === 0 &&
-      unmatchedPresentations.length === 0 &&
-      !hasDraft &&
-      !streaming,
-    );
-
-  const anchorCount = allMessages.length + (hasDraft && !streaming ? 1 : 0);
+  const anchorCount = projection.messages.length + (visibleDraft ? 1 : 0);
   const auxiliaryKey = `${pendingApprovals.length}:${view?.pendingInputs.length ?? 0}`;
   const { scrollRef, pinned, unseen, handleScroll, scrollToBottom } = useStickToBottom({
     anchorCount,
@@ -281,32 +248,32 @@ export function Thread({
               <MessageItem
                 key={key}
                 message={message}
-                presentations={presentationByCall}
-                approvalsByCall={approvalsByCall}
+                presentations={projection.presentationByCall}
+                approvalsByCall={projection.approvalsByCall}
                 variant="thread"
               />
             ))}
           </div>
 
-          {unmatchedPresentations.length ? (
+          {projection.unmatchedTools.length ? (
             <section className="mt-7" aria-label="工具记录">
               <div className="mb-2 flex items-center gap-2">
                 <h2 className="text-fg-subtle text-xs font-medium">工具记录</h2>
-                <span className="text-fg-subtle text-xs">{unmatchedPresentations.length}</span>
+                <span className="text-fg-subtle text-xs">{projection.unmatchedTools.length}</span>
               </div>
               <div className="space-y-2">
-                {unmatchedPresentations.map((presentation) => (
+                {projection.unmatchedTools.map(({ key, presentation, approvalPending }) => (
                   <ToolCard
-                    key={presentation.callId}
+                    key={key}
                     presentation={presentation}
-                    approvalPending={approvalsByCall.has(presentation.callId)}
+                    approvalPending={approvalPending}
                   />
                 ))}
               </div>
             </section>
           ) : null}
 
-          {hasDraft && draft && !streaming ? <InterruptedDraft draft={draft} /> : null}
+          {visibleDraft ? <InterruptedDraft draft={visibleDraft} /> : null}
           {streaming ? <StreamingMessage liveText={state.liveText} /> : null}
         </div>
       </div>

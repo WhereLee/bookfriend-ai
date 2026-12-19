@@ -34,6 +34,12 @@ from .types import (
     SessionStat,
     SurfaceOp,
 )
+from .views import (
+    annotate_interrupted_messages,
+    interrupted_draft_from_events,
+    presentations_from_events,
+    usage_from_events,
+)
 
 __all__ = [
     "KNOWN_SESSION_EVENT_TYPES",
@@ -57,7 +63,9 @@ __all__ = [
     "TOOL_NOT_STARTED",
     "TOOL_OUTCOME_UNKNOWN",
     "ToolCallRecovery",
+    "annotate_interrupted_messages",
     "derive_event_message",
+    "interrupted_draft_from_events",
     "interrupted_turn_closers",
     "is_append_surface_event",
     "is_replacement_surface_event",
@@ -67,8 +75,10 @@ __all__ = [
     "now_ms",
     "open_turn_closers",
     "parse_event_record",
+    "presentations_from_events",
     "stream_text",
     "text_message",
+    "usage_from_events",
     "validate_event",
     "validate_event_data",
 ]

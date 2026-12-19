@@ -2,15 +2,7 @@ import { Fragment } from "react";
 
 import type { SideEffects } from "@/api/types";
 import { sideEffectBadges } from "@/lib/labels";
-
-const TONE_TEXT: Record<string, string> = {
-  neutral: "text-fg-subtle",
-  accent: "text-fg-muted",
-  success: "text-success",
-  warning: "text-warning",
-  danger: "text-danger",
-  info: "text-info",
-};
+import { SIDE_EFFECT_TONE_TEXT_CLASS } from "@/lib/sessionState";
 
 export function SideEffectBadges({
   sideEffects,
@@ -32,7 +24,7 @@ export function SideEffectBadges({
               ·
             </span>
           ) : null}
-          <span className={TONE_TEXT[badge.tone] ?? "text-fg-subtle"}>{badge.label}</span>
+          <span className={SIDE_EFFECT_TONE_TEXT_CLASS[badge.tone]}>{badge.label}</span>
         </Fragment>
       ))}
     </span>

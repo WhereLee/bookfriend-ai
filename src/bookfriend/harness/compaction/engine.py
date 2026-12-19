@@ -110,6 +110,48 @@ class BasicCompactionEngine:
                     )
         return self.provider, self.model
 
+    def _select_region(
+        self,
+        session: Session,
+        nodes: tuple[Any, ...],
+        *,
+        retain_tokens: int,
+    ) -> SelectedRange | None:
+        pinned = (
+            first_user_brief_seqs(session, max_tokens=self.spec.retain)
+            if self.spec.pin_first_user_brief
+            else frozenset()
+        )
+        range_ = select_range(
+            session,
+            nodes,
+            retain_tokens=retain_tokens,
+            pinned_seqs=pinned,
+        )
+        if range_ is None and pinned:
+            range_ = select_range(
+                session,
+                nodes,
+                retain_tokens=retain_tokens,
+            )
+        return range_
+
+    def _summarize_recovering(
+        self,
+        summarize: Callable[[], SummaryOutput],
+        signal: CancelToken | None,
+    ) -> SummaryOutput:
+        try:
+            return summarize()
+        except BaseException as error:
+            if (
+                self.summary_error_recover is not None
+                and (signal is None or not signal.cancelled)
+                and self.summary_error_recover(error)
+            ):
+                return summarize()
+            raise
+
     def _compact(
         self,
         session: Session,
@@ -130,23 +172,11 @@ class BasicCompactionEngine:
             and trigger == "pre-step"
         ):
             return None
-        pinned = (
-            first_user_brief_seqs(session, max_tokens=self.spec.retain)
-            if self.spec.pin_first_user_brief
-            else frozenset()
-        )
-        range_ = select_range(
+        range_ = self._select_region(
             session,
             measurement.nodes,
             retain_tokens=retain_tokens,
-            pinned_seqs=pinned,
         )
-        if range_ is None and pinned:
-            range_ = select_range(
-                session,
-                measurement.nodes,
-                retain_tokens=retain_tokens,
-            )
         if range_ is None:
             if require_below_threshold:
                 raise CompactionError(
@@ -155,29 +185,18 @@ class BasicCompactionEngine:
                     code=MODEL_SWITCH_COMPACTION_FAILED,
                 )
             return None
+
         def summarize(_input) -> SummaryOutput:
-            try:
-                return self._summarize(
+            return self._summarize_recovering(
+                lambda: self._summarize(
                     range_,
                     session,
                     tuple(tools or ()),
                     signal,
                     deadline=deadline,
-                )
-            except BaseException as error:
-                if (
-                    self.summary_error_recover is not None
-                    and (signal is None or not signal.cancelled)
-                    and self.summary_error_recover(error)
-                ):
-                    return self._summarize(
-                        range_,
-                        session,
-                        tuple(tools or ()),
-                        signal,
-                        deadline=deadline,
-                    )
-                raise
+                ),
+                signal,
+            )
 
         return compact_region(
             session,
@@ -277,23 +296,11 @@ class BasicCompactionEngine:
             raise ManualCompactionError("another compaction is running", code="busy")
         try:
             measurement = self.meter.measure(session)
-            pinned = (
-                first_user_brief_seqs(session, max_tokens=self.spec.retain)
-                if self.spec.pin_first_user_brief
-                else frozenset()
-            )
-            range_ = select_range(
+            range_ = self._select_region(
                 session,
                 measurement.nodes,
                 retain_tokens=self.spec.retain,
-                pinned_seqs=pinned,
             )
-            if range_ is None and pinned:
-                range_ = select_range(
-                    session,
-                    measurement.nodes,
-                    retain_tokens=self.spec.retain,
-                )
         except RangeChangedError as error:
             raise ManualCompactionError(str(error), code="changed") from error
         except ValueError as error:
@@ -305,29 +312,18 @@ class BasicCompactionEngine:
                 validate_region(session, range_.start_seq, range_.end_seq)
             except ValueError as error:
                 raise ManualCompactionError(str(error), code="changed") from error
+
             def summarize(_input) -> SummaryOutput:
-                try:
-                    return self._summarize(
+                return self._summarize_recovering(
+                    lambda: self._summarize(
                         range_,
                         session,
                         tuple(tools),
                         signal=signal,
                         deadline=deadline,
-                    )
-                except BaseException as error:
-                    if (
-                        self.summary_error_recover is not None
-                        and (signal is None or not signal.cancelled)
-                        and self.summary_error_recover(error)
-                    ):
-                        return self._summarize(
-                            range_,
-                            session,
-                            tuple(tools),
-                            signal=signal,
-                            deadline=deadline,
-                        )
-                    raise
+                    ),
+                    signal,
+                )
 
             return compact_region(
                 session,

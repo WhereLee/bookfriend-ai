@@ -6,7 +6,6 @@ from .notify import (
     render_model_delta,
     status_line,
 )
-from .projection import JobCatalogProjection, jobs_registry
 from .registry import (
     DEFAULT_MAX_CONCURRENT_PER_OWNER,
     DEFAULT_MAX_CONCURRENT_TOTAL,
@@ -38,7 +37,6 @@ __all__ = [
     "DEFAULT_MAX_CONCURRENT_TOTAL",
     "JOBS_PROMPT_TEXT",
     "JobChannel",
-    "JobCatalogProjection",
     "JobChunk",
     "JobError",
     "JobHandle",
@@ -57,7 +55,6 @@ __all__ = [
     "PUBLIC_JOB_SCHEMA",
     "TERMINAL_STATUSES",
     "is_terminal",
-    "jobs_registry",
     "public_job",
     "register_job_tools",
     "render_model_delta",

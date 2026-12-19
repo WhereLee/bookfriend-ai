@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..meter.estimate import estimate_message, estimate_text
+from ..session.payloads import compaction_prune_data, tool_result_data
 from ..session.session import Session
 from ..session.types import SurfaceOp
 from ..standards import (
@@ -133,25 +134,20 @@ def prune_session(session: Session, config: PruneConfig) -> list[PruneResult]:
         original_tokens = estimate_message(message)
         session.append(
             "compaction/prune",
-            {
-                "shadowedRange": {"start": entry.seq, "end": entry.seq},
-                "shadowedSeqs": [entry.seq],
-                "shadowedTokenCount": original_tokens,
-                "omittedChars": omitted_chars,
-            },
+            compaction_prune_data(
+                entry.seq,
+                original_tokens,
+                omitted_chars,
+            ),
         )
         replacement = dict(message)
         replacement["content"] = pruned
-        payload = {
-            "turn": int(current.data.get("turn", 0)),
-            "step": int(current.data.get("step", 0)),
-            "message": replacement,
-            **(
-                {"error": current.data["error"]}
-                if current.data.get("error") is not None
-                else {}
-            ),
-        }
+        payload = tool_result_data(
+            int(current.data.get("turn", 0)),
+            int(current.data.get("step", 0)),
+            replacement,
+            error=current.data.get("error"),
+        )
         event = session.append(
             "tool/result",
             payload,

@@ -1,0 +1,175 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/api/client";
+import { Thread } from "@/features/thread/Thread";
+import {
+  initialThreadState,
+  threadReducer,
+  type ThreadState,
+} from "@/features/thread/threadReducer";
+import type { ThreadController } from "@/features/thread/useThread";
+import {
+  makeApproval,
+  makeAssistantMessage,
+  makeHealth,
+  makePresentation,
+  makeUserMessage,
+  makeView,
+} from "../support/factories";
+function controllerFor(state: Partial<ThreadState> = {}): ThreadController {
+  return {
+    state: {
+      view: null,
+      liveText: "",
+      loading: false,
+      loadError: null,
+      streamSeq: -1,
+      viewSeq: -1,
+      ...state,
+    },
+    connection: "live",
+    retry: vi.fn(),
+    cancel: vi.fn(async () => true),
+    resume: vi.fn(async () => true),
+    compact: vi.fn(async () => true),
+    killJob: vi.fn(async () => true),
+    resolveApproval: vi.fn(async () => true),
+    approvalBusyIds: new Set(),
+    cancelBusy: false,
+    resumeBusy: false,
+    compactBusy: false,
+    jobBusyIds: new Set(),
+  };
+}
+function threadProps(options: { sessionId?: string | null; state?: Partial<ThreadState> } = {}) {
+  return {
+    sessionId: options.sessionId ?? null,
+    controller: controllerFor(options.state),
+    health: makeHealth(),
+    healthLoading: false,
+    healthError: null,
+    onRetryHealth: vi.fn(),
+    onSuggestion: vi.fn(),
+    onStartNewChat: vi.fn(),
+    scrollRequest: 0,
+  };
+}
+describe("Thread", () => {
+  it("shows welcome suggestions for drafts and handles load errors with retry/new-chat", async () => {
+    const user = userEvent.setup();
+    const welcomeProps = threadProps();
+    const welcome = render(<Thread {...welcomeProps} />);
+    expect(screen.getByRole("heading", { name: "开始对话" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /把这份长文档整理成要点和待办/ }));
+    expect(welcomeProps.onSuggestion).toHaveBeenCalledWith("把这份长文档整理成要点和待办");
+    welcome.unmount();
+    const errorProps = threadProps({
+      sessionId: "session-1",
+      state: {
+        loadError: new ApiError("会话不存在", {
+          code: "SESSION_NOT_FOUND",
+          status: 404,
+          retryable: false,
+        }),
+      },
+    });
+    const error = render(<Thread {...errorProps} />);
+    expect(error.getByRole("heading", { name: "会话加载失败" })).toBeInTheDocument();
+    await user.click(error.getByRole("button", { name: "重试" }));
+    await user.click(error.getByRole("button", { name: "开始新对话" }));
+    expect(errorProps.controller.retry).toHaveBeenCalled();
+    expect(errorProps.onStartNewChat).toHaveBeenCalled();
+  });
+  it("R2-A/B: committed refresh plus empty running placeholder renders the persisted heading once", () => {
+    const userMessage = makeUserMessage("继续推进");
+    const assistant = makeAssistantMessage("## 已收到\n\n完整回复");
+    let state = threadReducer(initialThreadState, {
+      type: "initial",
+      view: makeView({
+        status: "running",
+        busy: true,
+        streamSeq: 10,
+        liveText: "## 已收到\n\n你",
+        messages: [userMessage],
+      }),
+    });
+    state = threadReducer(state, {
+      type: "refresh",
+      view: makeView({
+        status: "running",
+        busy: true,
+        streamSeq: 20,
+        liveText: "",
+        messages: [userMessage, assistant],
+      }),
+    });
+    state = threadReducer(state, {
+      type: "live",
+      seq: 11,
+      delta: { kind: "text", delta: "## 已收到\n\n迟到" },
+    });
+    expect(state.liveText).toBe("");
+    const rendered = render(<Thread {...threadProps({ sessionId: "session-1", state })} />);
+    expect(rendered.getAllByRole("heading", { name: "已收到" })).toHaveLength(1);
+    const streaming = rendered.getByTestId("streaming-message");
+    expect(streaming.textContent?.trim() ?? "").not.toContain("已收到");
+    rendered.rerender(
+      <Thread
+        {...threadProps({
+          sessionId: "session-1",
+          state: threadReducer(state, { type: "status", seq: 21, status: "idle" }),
+        })}
+      />,
+    );
+    expect(rendered.queryByTestId("streaming-message")).toBeNull();
+    expect(rendered.getAllByRole("heading", { name: "已收到" })).toHaveLength(1);
+  });
+  it("streams text and interrupted drafts, hiding the placeholder for running tools and approvals", () => {
+    const userMessage = makeUserMessage("开始");
+    const run = (state: Partial<ThreadState>) => threadProps({ sessionId: "session-1", state });
+    const rendered = render(
+      <Thread
+        {...run({
+          view: makeView({
+            status: "running",
+            messages: [userMessage],
+            interruptedDraft: { text: "半截内容" },
+          }),
+          liveText: "正在输出",
+        })}
+      />,
+    );
+    expect(rendered.getByTestId("streaming-message")).toBeInTheDocument();
+    expect(rendered.getByText("正在输出")).toBeInTheDocument();
+    expect(rendered.queryByText("半截内容")).toBeNull();
+    const runningTool = makePresentation({ status: "running", callView: { title: "保存笔记" } });
+    rendered.rerender(
+      <Thread
+        {...run({
+          view: makeView({
+            status: "running",
+            messages: [userMessage],
+            presentations: [runningTool],
+            interruptedDraft: { text: "半截内容" },
+          }),
+        })}
+      />,
+    );
+    expect(rendered.queryByTestId("streaming-message")).toBeNull();
+    expect(rendered.getByText("等待工具结果…")).toBeInTheDocument();
+    rendered.rerender(
+      <Thread
+        {...run({
+          view: makeView({
+            status: "running",
+            messages: [userMessage],
+            presentations: [runningTool],
+            pendingApprovals: [makeApproval()],
+          }),
+        })}
+      />,
+    );
+    expect(rendered.getByText("等待审批后执行。")).toBeInTheDocument();
+  });
+});

@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { RefreshCw, Users } from "lucide-react";
 
 import { api, toApiError } from "@/api/client";
-import type { ChatMessage, ToolPresentation } from "@/api/types";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
@@ -12,13 +11,14 @@ import { Spinner } from "@/components/ui/Spinner";
 import { ToolCard } from "@/components/tool/ToolCard";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { subagentStatusLabel, subagentStatusTone } from "@/lib/labels";
-import { toolCallBlocks } from "@/lib/messages";
+import {
+  EMPTY_MESSAGES,
+  EMPTY_PRESENTATIONS,
+  projectThreadMessages,
+  visibleInterruptedDraft,
+} from "@/lib/threadView";
 import { InterruptedDraft } from "@/features/thread/InterruptedDraft";
 import { MessageItem } from "@/features/thread/MessageItem";
-
-const EMPTY_PRESENTATIONS: ToolPresentation[] = [];
-const EMPTY_APPROVALS = new Map<string, never>();
-const EMPTY_MESSAGES: ChatMessage[] = [];
 
 export interface SubagentDialogProps {
   parentSessionId: string | null;
@@ -37,44 +37,19 @@ export function SubagentDialog({ parentSessionId, childId, onClose }: SubagentDi
     retry: 1,
   });
   const detail = query.data;
-  const presentations = detail?.presentations ?? EMPTY_PRESENTATIONS;
   const messages = detail?.messages ?? EMPTY_MESSAGES;
-  const presentationByCall = useMemo(
-    () => new Map(presentations.map((item) => [item.callId, item])),
-    [presentations],
-  );
-  const inlineCallIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const message of messages) {
-      for (const block of toolCallBlocks(message)) ids.add(block.id);
-    }
-    return ids;
-  }, [messages]);
-  const unmatched = useMemo(
-    () => presentations.filter((item) => !inlineCallIds.has(item.callId)),
-    [presentations, inlineCallIds],
-  );
-  const visibleMessages = useMemo(
+  const presentations = detail?.presentations ?? EMPTY_PRESENTATIONS;
+  const interruptedDraft = detail?.interruptedDraft ?? null;
+  const projection = useMemo(
     () =>
-      messages.filter(
-        (message) =>
-          message.role !== "system" &&
-          message.role !== "developer" &&
-          !(
-            message.role === "tool" &&
-            (() => {
-              const callId =
-                typeof message.toolCallId === "string"
-                  ? message.toolCallId
-                  : typeof message.tool_call_id === "string"
-                    ? message.tool_call_id
-                    : undefined;
-              return Boolean(callId && presentationByCall.has(callId));
-            })()
-          ),
-      ),
-    [messages, presentationByCall],
+      projectThreadMessages({
+        messages,
+        presentations,
+        interruptedDraft,
+      }),
+    [messages, presentations, interruptedDraft],
   );
+  const visibleDraft = visibleInterruptedDraft(projection);
   const run = detail?.run;
   const title = detail?.title || "子代理记录";
   const error = query.isError ? toApiError(query.error) : null;
@@ -196,38 +171,35 @@ export function SubagentDialog({ parentSessionId, childId, onClose }: SubagentDi
             ) : null}
           </section>
 
-          {visibleMessages.length === 0 && !detail.interruptedDraft && unmatched.length === 0 ? (
+          {projection.isEmpty ? (
             <div className="border-line text-fg-muted rounded-xl border border-dashed px-4 py-8 text-center text-xs leading-6">
               这个子代理还没有可显示的对话记录。
             </div>
           ) : null}
 
           <div className="border-line bg-canvas/35 space-y-5 rounded-lg border p-4">
-            {visibleMessages.map((message, index) => (
+            {projection.messages.map(({ key, message }) => (
               <MessageItem
-                key={
-                  message.id ||
-                  (typeof message.toolCallId === "string"
-                    ? message.toolCallId
-                    : `${message.role}:${index}`)
-                }
+                key={key}
                 message={message}
-                presentations={presentationByCall}
-                approvalsByCall={EMPTY_APPROVALS}
+                presentations={projection.presentationByCall}
+                approvalsByCall={projection.approvalsByCall}
                 variant="dialog"
               />
             ))}
-            {unmatched.length ? (
+            {projection.unmatchedTools.length ? (
               <section aria-label="子代理工具记录" className="space-y-2">
                 <h3 className="text-fg-subtle text-xs font-medium">工具记录</h3>
-                {unmatched.map((presentation) => (
-                  <ToolCard key={presentation.callId} presentation={presentation} />
+                {projection.unmatchedTools.map(({ key, presentation, approvalPending }) => (
+                  <ToolCard
+                    key={key}
+                    presentation={presentation}
+                    approvalPending={approvalPending}
+                  />
                 ))}
               </section>
             ) : null}
-            {detail.interruptedDraft?.text ? (
-              <InterruptedDraft draft={detail.interruptedDraft} />
-            ) : null}
+            {visibleDraft ? <InterruptedDraft draft={visibleDraft} /> : null}
           </div>
           <p className="text-fg-subtle text-xs leading-4">只读快照，不接收输入。</p>
         </div>

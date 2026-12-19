@@ -1,7 +1,15 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { defineConfig } from "@playwright/test";
 
-const port = Number(process.env.E2E_PORT ?? "8123");
+const port = Number(process.env.E2E_PORT ?? "8231");
 const baseURL = `http://127.0.0.1:${port}`;
+const localPython =
+  process.platform === "win32"
+    ? resolve("../.venv/Scripts/python.exe")
+    : resolve("../.venv/bin/python");
+const python = process.env.PYTHON ?? (existsSync(localPython) ? localPython : "python");
 
 export default defineConfig({
   testDir: "./e2e",
@@ -27,9 +35,9 @@ export default defineConfig({
     video: "off",
   },
   webServer: {
-    command: `${process.env.PYTHON ?? "python"} e2e/fixture_server.py`,
+    command: `${python} e2e/fixture_server.py`,
     url: `${baseURL}/api/health`,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
     timeout: 60_000,
     env: {
       E2E_PORT: String(port),

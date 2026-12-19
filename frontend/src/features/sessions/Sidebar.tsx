@@ -9,6 +9,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import { Spinner } from "@/components/ui/Spinner";
 import { cn } from "@/lib/cn";
 import { formatSessionTime, groupSessionsByDay } from "@/lib/format";
+import { SESSION_PHASE_LABEL, sessionSummaryStatus, sidebarHealthStatus } from "@/lib/sessionState";
 
 export interface SidebarProps {
   sessions: SessionSummary[];
@@ -39,37 +40,21 @@ function HealthStatus({
   healthError,
   onOpenInspector,
 }: Pick<SidebarProps, "health" | "healthLoading" | "healthError" | "onOpenInspector">) {
-  let label = "正在读取服务状态";
-  let tone = "text-fg-subtle";
-  let showDot = false;
-  if (healthError) {
-    label = "服务未连接";
-    tone = "text-danger";
-    showDot = true;
-  } else if (!healthLoading && health) {
-    if (health.modelConfigured) {
-      label = health.model;
-      tone = "text-fg-muted";
-    } else {
-      label = "模型未配置";
-      tone = "text-warning";
-      showDot = true;
-    }
-  }
+  const status = sidebarHealthStatus({ health, healthLoading, healthError });
   return (
     <button
       type="button"
       onClick={onOpenInspector}
       title="运行状态"
       className="health-card text-fg-muted hover:bg-surface-hover hover:text-fg focus-visible:ring-accent flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
-      aria-label={`运行状态：${label}`}
+      aria-label={`运行状态：${status.label}`}
     >
       {healthLoading ? (
         <Spinner className="text-fg-subtle size-3 shrink-0" />
-      ) : showDot ? (
-        <span aria-hidden="true" className={cn("status-dot shrink-0", tone)} />
+      ) : status.showDot ? (
+        <span aria-hidden="true" className={cn("status-dot shrink-0", status.textClass)} />
       ) : null}
-      <span className={cn("min-w-0 flex-1 truncate", tone)}>{label}</span>
+      <span className={cn("min-w-0 flex-1 truncate", status.textClass)}>{status.label}</span>
     </button>
   );
 }
@@ -89,6 +74,7 @@ function SessionRow({
   onCopyId: (session: SessionSummary) => void;
   onNavigate?: () => void;
 }) {
+  const status = sessionSummaryStatus(session);
   return (
     <li className="session-row group relative min-w-0">
       <button
@@ -107,13 +93,15 @@ function SessionRow({
           {session.title || "新对话"}
         </span>
         <span className="session-meta text-fg-subtle mt-1 flex min-w-0 items-center gap-1.5 text-xs">
-          {session.status === "running" ? (
+          {status.running ? (
             <span className="text-info inline-flex shrink-0 items-center gap-1">
               <span className="status-dot" data-pulse="true" aria-hidden="true" />
-              生成中
+              {SESSION_PHASE_LABEL.running}
             </span>
           ) : null}
-          {session.needsResume ? <span className="text-warning shrink-0">待恢复</span> : null}
+          {status.needsResume ? (
+            <span className="text-warning shrink-0">{SESSION_PHASE_LABEL["needs-resume"]}</span>
+          ) : null}
           <span className="shrink-0">{formatSessionTime(session.updatedAt)}</span>
         </span>
       </button>

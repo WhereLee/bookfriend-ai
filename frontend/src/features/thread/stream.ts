@@ -60,7 +60,3 @@ export function eventEffects(eventType: string): {
     clearLive: CLEAR_LIVE_EVENT_TYPES.has(eventType),
   };
 }
-
-export function isTextDeltaKind(kind: unknown): boolean {
-  return kind === undefined || kind === "text";
-}

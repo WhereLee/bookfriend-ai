@@ -24,6 +24,13 @@ import {
   subagentStatusLabel,
   subagentStatusTone,
 } from "@/lib/labels";
+import {
+  CONNECTION_LABEL,
+  CONNECTION_TONE,
+  TONE_TEXT_CLASS,
+  inspectorSessionStatus,
+  type Tone,
+} from "@/lib/sessionState";
 
 export type InspectorTab = "overview" | "subagents" | "jobs";
 
@@ -43,22 +50,10 @@ export interface InspectorPanelProps {
   jobBusyIds: ReadonlySet<string>;
 }
 
-const CONNECTION_LABEL: Record<ConnectionState, string> = {
-  idle: "未连接",
-  connecting: "连接中",
-  live: "实时连接正常",
-  reconnecting: "重连中",
-  closed: "连接已关闭",
-  error: "连接失败",
-};
-
-const TONE_TEXT: Record<string, string> = {
-  neutral: "text-fg-muted",
-  accent: "text-fg-muted",
-  success: "text-success",
-  warning: "text-warning",
-  danger: "text-danger",
-  info: "text-info",
+const CIRCUIT_STATE: Record<string, { tone: Tone; label: string }> = {
+  closed: { tone: "success", label: "正常" },
+  open: { tone: "danger", label: "熔断" },
+  "half-open": { tone: "warning", label: "探测中" },
 };
 
 function Section({
@@ -143,12 +138,6 @@ function OverviewTab({
   const circuitConfig = circuit?.config ?? {};
   const circuitCounters = circuit?.counters ?? {};
   const providers = Object.entries(circuit?.providers ?? {});
-  const stateTone: Record<string, { textClass: string; label: string }> = {
-    closed: { textClass: "text-success", label: "正常" },
-    open: { textClass: "text-danger", label: "熔断" },
-    "half-open": { textClass: "text-warning", label: "探测中" },
-  };
-
   return (
     <div className="space-y-5">
       <Section title="模型与路由">
@@ -213,17 +202,7 @@ function OverviewTab({
               </span>
             </DefRow>
             <DefRow label="连接">
-              <span
-                className={cn(
-                  connection === "live"
-                    ? "text-success"
-                    : connection === "reconnecting" || connection === "connecting"
-                      ? "text-warning"
-                      : connection === "idle"
-                        ? "text-fg-muted"
-                        : "text-danger",
-                )}
-              >
+              <span className={cn(TONE_TEXT_CLASS[CONNECTION_TONE[connection]])}>
                 {CONNECTION_LABEL[connection]}
               </span>
             </DefRow>
@@ -234,15 +213,7 @@ function OverviewTab({
                 </DefRow>
                 <DefRow label="创建时间">{formatDateTime(view.createdAt)}</DefRow>
                 <DefRow label="最近更新">{formatDateTime(view.updatedAt)}</DefRow>
-                <DefRow label="状态">
-                  {view.needsResume
-                    ? "待恢复"
-                    : view.status === "running"
-                      ? "生成中"
-                      : view.busy
-                        ? "压缩中"
-                        : "空闲"}
-                </DefRow>
+                <DefRow label="状态">{inspectorSessionStatus(view)}</DefRow>
               </>
             ) : (
               <DefRow label="会话">
@@ -376,8 +347,8 @@ function OverviewTab({
                 <div className="mt-2 space-y-1.5">
                   {providers.map(([name, info]) => {
                     const state = info.state || "unknown";
-                    const badge = stateTone[state] ?? {
-                      textClass: "text-fg-muted",
+                    const badge: { tone: Tone; label: string } = CIRCUIT_STATE[state] ?? {
+                      tone: "neutral",
                       label: state,
                     };
                     return (
@@ -386,7 +357,7 @@ function OverviewTab({
                           <span className="text-fg min-w-0 flex-1 truncate font-mono text-xs">
                             {name}
                           </span>
-                          <span className={cn("text-xs font-medium", badge.textClass)}>
+                          <span className={cn("text-xs font-medium", TONE_TEXT_CLASS[badge.tone])}>
                             {badge.label}
                           </span>
                         </div>
@@ -499,12 +470,7 @@ function SubagentCard({ child, onOpen }: { child: SubagentSummary; onOpen: () =>
             {child.label}
           </span>
         ) : null}
-        <span
-          className={cn(
-            "text-xs font-medium",
-            TONE_TEXT[subagentStatusTone(status)] ?? "text-fg-muted",
-          )}
-        >
+        <span className={cn("text-xs font-medium", TONE_TEXT_CLASS[subagentStatusTone(status)])}>
           {subagentStatusLabel(status)}
         </span>
       </div>
@@ -580,7 +546,7 @@ function JobsTab({
                   <span
                     className={cn(
                       "text-xs font-medium",
-                      TONE_TEXT[jobStatusTone(job.status)] ?? "text-fg-muted",
+                      TONE_TEXT_CLASS[jobStatusTone(job.status)],
                     )}
                   >
                     {jobStatusLabel(job.status)}
@@ -650,7 +616,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
   const jobCount = view?.jobs.jobs.length ?? 0;
 
   return (
-    <div className="bg-canvas-elevated/80 text-fg flex h-full min-h-0 flex-col">
+    <div
+      data-testid="inspector-panel"
+      className="bg-canvas-elevated/80 text-fg flex h-full min-h-0 w-full min-w-0 flex-col"
+    >
       <header className="border-line flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2.5">
         <h2 className="text-fg text-[12.5px] font-medium">运行状态</h2>
         <IconButton
@@ -667,7 +636,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
       <Tabs
         value={activeTab}
         onValueChange={(value) => onTabChange(value as InspectorTab)}
-        className="flex min-h-0 flex-1 flex-col"
+        className="flex min-h-0 w-full min-w-0 flex-1 flex-col"
       >
         <div className="shrink-0 px-4">
           <TabsList className="flex w-full gap-5">
@@ -688,7 +657,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
         </div>
         <TabsContent
           value="overview"
-          className="mt-0 min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-5"
+          className="mt-0 min-h-0 w-full min-w-0 flex-1 overflow-y-auto px-4 pt-3 pb-5"
         >
           <OverviewTab
             view={view}
@@ -702,11 +671,14 @@ export function InspectorPanel(props: InspectorPanelProps) {
         </TabsContent>
         <TabsContent
           value="subagents"
-          className="mt-0 min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-5"
+          className="mt-0 min-h-0 w-full min-w-0 flex-1 overflow-y-auto px-4 pt-3 pb-5"
         >
           <SubagentsTab view={view} health={health} onOpenSubagent={props.onOpenSubagent} />
         </TabsContent>
-        <TabsContent value="jobs" className="mt-0 min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-5">
+        <TabsContent
+          value="jobs"
+          className="mt-0 min-h-0 w-full min-w-0 flex-1 overflow-y-auto px-4 pt-3 pb-5"
+        >
           <JobsTab
             view={view}
             health={health}

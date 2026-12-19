@@ -24,13 +24,13 @@ where = ["src"]
 [tool.setuptools.package-data]
 "bookfriend.local" = ["web/*", "web/assets/*"]
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src"]
-
 [tool.ruff]
 target-version = "py310"
 line-length = 88
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

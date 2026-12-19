@@ -1,0 +1,267 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, ApiError } from "@/api/client";
+import type {
+  CancelResult,
+  KillJobResult,
+  ResolveApprovalResult,
+  SendMessageResult,
+  SessionView,
+} from "@/api/types";
+import { draftKey } from "@/lib/storage";
+import {
+  MockEventSource,
+  awaitThreadLive,
+  deferred,
+  mockAppApi,
+  renderApp,
+  renderThreadHook,
+  setMatchMediaMode,
+  setupAppTestEnv,
+  sidebarEl,
+  teardownAppTestEnv,
+  viewA,
+  viewB,
+  waitForComposerEnabled,
+} from "../support/app";
+import { makeApproval, makeView } from "../support/factories";
+beforeEach(setupAppTestEnv);
+afterEach(teardownAppTestEnv);
+describe("F3 approval failure and APPROVAL_NOT_PENDING", () => {
+  it("keeps approvals on non-stale failures for retry and removes+refreshes on APPROVAL_NOT_PENDING", async () => {
+    const approval = makeApproval({ id: "apr-1", callId: "call-1", toolName: "save_note" });
+    const getSession = vi
+      .spyOn(api, "getSession")
+      .mockResolvedValue(makeView({ id: "A", pendingApprovals: [approval] }));
+    const resolve = vi
+      .spyOn(api, "resolveApproval")
+      .mockRejectedValue(
+        new ApiError("内部错误", { code: "INTERNAL_ERROR", status: 500, retryable: true }),
+      );
+    const hook = renderThreadHook("A");
+    await awaitThreadLive(hook, "A");
+    await act(async () => {
+      await hook.result.current.resolveApproval("apr-1", "allow");
+    });
+    expect(resolve).toHaveBeenCalledWith("A", "apr-1", "allow");
+    expect(hook.result.current.state.view?.pendingApprovals.map((item) => item.id)).toEqual([
+      "apr-1",
+    ]);
+    expect(hook.result.current.approvalBusyIds.has("apr-1")).toBe(false);
+    expect(await screen.findByText("提交审批失败")).toBeInTheDocument();
+    resolve.mockResolvedValueOnce({
+      resolved: true,
+      sessionId: "A",
+      approvalId: "apr-1",
+      outcome: "allow_once",
+    });
+    await act(async () => {
+      await hook.result.current.resolveApproval("apr-1", "allow");
+    });
+    expect(hook.result.current.state.view?.pendingApprovals).toEqual([]);
+    hook.unmount();
+    const approvalB = makeApproval({ id: "apr-2", callId: "call-2" });
+    getSession
+      .mockReset()
+      .mockResolvedValueOnce(makeView({ id: "B", pendingApprovals: [approvalB] }))
+      .mockResolvedValue(makeView({ id: "B", pendingApprovals: [] }));
+    resolve
+      .mockReset()
+      .mockRejectedValue(
+        new ApiError("审批不存在", { code: "APPROVAL_NOT_PENDING", status: 409, retryable: false }),
+      );
+    const hookB = renderThreadHook("B");
+    await awaitThreadLive(hookB, "B");
+    await act(async () => {
+      await hookB.result.current.resolveApproval("apr-2", "allow");
+    });
+    expect(hookB.result.current.state.view?.pendingApprovals).toEqual([]);
+    expect(await screen.findByText("审批已失效")).toBeInTheDocument();
+    await waitFor(() => expect(getSession.mock.calls.length).toBeGreaterThanOrEqual(2));
+  });
+});
+describe("F3 session-scoped refresh and busy state", () => {
+  it("isolates refresh queues and busy flags per session, ignoring late responses from the old session", async () => {
+    const aRefresh = deferred<SessionView>();
+    const bRefresh = deferred<SessionView>();
+    let aCalls = 0;
+    let bCalls = 0;
+    vi.spyOn(api, "getSession").mockImplementation((sessionId) => {
+      if (sessionId === "A") return ++aCalls === 1 ? Promise.resolve(viewA) : aRefresh.promise;
+      if (sessionId === "B") return ++bCalls === 1 ? Promise.resolve(viewB) : bRefresh.promise;
+      return Promise.reject(new Error(`unexpected session ${sessionId}`));
+    });
+    const hook = renderThreadHook("A");
+    await awaitThreadLive(hook, "A");
+    act(() => {
+      MockEventSource.lastFor("A").emit({
+        type: "event",
+        sessionId: "A",
+        seq: 4,
+        event: { type: "turn/start" },
+      });
+    });
+    await waitFor(() => expect(aCalls).toBe(2), { timeout: 1500 });
+    hook.rerender({ id: "B" });
+    await awaitThreadLive(hook, "B");
+    act(() => {
+      MockEventSource.lastFor("B").emit({
+        type: "event",
+        sessionId: "B",
+        seq: 4,
+        event: { type: "turn/start" },
+      });
+    });
+    await waitFor(() => expect(bCalls).toBe(2), { timeout: 1500 });
+    await act(async () => {
+      bRefresh.resolve(makeView({ id: "B", title: "会话 B 刷新后", eventCount: 2 }));
+    });
+    await waitFor(() => expect(hook.result.current.state.view?.title).toBe("会话 B 刷新后"));
+    await act(async () => {
+      aRefresh.resolve(makeView({ id: "A", title: "会话 A 过期", eventCount: 99 }));
+    });
+    await new Promise((resolveWait) => setTimeout(resolveWait, 40));
+    expect(hook.result.current.state.view).toMatchObject({ id: "B", title: "会话 B 刷新后" });
+    const cancelA = deferred<CancelResult>();
+    const cancelB = deferred<CancelResult>();
+    const killA = deferred<KillJobResult>();
+    const approveA = deferred<ResolveApprovalResult>();
+    const cancelMock = vi
+      .spyOn(api, "cancel")
+      .mockImplementation((sessionId) => (sessionId === "A" ? cancelA.promise : cancelB.promise));
+    const killMock = vi.spyOn(api, "killJob").mockImplementation(() => killA.promise);
+    const approveMock = vi.spyOn(api, "resolveApproval").mockImplementation(() => approveA.promise);
+    hook.rerender({ id: "A" });
+    await awaitThreadLive(hook, "A");
+    let onCancelA!: Promise<boolean>;
+    let onKillA!: Promise<boolean>;
+    let onApproveA!: Promise<boolean>;
+    let onCancelB!: Promise<boolean>;
+    act(() => {
+      onCancelA = hook.result.current.cancel();
+      onKillA = hook.result.current.killJob("job-1");
+      onApproveA = hook.result.current.resolveApproval("apr-1", "allow");
+    });
+    await waitFor(() => expect(cancelMock).toHaveBeenCalledWith("A"));
+    await waitFor(() => expect(killMock).toHaveBeenCalledWith("A", "job-1"));
+    await waitFor(() => expect(approveMock).toHaveBeenCalledWith("A", "apr-1", "allow"));
+    expect(hook.result.current.cancelBusy).toBe(true);
+    hook.rerender({ id: "B" });
+    await awaitThreadLive(hook, "B");
+    act(() => {
+      onCancelB = hook.result.current.cancel();
+    });
+    await waitFor(() => expect(cancelMock).toHaveBeenCalledWith("B"));
+    await act(async () => {
+      cancelB.resolve({ cancelled: true });
+      await expect(onCancelB).resolves.toBe(true);
+      cancelA.resolve({ cancelled: true });
+      killA.resolve({ sessionId: "A", outcome: "requested" });
+      approveA.resolve({
+        resolved: true,
+        sessionId: "A",
+        approvalId: "apr-1",
+        outcome: "allow_once",
+      });
+      await Promise.all([onCancelA, onKillA, onApproveA]);
+    });
+  });
+});
+describe("F3 send/draft targets and first-message handshake", () => {
+  it("restores a failed send to the originating session draft, never into the switched-to session", async () => {
+    const user = userEvent.setup();
+    const sendDeferred = deferred<SendMessageResult>();
+    const sendSpy = vi.spyOn(api, "sendMessage").mockImplementation(() => sendDeferred.promise);
+    mockAppApi();
+    MockEventSource.autoOpen = true;
+    renderApp();
+    await screen.findByRole("heading", { name: "会话 A" });
+    await waitForComposerEnabled();
+    await user.type(screen.getByLabelText("输入消息"), "A 的消息");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("A", "A 的消息"));
+    await user.click(within(sidebarEl()).getByText("会话 B"));
+    await screen.findByRole("heading", { name: "会话 B" });
+    await waitForComposerEnabled();
+    await user.type(screen.getByLabelText("输入消息"), "B 的消息");
+    await act(async () => {
+      sendDeferred.reject(
+        new ApiError("发送失败", { code: "INTERNAL_ERROR", status: 500, retryable: true }),
+      );
+    });
+    expect(await screen.findByText("发送消息失败")).toBeInTheDocument();
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(draftKey("A"))).toBe("A 的消息");
+    expect(localStorage.getItem(draftKey("B"))).toBe("B 的消息");
+    await user.click(within(sidebarEl()).getByText("会话 A"));
+    await screen.findByRole("heading", { name: "会话 A" });
+    await waitFor(() => expect(screen.getByLabelText("输入消息")).toHaveValue("A 的消息"));
+  });
+  it("keeps the new-chat draft through the first-message handshake and clears it only after acceptance", async () => {
+    const user = userEvent.setup();
+    const created = makeView({ id: "C", title: "新会话" });
+    vi.spyOn(api, "createSession").mockResolvedValue(created);
+    const sendDeferred = deferred<SendMessageResult>();
+    const sendSpy = vi.spyOn(api, "sendMessage").mockImplementation(() => sendDeferred.promise);
+    mockAppApi({ A: viewA, B: viewB, C: created });
+    MockEventSource.autoOpen = true;
+    renderApp();
+    await screen.findByRole("heading", { name: "会话 A" });
+    await waitForComposerEnabled();
+    fireEvent.click(document.querySelector(".new-chat") as HTMLElement);
+    await screen.findByTestId("welcome");
+    await waitForComposerEnabled();
+    await user.type(screen.getByLabelText("输入消息"), "第一条消息");
+    MockEventSource.autoOpen = false;
+    await user.keyboard("{Enter}");
+    await screen.findByRole("heading", { name: "新会话" });
+    await waitFor(() =>
+      expect(
+        MockEventSource.instances.some((item) => item.url.includes("/sessions/C/events")),
+      ).toBe(true),
+    );
+    expect(sendSpy).not.toHaveBeenCalled();
+    expect(localStorage.getItem(draftKey("new"))).toBe("第一条消息");
+    act(() => {
+      MockEventSource.lastFor("C").open();
+    });
+    await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("C", "第一条消息"));
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(draftKey("new"))).toBe("第一条消息");
+    await act(async () => {
+      sendDeferred.resolve({ accepted: true, sessionId: "C" });
+    });
+    await waitFor(() => expect(localStorage.getItem(draftKey("new"))).toBeNull());
+    expect(localStorage.getItem(draftKey("C"))).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText("输入消息")).toHaveValue(""));
+  });
+});
+describe("F3 mobile Ctrl+K and unique search id", () => {
+  it("desktop Ctrl+K focuses the single search; mobile Ctrl+K opens the drawer with one search input", async () => {
+    setMatchMediaMode("desktop");
+    mockAppApi();
+    MockEventSource.autoOpen = true;
+    const desktop = renderApp();
+    await screen.findByRole("heading", { name: "会话 A" });
+    await waitForComposerEnabled();
+    expect(document.querySelectorAll("#session-search")).toHaveLength(1);
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(document.activeElement).toBe(document.querySelector("#session-search"));
+    desktop.unmount();
+    MockEventSource.instances = [];
+    setMatchMediaMode("mobile");
+    renderApp();
+    await screen.findByRole("heading", { name: "会话 A" });
+    await waitForComposerEnabled();
+    expect(document.querySelectorAll("#session-search")).toHaveLength(0);
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => {
+      const search = dialog.querySelector("#session-search");
+      expect(search).not.toBeNull();
+      expect(document.activeElement).toBe(search);
+    });
+    expect(dialog.querySelectorAll("#session-search")).toHaveLength(1);
+  });
+});

@@ -107,17 +107,12 @@ const components: Components = {
 export interface MarkdownProps {
   content: string;
   className?: string;
-  compact?: boolean;
 }
 
-export const Markdown = memo(function Markdown({
-  content,
-  className,
-  compact = false,
-}: MarkdownProps) {
+export const Markdown = memo(function Markdown({ content, className }: MarkdownProps) {
   if (!content) return null;
   return (
-    <div className={cn("markdown", compact && "markdown-compact", className)}>
+    <div className={cn("markdown", className)}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[[rehypeHighlight, { detect: false, ignoreMissing: true }]]}

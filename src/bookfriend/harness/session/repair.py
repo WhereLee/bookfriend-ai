@@ -5,12 +5,13 @@ from dataclasses import dataclass
 from typing import Iterable, Literal
 
 from .events import validate_event
+from .payloads import tool_result_data
 from .types import SessionEvent, SurfaceOp
 
 TOOL_NOT_STARTED = "TOOL_NOT_STARTED"
 TOOL_OUTCOME_UNKNOWN = "TOOL_OUTCOME_UNKNOWN"
 
-OpenTurnCloseCause = Literal["interrupted", "forked"]
+OpenTurnCloseCause = Literal["interrupted"]
 OpenTurnRepairStatus = Literal[
     "clean",
     "repaired",
@@ -45,18 +46,6 @@ _CLOSER_TEXT = {
         "not_started": (
             "The tool call was interrupted before it was recorded as started. "
             "Retry it if it is still needed."
-        ),
-    },
-    "forked": {
-        "started": (
-            "The inherited branch records this tool call starting but not its "
-            "result. The parent may have completed it after the fork point. "
-            "Retry only if the operation is read-only or idempotent."
-        ),
-        "not_started": (
-            "The inherited branch has no record of this tool call starting. "
-            "The parent may have executed it after the fork point. Retry only "
-            "if the operation is read-only or idempotent."
         ),
     },
 }
@@ -136,16 +125,17 @@ class ToolCallRecovery:
                 if started
                 else {"name": "ToolNotStartedError", "code": TOOL_NOT_STARTED}
             )
+            data = tool_result_data(
+                int(entry["turn"] or 0),
+                int(entry["step"] or 0),
+                message,
+                error=error,
+            )
             event = SessionEvent(
                 seq=seq,
                 time=time,
                 type="tool/result",
-                data={
-                    "turn": int(entry["turn"] or 0),
-                    "step": int(entry["step"] or 0),
-                    "message": message,
-                    "error": error,
-                },
+                data=data,
                 surface_op=SurfaceOp("append"),
                 source_event_seqs=(
                     (int(entry["call_seq"]),) if started else ()

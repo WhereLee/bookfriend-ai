@@ -95,9 +95,3 @@ export function excerpt(text: string, limit = 72): string {
   if (normalized.length <= limit) return normalized;
   return `${normalized.slice(0, Math.max(0, limit - 1))}…`;
 }
-
-export function truncateMiddle(value: string, limit = 28): string {
-  if (value.length <= limit) return value;
-  const side = Math.max(4, Math.floor((limit - 1) / 2));
-  return `${value.slice(0, side)}…${value.slice(-side)}`;
-}

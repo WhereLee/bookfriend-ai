@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Literal, Mapping
 
 from ..agent.types import AgentOptions
+from ..session.payloads import subagent_run_data
 
 SubagentStopReason = Literal[
     "completed", "aborted", "error", "max-tokens", "refusal"
@@ -51,13 +52,13 @@ class SubagentRunInfo:
     local: bool = True
 
     def start_record(self) -> dict[str, Any]:
-        return {
-            "runId": self.run_id,
-            "provider": self.provider,
-            "parentSessionId": self.parent_session_id,
-            "id": self.child_id,
-            "local": self.local,
-        }
+        return subagent_run_data(
+            run_id=self.run_id,
+            provider=self.provider,
+            parent_session_id=self.parent_session_id,
+            child_id=self.child_id,
+            local=self.local,
+        )
 
 
 @dataclass(frozen=True)

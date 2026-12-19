@@ -7,7 +7,12 @@ import { useToast } from "@/components/ui/Toast";
 import { EVENT_REFRESH_MS, SSE_RECONNECT_BASE_MS, SSE_RECONNECT_MAX_MS } from "@/lib/constants";
 
 import { eventEffects, parseStreamMessage } from "./stream";
-import { initialThreadState, threadReducer, type ThreadState } from "./threadReducer";
+import {
+  initialThreadState,
+  threadReducer,
+  type ThreadAction,
+  type ThreadState,
+} from "./threadReducer";
 
 export type ConnectionState = "idle" | "connecting" | "live" | "reconnecting" | "closed" | "error";
 
@@ -44,23 +49,83 @@ function errorDetail(error: ApiError): string | undefined {
   return parts.filter(Boolean).join(" · ");
 }
 
+const EMPTY_BUSY_IDS: ReadonlySet<string> = new Set();
+const EMPTY_BUSY_MAP: ReadonlyMap<string, ReadonlySet<string>> = new Map();
+
+type BusyMap = ReadonlyMap<string, ReadonlySet<string>>;
+
+function withSessionBusy(map: BusyMap, sessionId: string, value: string): BusyMap {
+  const next = new Map(map);
+  next.set(sessionId, withAdded(next.get(sessionId) ?? EMPTY_BUSY_IDS, value));
+  return next;
+}
+
+function withoutSessionBusy(map: BusyMap, sessionId: string, value: string): BusyMap {
+  const current = map.get(sessionId);
+  if (!current || !current.has(value)) return map;
+  const next = new Map(map);
+  const updated = withRemoved(current, value);
+  if (updated.size === 0) next.delete(sessionId);
+  else next.set(sessionId, updated);
+  return next;
+}
+
+interface ThreadOwnedState {
+  sessionId: string | null;
+  thread: ThreadState;
+}
+
+type ThreadOwnedAction = ThreadAction | { type: "switch_session"; sessionId: string | null };
+
+const initialOwnedState: ThreadOwnedState = {
+  sessionId: null,
+  thread: initialThreadState,
+};
+
+function threadOwnerReducer(state: ThreadOwnedState, action: ThreadOwnedAction): ThreadOwnedState {
+  if (action.type === "switch_session") {
+    return {
+      sessionId: action.sessionId,
+      thread:
+        action.sessionId === null ? initialThreadState : { ...initialThreadState, loading: true },
+    };
+  }
+  return { ...state, thread: threadReducer(state.thread, action) };
+}
+
+interface RefreshScope {
+  epoch: number;
+  running: boolean;
+  queued: boolean;
+}
+
 export function useThread(sessionId: string | null): ThreadController {
-  const [state, dispatch] = useReducer(threadReducer, initialThreadState);
-  const [connection, setConnection] = useState<ConnectionState>("idle");
+  const [owned, dispatch] = useReducer(threadOwnerReducer, initialOwnedState);
+  const state = useMemo<ThreadState>(
+    () =>
+      owned.sessionId === sessionId
+        ? owned.thread
+        : sessionId === null
+          ? initialThreadState
+          : { ...initialThreadState, loading: true },
+    [owned, sessionId],
+  );
+  const [rawConnection, setRawConnection] = useState<ConnectionState>("idle");
+  const connection: ConnectionState =
+    owned.sessionId === sessionId ? rawConnection : sessionId === null ? "idle" : "connecting";
   const [reloadToken, setReloadToken] = useState(0);
-  const [approvalBusyIds, setApprovalBusyIds] = useState<ReadonlySet<string>>(new Set());
-  const [cancelBusy, setCancelBusy] = useState(false);
-  const [resumeBusy, setResumeBusy] = useState(false);
-  const [compactBusy, setCompactBusy] = useState(false);
-  const [jobBusyIds, setJobBusyIds] = useState<ReadonlySet<string>>(new Set());
+  const [approvalBusyBySession, setApprovalBusyBySession] = useState<BusyMap>(EMPTY_BUSY_MAP);
+  const [cancelSessions, setCancelSessions] = useState<ReadonlySet<string>>(EMPTY_BUSY_IDS);
+  const [resumeSessions, setResumeSessions] = useState<ReadonlySet<string>>(EMPTY_BUSY_IDS);
+  const [compactSessions, setCompactSessions] = useState<ReadonlySet<string>>(EMPTY_BUSY_IDS);
+  const [jobBusyBySession, setJobBusyBySession] = useState<BusyMap>(EMPTY_BUSY_MAP);
   const { push: pushToast } = useToast();
   const queryClient = useQueryClient();
 
   const sessionIdRef = useRef<string | null>(sessionId);
   const viewRef = useRef<SessionView | null>(state.view);
   const refreshTimer = useRef<number | null>(null);
-  const refreshing = useRef(false);
-  const refreshQueued = useRef(false);
+  const refreshScopeRef = useRef<RefreshScope>({ epoch: 0, running: false, queued: false });
   const sessionsTimer = useRef<number | null>(null);
   const epochRef = useRef(0);
 
@@ -80,15 +145,16 @@ export function useThread(sessionId: string | null): ThreadController {
   const performRefresh = useCallback(async () => {
     const id = sessionIdRef.current;
     if (!id) return;
-    if (refreshing.current) {
-      refreshQueued.current = true;
+    const scope = refreshScopeRef.current;
+    if (scope.running) {
+      scope.queued = true;
       return;
     }
-    refreshing.current = true;
-    const epoch = epochRef.current;
+    scope.running = true;
+    const epoch = scope.epoch;
     try {
       do {
-        refreshQueued.current = false;
+        scope.queued = false;
         try {
           const view = await api.getSession(id);
           if (sessionIdRef.current !== id || epochRef.current !== epoch) return;
@@ -110,10 +176,10 @@ export function useThread(sessionId: string | null): ThreadController {
           }
           return;
         }
-      } while (refreshQueued.current && sessionIdRef.current === id && epochRef.current === epoch);
+      } while (scope.queued && sessionIdRef.current === id && epochRef.current === epoch);
     } finally {
-      refreshing.current = false;
-      refreshQueued.current = false;
+      scope.running = false;
+      scope.queued = false;
     }
   }, [pushToast]);
 
@@ -128,31 +194,37 @@ export function useThread(sessionId: string | null): ThreadController {
     [performRefresh],
   );
 
+  const scheduleSessionRefresh = useCallback(
+    (id: string, delay: number) => {
+      if (sessionIdRef.current === id) scheduleRefresh(delay);
+    },
+    [scheduleRefresh],
+  );
+
   useEffect(() => {
     epochRef.current += 1;
     const epoch = epochRef.current;
+    refreshScopeRef.current = { epoch, running: false, queued: false };
     const session = sessionId;
     if (refreshTimer.current !== null) {
       window.clearTimeout(refreshTimer.current);
       refreshTimer.current = null;
     }
-    refreshQueued.current = false;
     if (!session) {
-      dispatch({ type: "reset" });
+      dispatch({ type: "switch_session", sessionId: null });
       // eslint-disable-next-line react-hooks/set-state-in-effect -- connection mirrors the externally owned EventSource
-      setConnection("idle");
+      setRawConnection("idle");
       return;
     }
     const activeSession = session;
-    dispatch({ type: "loading" });
-    setConnection("connecting");
+    dispatch({ type: "switch_session", sessionId });
+    setRawConnection("connecting");
 
     const controller = new AbortController();
     let stopped = false;
     let source: EventSource | null = null;
     let reconnectTimer: number | null = null;
     let attempt = 0;
-    let lastFrameSeq = -1;
 
     function clearReconnectTimer() {
       if (reconnectTimer !== null) {
@@ -164,56 +236,57 @@ export function useThread(sessionId: string | null): ThreadController {
     function handleFrame(message: ServerStreamMessage) {
       if (stopped) return;
       if (message.type === "snapshot") {
-        lastFrameSeq = message.streamSeq ?? -1;
         dispatch({ type: "snapshot", view: message });
-        setConnection("live");
+        setRawConnection("live");
         attempt = 0;
         invalidateSessions();
         return;
       }
-      if (typeof message.seq === "number") {
-        if (message.seq <= lastFrameSeq) return;
-        lastFrameSeq = message.seq;
-      }
       switch (message.type) {
         case "live": {
           if (message.sessionId !== activeSession) return;
-          dispatch({ type: "live", delta: message.delta ?? {} });
+          dispatch({ type: "live", seq: message.seq, delta: message.delta ?? {} });
           return;
         }
         case "event": {
           if (message.sessionId !== activeSession) return;
           const effects = eventEffects(message.event?.type ?? "");
-          if (effects.clearLive) dispatch({ type: "clear_live" });
+          dispatch({ type: "event", seq: message.seq, clearLive: effects.clearLive });
           if (effects.refresh) scheduleRefresh();
           return;
         }
         case "status": {
           if (message.sessionId !== activeSession) return;
-          dispatch({ type: "status", status: message.status });
+          dispatch({ type: "status", seq: message.seq, status: message.status });
           invalidateSessions();
           scheduleRefresh(30);
           return;
         }
         case "approval": {
           if (message.sessionId !== activeSession) return;
-          dispatch({ type: "approval", approval: message.approval });
+          dispatch({ type: "approval", seq: message.seq, approval: message.approval });
           scheduleRefresh();
           return;
         }
         case "approval_resolved": {
           if (message.sessionId !== activeSession) return;
-          dispatch({ type: "approval_resolved", approvalId: message.approvalId });
+          dispatch({
+            type: "approval_resolved",
+            seq: message.seq,
+            approvalId: message.approvalId,
+          });
           scheduleRefresh(30);
           return;
         }
         case "job_event":
         case "subagent_event": {
           if (message.sessionId !== activeSession) return;
+          if (typeof message.seq === "number") dispatch({ type: "frame", seq: message.seq });
           scheduleRefresh(40);
           return;
         }
         case "error": {
+          if (typeof message.seq === "number") dispatch({ type: "frame", seq: message.seq });
           if (message.code === "SSE_OVERFLOW") {
             pushToast({
               tone: "warning",
@@ -226,7 +299,7 @@ export function useThread(sessionId: string | null): ThreadController {
               source = null;
             }
             clearReconnectTimer();
-            setConnection("reconnecting");
+            setRawConnection("reconnecting");
             reconnectTimer = window.setTimeout(connect, 250);
             return;
           }
@@ -243,6 +316,7 @@ export function useThread(sessionId: string | null): ThreadController {
           return;
         }
         case "warning": {
+          if (typeof message.seq === "number") dispatch({ type: "frame", seq: message.seq });
           pushToast({
             tone: "warning",
             title: "运行提示",
@@ -254,12 +328,13 @@ export function useThread(sessionId: string | null): ThreadController {
           return;
         }
         case "closed": {
+          if (typeof message.seq === "number") dispatch({ type: "frame", seq: message.seq });
           if (source) {
             source.close();
             source = null;
           }
           clearReconnectTimer();
-          setConnection("closed");
+          setRawConnection("closed");
           return;
         }
         default:
@@ -269,19 +344,19 @@ export function useThread(sessionId: string | null): ThreadController {
 
     function connect() {
       if (stopped) return;
-      setConnection(attempt === 0 ? "connecting" : "reconnecting");
+      setRawConnection(attempt === 0 ? "connecting" : "reconnecting");
       let current: EventSource;
       try {
         current = new EventSource(`/api/sessions/${encodeURIComponent(activeSession)}/events`);
       } catch {
-        setConnection("error");
+        setRawConnection("error");
         return;
       }
       source = current;
       current.onopen = () => {
         if (stopped || source !== current) return;
         attempt = 0;
-        setConnection("live");
+        setRawConnection("live");
       };
       current.onmessage = (event) => {
         if (stopped || source !== current) return;
@@ -292,7 +367,7 @@ export function useThread(sessionId: string | null): ThreadController {
         if (stopped || source !== current) return;
         current.close();
         if (source === current) source = null;
-        setConnection("reconnecting");
+        setRawConnection("reconnecting");
         clearReconnectTimer();
         const delay = Math.min(SSE_RECONNECT_BASE_MS * 2 ** attempt, SSE_RECONNECT_MAX_MS);
         attempt += 1;
@@ -312,7 +387,7 @@ export function useThread(sessionId: string | null): ThreadController {
         if (stopped || isAbortError(error)) return;
         const apiError = toApiError(error);
         dispatch({ type: "load_error", error: apiError });
-        setConnection(apiError.code === "NETWORK_ERROR" ? "error" : "closed");
+        setRawConnection(apiError.code === "NETWORK_ERROR" ? "error" : "closed");
       }
     }
 
@@ -359,11 +434,11 @@ export function useThread(sessionId: string | null): ThreadController {
 
   const cancel = useCallback(async (): Promise<boolean> => {
     const id = sessionIdRef.current;
-    if (!id || cancelBusy) return false;
-    setCancelBusy(true);
+    if (!id || cancelSessions.has(id)) return false;
+    setCancelSessions((current) => withAdded(current, id));
     try {
       await api.cancel(id);
-      scheduleRefresh(25);
+      scheduleSessionRefresh(id, 25);
       return true;
     } catch (error) {
       const apiError = toApiError(error);
@@ -373,17 +448,17 @@ export function useThread(sessionId: string | null): ThreadController {
         message: apiError.message,
         detail: errorDetail(apiError),
       });
-      scheduleRefresh(25);
+      scheduleSessionRefresh(id, 25);
       return false;
     } finally {
-      setCancelBusy(false);
+      setCancelSessions((current) => withRemoved(current, id));
     }
-  }, [cancelBusy, pushToast, scheduleRefresh]);
+  }, [cancelSessions, pushToast, scheduleSessionRefresh]);
 
   const resume = useCallback(async (): Promise<boolean> => {
     const id = sessionIdRef.current;
-    if (!id || resumeBusy) return false;
-    setResumeBusy(true);
+    if (!id || resumeSessions.has(id)) return false;
+    setResumeSessions((current) => withAdded(current, id));
     try {
       const result = await api.resume(id);
       if (!result.resumed) {
@@ -393,7 +468,7 @@ export function useThread(sessionId: string | null): ThreadController {
           dedupeKey: "resume-noop",
         });
       }
-      scheduleRefresh(25);
+      scheduleSessionRefresh(id, 25);
       return result.resumed;
     } catch (error) {
       const apiError = toApiError(error);
@@ -403,17 +478,17 @@ export function useThread(sessionId: string | null): ThreadController {
         message: apiError.message,
         detail: errorDetail(apiError),
       });
-      scheduleRefresh(25);
+      scheduleSessionRefresh(id, 25);
       return false;
     } finally {
-      setResumeBusy(false);
+      setResumeSessions((current) => withRemoved(current, id));
     }
-  }, [pushToast, resumeBusy, scheduleRefresh]);
+  }, [pushToast, resumeSessions, scheduleSessionRefresh]);
 
   const compact = useCallback(async (): Promise<boolean> => {
     const id = sessionIdRef.current;
-    if (!id || compactBusy) return false;
-    setCompactBusy(true);
+    if (!id || compactSessions.has(id)) return false;
+    setCompactSessions((current) => withAdded(current, id));
     try {
       await api.compact(id);
       pushToast({
@@ -421,7 +496,7 @@ export function useThread(sessionId: string | null): ThreadController {
         message: "上下文压缩请求已完成。",
         dedupeKey: "compact-done",
       });
-      scheduleRefresh(25);
+      scheduleSessionRefresh(id, 25);
       return true;
     } catch (error) {
       const apiError = toApiError(error);
@@ -431,18 +506,18 @@ export function useThread(sessionId: string | null): ThreadController {
         message: apiError.message,
         detail: errorDetail(apiError),
       });
-      scheduleRefresh(25);
+      scheduleSessionRefresh(id, 25);
       return false;
     } finally {
-      setCompactBusy(false);
+      setCompactSessions((current) => withRemoved(current, id));
     }
-  }, [compactBusy, pushToast, scheduleRefresh]);
+  }, [compactSessions, pushToast, scheduleSessionRefresh]);
 
   const killJob = useCallback(
     async (jobId: string): Promise<boolean> => {
       const id = sessionIdRef.current;
-      if (!id || jobBusyIds.has(jobId)) return false;
-      setJobBusyIds((current) => withAdded(current, jobId));
+      if (!id || (jobBusyBySession.get(id)?.has(jobId) ?? false)) return false;
+      setJobBusyBySession((current) => withSessionBusy(current, id, jobId));
       try {
         await api.killJob(id, jobId);
         pushToast({
@@ -450,7 +525,7 @@ export function useThread(sessionId: string | null): ThreadController {
           message: "已请求终止后台任务。",
           dedupeKey: `job-kill:${jobId}`,
         });
-        scheduleRefresh(25);
+        scheduleSessionRefresh(id, 25);
         return true;
       } catch (error) {
         const apiError = toApiError(error);
@@ -460,21 +535,21 @@ export function useThread(sessionId: string | null): ThreadController {
           message: apiError.message,
           detail: errorDetail(apiError),
         });
-        scheduleRefresh(25);
+        scheduleSessionRefresh(id, 25);
         return false;
       } finally {
-        setJobBusyIds((current) => withRemoved(current, jobId));
+        setJobBusyBySession((current) => withoutSessionBusy(current, id, jobId));
       }
     },
-    [jobBusyIds, pushToast, scheduleRefresh],
+    [jobBusyBySession, pushToast, scheduleSessionRefresh],
   );
 
   const resolveApproval = useCallback(
     async (approvalId: string, decision: ApprovalDecision): Promise<boolean> => {
       const id = sessionIdRef.current;
-      if (!id || approvalBusyIds.has(approvalId)) return false;
+      if (!id || (approvalBusyBySession.get(id)?.has(approvalId) ?? false)) return false;
       const approval = viewRef.current?.pendingApprovals.find((item) => item.id === approvalId);
-      setApprovalBusyIds((current) => withAdded(current, approvalId));
+      setApprovalBusyBySession((current) => withSessionBusy(current, id, approvalId));
       try {
         const result = await api.resolveApproval(id, approvalId, decision);
         const label = approval?.toolName || "工具调用";
@@ -491,20 +566,20 @@ export function useThread(sessionId: string | null): ThreadController {
             dedupeKey: `approval:${approvalId}`,
           });
         }
-        dispatch({ type: "approval_resolved", approvalId });
-        scheduleRefresh(25);
+        if (sessionIdRef.current === id) dispatch({ type: "approval_resolved", approvalId });
+        scheduleSessionRefresh(id, 25);
         return true;
       } catch (error) {
         const apiError = toApiError(error);
-        dispatch({ type: "approval_resolved", approvalId });
         if (apiError.code === "APPROVAL_NOT_PENDING") {
+          if (sessionIdRef.current === id) dispatch({ type: "approval_resolved", approvalId });
           pushToast({
             tone: "warning",
             title: "审批已失效",
             message: "该审批已被处理或取消，已刷新当前会话状态。",
             dedupeKey: `approval-stale:${approvalId}`,
           });
-          scheduleRefresh(20);
+          scheduleSessionRefresh(id, 20);
           return false;
         }
         pushToast({
@@ -513,14 +588,21 @@ export function useThread(sessionId: string | null): ThreadController {
           message: apiError.message,
           detail: errorDetail(apiError),
         });
-        scheduleRefresh(20);
         return false;
       } finally {
-        setApprovalBusyIds((current) => withRemoved(current, approvalId));
+        setApprovalBusyBySession((current) => withoutSessionBusy(current, id, approvalId));
       }
     },
-    [approvalBusyIds, pushToast, scheduleRefresh],
+    [approvalBusyBySession, pushToast, scheduleSessionRefresh],
   );
+
+  const cancelBusy = sessionId !== null && cancelSessions.has(sessionId);
+  const resumeBusy = sessionId !== null && resumeSessions.has(sessionId);
+  const compactBusy = sessionId !== null && compactSessions.has(sessionId);
+  const jobBusyIds =
+    sessionId !== null ? (jobBusyBySession.get(sessionId) ?? EMPTY_BUSY_IDS) : EMPTY_BUSY_IDS;
+  const approvalBusyIds =
+    sessionId !== null ? (approvalBusyBySession.get(sessionId) ?? EMPTY_BUSY_IDS) : EMPTY_BUSY_IDS;
 
   const controller = useMemo<ThreadController>(
     () => ({

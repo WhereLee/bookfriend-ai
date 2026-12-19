@@ -2,10 +2,17 @@
 from __future__ import annotations
 
 import json
-import time
 from dataclasses import replace
 from typing import Any
 
+from ..llm.attempt_plan import (
+    attempt_allowance,
+    attempt_timeouts,
+    build_attempt_run,
+    prepare_attempt_call,
+    remaining_budget_s,
+    route_positions,
+)
 from ..llm.attempts import (
     AbortedOutcome,
     AttemptEnd,
@@ -13,7 +20,6 @@ from ..llm.attempts import (
     FailureOutcome,
     SuccessOutcome,
 )
-from ..llm.budget import attempt_timeout_budget_s, bounded_timeouts
 from ..llm.cancel import CancelToken
 from ..llm.circuit import ProviderCircuitBreaker
 from ..llm.errors import LlmError
@@ -23,7 +29,6 @@ from ..llm.retry import RetryPolicy, RetryState
 from ..llm.runtime import LlmRuntime
 from ..llm.types import (
     GenerateOptions,
-    LlmCallConfig,
     SystemMessage,
     TextBlock,
     TokenUsage,
@@ -280,59 +285,34 @@ class LlmSummarizer:
             plan.routes[0].retry_policy or RetryPolicy()
         )
         cancel = signal or CancelToken()
-        route_positions = {
-            (route.provider, route.model): index
-            for index, route in enumerate(plan.routes)
-        }
+        positions = route_positions(plan)
 
         def attempt_factory(route: Route):
-            route_index = route_positions.get((route.provider, route.model), 0)
+            route_index = positions.get((route.provider, route.model), 0)
             policy = route.retry_policy or default_policy
 
             def make(state: RetryState) -> AttemptRun:
-                config = LlmCallConfig(
-                    provider=route.provider,
-                    model=route.model,
+                prepared = prepare_attempt_call(
+                    self.llm,
+                    route,
+                    cancel,
                     max_tokens=max_tokens,
                 )
-                prepared = self.llm.prepare_call(config, cancel)
-                attempts_left = (
-                    max(1, policy.max_retries - state.retry + 1)
-                    if policy.mode == "normal"
-                    else max(1, policy.timeout_max_retries + 1)
-                )
-                remaining = (
-                    None
-                    if input_.deadline is None
-                    else max(0.0, input_.deadline - time.monotonic())
-                )
-                budget = attempt_timeout_budget_s(
-                    remaining,
+                attempts_left = attempt_allowance(policy, state.retry)
+                timeouts = attempt_timeouts(
+                    prepared,
+                    remaining_budget_s(input_.deadline),
                     route_index=route_index,
                     route_count=len(plan.routes),
                     attempts_left=attempts_left,
                     timeout_max_retries=policy.timeout_max_retries,
                 )
-                request_timeout_s: float | None = None
-                stream_idle_timeout_s: float | None = None
-                if budget is not None:
-                    base_request = (
-                        prepared.request_timeout_s
-                        if prepared.request_timeout_s is not None
-                        else budget
-                    )
-                    base_idle = (
-                        prepared.stream_idle_timeout_s
-                        if prepared.stream_idle_timeout_s is not None
-                        else budget
-                    )
-                    timeouts = bounded_timeouts(
-                        request_timeout_s=base_request,
-                        stream_idle_timeout_s=base_idle,
-                        attempt_budget_s=budget,
-                    )
-                    request_timeout_s = timeouts.request_timeout_s
-                    stream_idle_timeout_s = timeouts.stream_idle_timeout_s
+                request_timeout_s = (
+                    None if timeouts is None else timeouts.request_timeout_s
+                )
+                stream_idle_timeout_s = (
+                    None if timeouts is None else timeouts.stream_idle_timeout_s
+                )
                 options = GenerateOptions(
                     provider=route.provider,
                     model=route.model,
@@ -344,11 +324,7 @@ class LlmSummarizer:
                     request_timeout_s=request_timeout_s,
                     stream_idle_timeout_s=stream_idle_timeout_s,
                 )
-                return AttemptRun(
-                    provider=route.provider,
-                    model=route.model,
-                    stream=prepared.stream(options),
-                )
+                return build_attempt_run(route, prepared, options)
 
             return make
 

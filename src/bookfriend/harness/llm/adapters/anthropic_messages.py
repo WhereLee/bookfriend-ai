@@ -6,28 +6,21 @@ from typing import Any, Iterator, Literal, Mapping
 from urllib.parse import urlparse
 
 from ..adapter import LlmAdapter, PreparedAdapterCall
-from ..cancel import CancelToken, IdleWatchdog
+from ..cancel import CancelToken
 from ..config import LlmModelConfig
 from ..errors import (
-    ABORTED,
     INVALID_REQUEST,
     MISSING_CREDENTIAL,
-    TIMEOUT,
-    TRANSPORT,
     LlmError,
 )
 from ..retry import RetryPolicy
-from ..sse import parse_event_stream
 from ...standards import (
     LLM_DEFAULT_MAX_OUTPUT_TOKENS,
     LLM_REQUEST_TIMEOUT_S,
     LLM_STREAM_IDLE_TIMEOUT_S,
 )
 from ..transport import (
-    HttpRequest,
-    HttpResponse,
     HttpTransport,
-    TransportError,
     UrllibHttpTransport,
 )
 from ..types import (
@@ -36,12 +29,8 @@ from ..types import (
     LlmResolvedModelInfo,
     StreamChunk,
 )
-from .common import (
-    body_for,
-    http_failure,
-    read_body,
-    transport_failure,
-)
+from .common import body_for
+from .http_stream import stream_http
 from .messages_serialize import serialize_request
 from .messages_translate import translate_messages
 
@@ -161,77 +150,24 @@ class AnthropicMessagesAdapter(LlmAdapter):
         return self._generate(options)
 
     def _generate(self, options: GenerateOptions) -> Iterator[StreamChunk]:
-        self._require_provider(options.provider)
-        self._require_credential()
-        caller = options.cancel or CancelToken()
-        watchdog = IdleWatchdog(self.config.stream_idle_timeout_s, caller)
-        cancel = CancelToken.combine(caller, watchdog.token)
-        response: HttpResponse | None = None
-        try:
-            request = HttpRequest(
-                method="POST",
-                url=self._endpoint(),
-                headers=self._headers(),
-                body=self._body(options),
-                timeout_s=self.config.request_timeout_s,
-                read_timeout_s=self.config.stream_idle_timeout_s,
-            )
-            response = self.transport.open(request, cancel)
-            if response.status < 200 or response.status >= 300:
-                raise http_failure(
-                    response.status,
-                    response.headers,
-                    read_body(response),
-                )
-            events = parse_event_stream(response.iter_bytes(), on_activity=watchdog.pulse)
-            yield from translate_messages(
+        yield from stream_http(
+            options,
+            preflight=lambda: self._preflight(options),
+            timeouts=lambda: (
+                self.config.request_timeout_s,
+                self.config.stream_idle_timeout_s,
+            ),
+            transport=self.transport,
+            url=self._endpoint,
+            headers=self._headers,
+            body=lambda: self._body(options),
+            translate=lambda events, _cancel: translate_messages(
                 events,
                 provider=options.provider,
                 model=options.model,
-            )
-        except LlmError as error:
-            if watchdog.timed_out:
-                raise LlmError.create(
-                    "Messages stream idle timeout",
-                    TIMEOUT,
-                ) from error
-            if caller.cancelled:
-                raise LlmError.create(
-                    "Messages request cancelled",
-                    ABORTED,
-                ) from error
-            raise
-        except TransportError as error:
-            if watchdog.timed_out:
-                raise LlmError.create(
-                    "Messages stream idle timeout",
-                    TIMEOUT,
-                ) from error
-            if caller.cancelled:
-                raise LlmError.create(
-                    "Messages request cancelled",
-                    ABORTED,
-                ) from error
-            raise transport_failure(error, cancel) from error
-        except Exception as error:
-            if watchdog.timed_out:
-                raise LlmError.create(
-                    "Messages stream idle timeout",
-                    TIMEOUT,
-                ) from error
-            if caller.cancelled:
-                raise LlmError.create(
-                    "Messages request cancelled",
-                    ABORTED,
-                ) from error
-            raise LlmError.create(
-                f"Messages transport failed: {error}",
-                TRANSPORT,
-            ) from error
-        finally:
-            if response is not None:
-                response.close()
-            watchdog.close()
+            ),
+            label="Messages",
+        )
 
     def _body(self, options: GenerateOptions) -> bytes:
         body = serialize_request(
@@ -276,6 +212,10 @@ class AnthropicMessagesAdapter(LlmAdapter):
                 f'provider "{provider}"',
                 INVALID_REQUEST,
             )
+
+    def _preflight(self, options: GenerateOptions) -> None:
+        self._require_provider(options.provider)
+        self._require_credential()
 
     def _require_credential(self) -> None:
         credential_headers = {"authorization", "x-api-key", "api-key"}

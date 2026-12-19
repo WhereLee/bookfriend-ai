@@ -118,6 +118,25 @@ class Session:
         with self._lock:
             return len(self._events), tuple(self._events)
 
+    def snapshot_at(
+        self, count: int
+    ) -> tuple[int, tuple[SessionEvent, ...], list[dict[str, Any]]]:
+        with self._lock:
+            total = len(self._events)
+            selected = max(0, min(int(count), total))
+            events = tuple(self._events[:selected])
+            if selected == total:
+                messages = self._surface.derive_messages(
+                    {event.seq: event for event in events}
+                )
+            else:
+                surface = SessionSurface()
+                surface.apply_all(events)
+                messages = surface.derive_messages(
+                    {event.seq: event for event in events}
+                )
+            return selected, events, messages
+
     @property
     def persisted_event_count(self) -> int:
 

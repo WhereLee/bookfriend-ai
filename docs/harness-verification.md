@@ -1,53 +1,119 @@
 # 通用 Harness 验证记录（feat/local-single-user）
 
-验证日期：2026-12-18 / 2026-12-19（Asia/Shanghai）。验证对象：本地单用户通用 Agent harness（`src/bookfriend/harness/` + `src/bookfriend/local/`）与网页前端工作台（`frontend/` + 构建产物 `src/bookfriend/local/web/`）；本轮为提交 `4f33818` 之后的界面“去 AI 味”重做与复验，并包含手动试用时发现的跨站顶层链接导航修复（后端安全中间件）。标准与数字见 [harness-standards.md](harness-standards.md)。
+验证日期：2026-12-19（Asia/Shanghai）。验证对象：本地单用户通用 Agent harness（`src/bookfriend/harness/` + `src/bookfriend/local/`）与网页前端工作台（`frontend/` + 构建产物 `src/bookfriend/local/web/`）。标准与数字见 [harness-standards.md](harness-standards.md)。
 
-这份记录回答三个问题：**自动测试覆盖了什么、真实模型/浏览器实际跑通了什么、还有哪些明确边界**。它不是“零缺陷”或“生产可用”承诺；范围是本地单用户 harness。
+这份记录回答三个问题：**当前自动测试覆盖了什么、真实模型/浏览器历史验收观察到什么、还有哪些明确边界**。它不是“零缺陷”或“生产可用”承诺；范围是本地单用户 harness。
 
-## 1. 自动测试
+## 1. 当前自动测试基线（T3-P3 后）
 
 ```bash
 python -m pytest tests -q
+ruff check src/bookfriend tests
+python -m compileall -q src tests
 cd frontend
 pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && pnpm e2e
 ```
 
-本轮（界面重做 + 跨站导航修复）结果：**684 passed**（40.07s，2 个第三方 `websockets` DeprecationWarning）；前端 **67 个 Vitest + 13 个 Playwright E2E** 全部通过（全新 fixture server 下 E2E 29.7s，含 axe 扫描、移动端/浅色/长标题布局回归与新增 `tone.spec.ts` 界面基调回归）；`eslint --max-warnings=0`、`tsc --noEmit`、`prettier --check`、`vite build` 全部通过；`ruff check src/bookfriend tests`（All checks passed）与 `compileall` 通过。界面重做未改后端，Python 测试原为 683；随后手动试用发现“从外部页面点击工作台链接被 `CROSS_SITE_BLOCKED` 拦截”，修复安全中间件并新增 1 个回归测试，Python 测试增至 684（前端无改动）。前端测试文件仍为 15 个 / 67 个 Vitest，E2E 由上轮 12 个增至 13 个（新增界面基调反 AI 味用例，并把 Topbar/Sidebar/Thread/Composer/Approval/Inspector 断言改为新界面文案与动态状态语义）。
+| 套件 | 当前规模 | 本轮实测 | 说明 |
+|---|---|---|---|
+| Python | **65 例 / 14 测试文件**（测试+support+conftest 3,236 LOC） | **65 passed**，2 个第三方 `websockets` DeprecationWarning，**14.40s**；`ruff` All checks passed；`compileall` exit 0 | 覆盖标准/配置、事件/修复/恢复、压缩、Agent 生命周期、LLM 韧性、工具/审批/预算、HTTP/SSE、安全、编排、视图 `eventCount`/`streamSeq`、构建产物与边界 |
+| 前端 Vitest | **46 例 / 13 文件**；1,985 测试 LOC；support 498 行 | **10 连跑 10/10**，每次 46 passed / 13 files；首跑冷启动 **10.10s**，其余 **8.83–9.22s**（无 flake）；lint/typecheck/format exit 0；build 2.26s | jsdom + Testing Library + jest-dom；流协议/reducer/API/Markdown 安全/工具卡/审批/Composer/Sidebar/Topbar/Inspector/Thread/AppFlows |
+| E2E | **6 例 / 5 spec**；spec 365 LOC；support：`helpers.ts` 58 行 + `fixture_server.py` 293 行 | **10 连跑 10/10**；每轮测试 **17.3–18.2s**、含启动 **18.95–19.75s**（目标 ≤25s）；无 flake；无残留 8231 端口/Playwright/fixture 进程；axe 四态 serious/critical=0。另以 `PLAYWRIGHT_CHANNEL=chromium` **6/6 通过一次**（20.6s，wall 22.22s） | Playwright 1.66.1 + `@axe-core/playwright` 4.14.1；本地默认系统 Chrome；`PLAYWRIGHT_CHANNEL=chromium` 使用 Playwright Chromium（需先 `pnpm exec playwright install chromium`）；fixture 为真实 FastAPI + `LocalRuntime` + SSE + 审批 broker + 脚本化 LLM，不访问外网/不调用付费 API |
+| 构建/同步 | web 4 文件：`index.html`、`favicon.svg`、`index-CjLxh6Jy.js`（850,190 B）、`index-B6qrOtOw.css`（46,319 B） | `pnpm build` 后与 baseline-v8 **逐字节一致**（4/4 SHA256 相等）；E2E 文件未进入 CSS/JS（`@source not "../../e2e/**"` 生效） | JS gzip 258.71 KB；CSS gzip 9.99 KB；CI 用 `git diff --exit-code` 校验产物新鲜度 |
 
-稳定性观察：上一轮一次全量 Python 运行中 `tests/test_local_http_provider.py::test_local_http_truncated_stream_with_partial_does_not_fall_back_or_duplicate` 曾偶发失败（682 passed / 1 failed），单跑通过、随后全量通过；本轮多次全量运行均为全绿（最终 684 passed，40.07s）。该用例属于已有本机回环 HTTP 时序用例的偶发不稳定；记录在此，不宣称零偶发。后续可为 `_wait`/事件排空增加确定性同步条件。另：本轮手工调试时有一个长驻 fixture server 跨多次运行累积了同名会话，导致一次 `chat.spec.ts` 的“标题匹配会话行”严格模式歧义；已停掉长驻进程并用全新 fixture server 重跑 13/13 通过，同时把该断言收窄为 `[aria-current="page"]` 行。正常 `pnpm e2e`/CI 每次启动新 fixture server，不共享旧数据。
+说明：
 
-上一轮（harness 基线 670）新增的 Python 测试仍保留：
+- **旧套件已淘汰**：历史全量套件（当时记录 684 Python + 67 Vitest + 13 Playwright E2E）不再保留在当前树；旧 oracle 归档（含被移除的测试）仅用于交叉回看，过滤 6 个依赖已移除 projection API 的模块后 **646 passed / 39.67s**（本轮确认，仅归档参考，**不是当前门禁**；被过滤的 6 模块共 38 例不在此 646 内）。
+- **E2E 支持计与临时目录**：`spec 365 LOC ≤ 450`；fixture/helpers 351 行单独报告；fixture 使用独立临时数据目录（`bookfriend-e2e-*`）：**正常退出尽力清理；异常/强杀/超时可能残留 OS temp**（V8 在 Windows 10 连跑 + Chromium 后观察到 11 个残留、约 6 文件≈49 KB/个，已清理；隔离仍成立、不写仓库/`.env`/`data`，属测试卫生非产品/安全）；`reuseExistingServer: false` 保证每轮全新服务；本地解锁端口 8231；CI Linux 的清理行为未单独验证。
+- **兼容性验证范围**：本地 10 连跑使用系统 Chrome；另安装 Playwright 1.66.1 对应的 Chromium（`chromium-1260`）并以 `PLAYWRIGHT_CHANNEL=chromium` 跑通 6/6 一次（20.6s）。CI 配置同一通道并用 `--with-deps chromium`；远端 CI 未实际运行（见 §4）。首次 `playwright install chromium` 需联网下载约 317 MB 浏览器；本地安装中未等待 headless-shell 下载完成（`channel=chromium` 使用完整 Chromium 可执行文件），CI 的 `install --with-deps chromium` 会按官方流程安装完整组件。
+- **CI**：`.github/workflows/python-ci.yml` 保留 `backend`、`frontend` 原步骤不变，新增 `e2e` job（Python 3.12 + Node 24 + pnpm 11.28.5 + pnpm 缓存 + Playwright 浏览器缓存 + `pnpm exec playwright install --with-deps chromium` + `PLAYWRIGHT_CHANNEL=chromium pnpm e2e` + 失败上传 `frontend/playwright-report`/`frontend/test-results`）；YAML 解析通过。E2E job 直接使用提交的 web 产物（不重复 build），产物新鲜度由 `frontend` job 的 `git diff --exit-code` 保证。
 
-- `tests/test_local_http_provider.py`（11 个）：本机回环起一个真实 HTTP/SSE 的 OpenAI Chat Completions 假 provider，经 `LocalRuntime` 走真实的 `OpenAIChatAdapter`、`HttpTransport`、HTTP/重试/回退/审批/工具链路，不访问外网、不调用付费 API。
-- `tests/test_local_scale.py`（1 个）：10,000 事件会话的启动、列表、首读、缓存读与增量重算预算。
+## 2. 本轮新增/恢复的验证重点
 
-新增故障矩阵（`tests/test_local_http_provider.py`）：
+### 2.1 E2E 6 条（5 spec）
 
-| 场景 | 验证行为 |
+| 文件（用例数） | 覆盖 |
 |---|---|
-| SSE 工具调用 + 审批 | 真实 HTTP 请求带 `Authorization`/`model`/`stream`/工具 schema；`pendingApprovals` → `allow_once` → 工具执行 → 第二次请求带 tool message → 最终回答/展示卡/usage |
-| HTTP 500 后重试成功 | 同路由重试（`max_retries=1`），出现 `llm/retry`，最终成功 |
-| 瞬态 500 耗尽重试 → 回退 | 主路由失败后真实请求备用 provider，回答与 usage 来自备用路由 |
-| HTTP 401 终态错误 | 不触发回退；SSE `error` 为 `AUTH`、`retryable=false`；无 assistant 消息 |
-| 流已产生部分内容后断开 | 不回退（避免重复内容）；`STREAM_CLOSED`、`retryable=true`；保留 `interruptedDraft`；无 assistant 消息 |
-| 空流/无内容响应 | 判定为瞬态错误并回退成功 |
-| 流空闲超时 | 0.3s idle timeout → `TIMEOUT`、`retryable=true`；保留已输出片段，不挂起 |
-| 慢流运行中取消 | `cancel` 后 5s 内回到 idle；无 pending approval；保留中断片段；不泄漏后台 turn |
-| 上下文超限 | 400 context length → `CONTEXT_WINDOW_EXCEEDED`、`retryable=false`；无 assistant、无挂起 |
-| 输出上限 `length` | 保留部分回答；`turn/end` 为 `max-tokens`；下一轮可继续 |
-| `max_steps=1` | 工具执行后硬停：`turn/end` 为 `aborted`、不再发模型请求；用户可继续下一轮 |
+| `e2e/chat.spec.ts`（2） | ① 草稿换行/首条消息创建会话、GFM 表格/引用/Python 代码块高亮、代码复制（按钮状态 + 剪贴板）、侧栏标题、hash 刷新恢复、无 `img/script` 注入；② 脚本化首次 `POST /messages` 500 → toast“发送消息失败”/`E2E_SEND_FAILED`/可重试 → 草稿保留（无用户消息）→ 重试成功；随后运行错误 → toast“运行出错”/`fixture 模拟服务错误`/`SERVER` → 继续发送正常完成（期望 assistant 数递增） |
+| `e2e/interrupt.spec.ts`（1） | 慢流可见 → 停止生成 → 先等 `streaming-message` 消失 + 顶栏 idle（R2 严格模式竞态防护）→ 断言 `aria-label="已中断的回复（未完成）"` 与已输出文本 → 继续对话后中断回复仍保留 |
+| `e2e/approval.spec.ts`（1） | 同一会话内顺序覆盖：等待审批区（`save_note`、`非只读`、`幂等`、原始参数、等待审批状态、工具卡等待态）→ 允许一次 → “已保存。”→ 完成卡片展开（调用/结果/元数据/`saved: E2E 笔记`）；再次发起 → 拒绝 → “已拒绝保存。”→ `失败`/`APPROVAL_REJECTED`/`approval was rejected`，新卡片不出现 `saved: E2E 笔记` |
+| `e2e/shell.spec.ts`（1） | 深链 `#<sessionId>` 恢复；非法 hash → toast“未找到该会话”并安全回退；Ctrl+K 搜索焦点；超长标题侧栏边界；浅色主题切换、body 背景、代码块对比度与刷新持久化；390×844 下无横向溢出、手开抽屉焦点为 Radix 关闭按钮（V3 现状）且搜索未聚焦、Ctrl+K 打开抽屉并聚焦唯一搜索、移动端审批允许、Inspector 抽屉/任务 Tab/无溢出 |
+| `e2e/quality.spec.ts`（1） | 欢迎/对话/审批/运行状态四态 axe（`wcag2a`+`wcag2aa`，serious/critical=0）；欢迎页 3 条任务行/标题 <24px/无营销口号；无 `.brand-mark`/`.welcome-grid`、无渐变/旧金色 accent；空闲顶栏无 `role=status`/“空闲”/“事件”/“上下文”；`.composer-dock` 无“审批”；侧栏无“事件”/“无账号”；正常完成后顶栏仍安静、消息头无 Harness/“字符”计数；最后允许审批完成 |
 
-顺带修复：本地 `_error_payload` 的 `retryable` 原先漏了 `STREAM_CLOSED`，与重试/回退语义不一致；现统一使用 `DEFAULT_RETRYABLE_CODES`（`src/bookfriend/local/runtime.py`），并由上述断开测试断言。
+手开移动抽屉的焦点按 Lead 裁决保持现状（Radix 关闭按钮；只有 Ctrl+K 才聚焦搜索），E2E 按现状断言，未改生产。
 
-既有套件仍覆盖：压缩公式/触发/pending 预压缩/失败 warn 且 turn 继续、pinned brief/暖前缀/证据预算、工具输出预算/spill/超时/拒批、审批生命周期/取消/删除/关闭、SSE 有界队列/重放/snapshot、Host/Origin/body 安全、崩溃修复/中断草稿/坏文件/标题、子代理与 jobs、instructions 加载、配置 fail-fast。
+### 2.2 R2 `eventCount=P` / 双水位 / 刷新守卫
 
-前端测试覆盖（界面重做后）：`frontend/src/**/*.test.{ts,tsx}` 共 15 个文件 67 个测试——流协议/reducer、API 错误归一、格式化/消息辅助、Markdown 安全（XSS 语料、URL 白名单、远程图片不加载、代码复制）、工具卡 5 种视图/截断/自动展开折叠、审批区（busy/去重/多审批/空态）、Composer（IME/Enter/Shift/Ctrl/排队/恢复/禁用原因）、PendingInputsBar、Sidebar（搜索/分组/菜单/空错态/无事件计数）、Topbar（仅动态状态/排队/菜单/禁用压缩，空闲无状态行）、Inspector（概览/标签/终止确认/子代理/健康错误）、子代理对话框、Thread（新欢迎页/错误/流式抑制/中断/200 条窗口）。`frontend/e2e/*.spec.ts` 共 13 个 Playwright 测试：迟到草稿→GFM/代码复制→刷新恢复、错误后继续、流式取消→中断→继续、审批允许/拒绝、搜索/复制 ID/删除/失效深链、超长标题侧栏布局、移动端抽屉/审批/Inspector/无横向溢出、浅色主题、axe 扫描（欢迎/对话/审批/Inspector）与跳转链接/建议填充、以及新增 `tone.spec.ts`（首屏非营销页、无渐变/旧金色、空闲无常驻遥测/口号、消息头无品牌/字符计数）。E2E fixture 使用真实 FastAPI + `LocalRuntime` + SSE + 审批 broker，仅替换脚本化 LLM；不使用真实付费 API。
+- 后端 snapshot：`eventCount=P` 是已发布并反映进 `messages`/`presentations`/`usage`/`interruptedDraft`/`updatedAt`/`title` 的事件前缀长度；提交与 runtime listener 之间的窗口可暂时小于 `session.seq`，静止后相等；视图不把未发布事件混入消息。`streamSeq=V` 是事件/帧/状态/`liveText` 同锁发布的一致水位；SSE 仅发送 `seq > snapshot.streamSeq` 的帧；不新增 `eventSeq` 字段（旧 v1 的 `eventCount + eventSeq` 双字段方案放弃）。
+- 前端 `threadReducer`：维护 `streamSeq`（已应用帧最高 seq）与 `viewSeq`（最近采纳视图的 `streamSeq`）两水位做刷新守卫——`refresh` 旧于 `viewSeq` 丢弃；领先于 `streamSeq` 时采用其 `liveText` 并抬升两水位；本地帧领先时保留本地 live 文本、仅采纳视图字段并推进 `viewSeq`；`snapshot` 重置 `liveText` 并初始化两水位。覆盖：`tests/test_local_view_model.py`（前缀/重复读取/静态视图/`eventCount`）、`tests/test_local_http_sse.py`（真实 SSE/snapshot/重连）、`frontend/tests/lib/threadReducer.test.ts`、`AppFlows.test.tsx`、`e2e/chat.spec.ts` / `interrupt.spec.ts` 的刷新与中断续聊。
+- 旧 `projection` 模块与相关测试已移除；读模型改为 `SessionSurface` + `session/views.py`，事件载荷在 `session/payloads.py`。
 
-## 2. 真实模型与真实浏览器验收
+### 2.3 其他回归（本轮确认）
+
+- Python 65：事件/修复/恢复、压缩不变量、Agent 生命周期、LLM 韧性/错误映射、工具审批/预算、本地 HTTP/SSE（真实 uvicorn/审批/重连/水位）、安全（loopback/跨站/静态资源/顶层导航）、编排（jobs/subagent）、视图字段、构建产物/契约标记、harness 边界、标准/配置。
+- 旧 oracle 646（过滤 6 模块）通过，仅归档参考；`ruff`、`compileall` 通过。
+- 前端 46 例 10 连跑、E2E 10 连跑、lint/typecheck/format/build 全绿；web 与 baseline-v8 逐字节一致；E2E 未改变构建产物。
+
+## 3. 真实模型/浏览器验收状态（当前）
+
+当前构建（T3-P3/V8 基线，Python 65 / Vitest 46 / E2E 6）**未重跑真实付费模型验收**；自动 E2E 使用脚本化 fixture LLM + 真实 Chrome/Chromium。2026-12-19 早期界面“去 AI 味”重做阶段（R2/F2/F3/B1/B2 及当前构建之前）的真实 MiMo/DeepSeek + Chrome 逐项验收记录完整保留在**附录 A：早期真实模型 / 真实浏览器验收（历史，非当前构建）**；其中旧 684/67/13、旧测试名与旧 e2e 用例属于当时状态，已淘汰，不作为当前基线。7 张截图保留在 `docs/screenshots/`（历史）。
+
+## 4. 明确未覆盖 / 边界与风险
+
+- **远端 CI 未实跑**：`python-ci.yml` 新增 `e2e` job 仅本地做 YAML 解析与等价命令验证；Ubuntu + Python 3.12 首次运行（依赖安装、Chromium `--with-deps`、Playwright 版本/浏览器缓存、E2E 时序）是已知首跑风险；本地为 Windows + Python 3.13 + Node 24，Chrome 实测通过。
+- **Chromium 通道**：本地 10 连跑使用系统 Chrome；另以 Playwright Chromium（`chromium-1260`）跑通 6/6 一次（20.6s），验证了 `PLAYWRIGHT_CHANNEL=chromium` 配置路径。CI 首次运行仍需在 Ubuntu 上完成 Chromium 安装/启动/E2E 时序与报告上传的实际验证；系统 Chrome 与 Playwright Chromium 的版本/字体差异可能影响布局与 axe 结果，需首跑确认。
+- **E2E 已知缺口**：3s 首帧回退与导航取消分支（仅 Vitest 覆盖，E2E 断言的是失败草稿保留/重试与运行错误继续）；200 条历史窗口渲染与“显示更早消息”DOM 交互；跳转链接/地标等旧 `a11y.spec.ts` 细项；浅色/移动端 axe 未扫描（axe 仅 4 个深色状态）；未测多浏览器/多视口矩阵；单 worker、顺序执行。
+- **E2E fixture 临时目录清理为尽力而为（非阻断）**：独立临时目录（`bookfriend-e2e-*`）；正常退出尽力清理，异常/强杀/超时可能残留 OS temp。V8 在 Windows 10 连跑/Chromium 后观察到 11 个残留（约 6 文件≈49 KB/个），已清理；不写仓库/`.env`/`data`、隔离成立、非产品/安全；CI Linux 清理行为未验证；可安全手动删除 `%TEMP%\bookfriend-e2e-*`。
+- **真实模型路径未在本轮重跑**：真实 MiMo/DeepSeek、Anthropic/OpenAI Responses 联网、真实压缩/failure/fallback 等以早期历史记录（附录 A）与 fake transport/本机回环测试为准；真实 provider 偶发失败仍可能发生。
+- **测试预算**：E2E spec 365/450 LOC；fixture/helpers 351 行单独报告；前端 Vitest 46 例/1,985 LOC（余 15）、support 498/500（余 2）；后续补测需置换或申请预算。
+- **旧套件归档**：旧 oracle 位于仓库外临时目录，包含 646 过滤后通过例与 6 个因移除 projection API 无法收集的模块；不作为当前门禁，不随仓库提交。
+- **前端/产品边界**：无会话重命名/PATCH、无 job 输出/退出码读取、子代理只读快照无实时流、实时 reasoning 增量不显示、Markdown 远程图片仅链接、SSE 断线窗口快速错误帧不重放、仅中文、单包约 850 KB；详见 `frontend/README.md`。
+- **`request/context` 非 None / 审批 cancelled·unavailable**：由 Batch B/既有测试与归档探针覆盖（见 V7 报告）；当前 65 例中审批错误路径由 `test_tools_approval_budget.py`/`test_local_http_sse.py` 覆盖。
+
+## 5. 性能基线（历史本机观测）
+
+环境：Windows 本机、Python 3.13、本地磁盘、单次观测；用于发现数量级问题，不是严格 benchmark。旧 `test_local_scale.py` 已淘汰，以下 10k/50k 事件数据为历史观测，当前未作为门禁复测：
+
+| 规模 | 文件 | 启动 | 首次 list | 缓存 list | 首次 session 视图 | 缓存视图 | 追加 1 事件后重算 | 初始 SSE snapshot |
+|---|---|---|---|---|---|---|---|---|
+| 10,000 事件 / 1 会话 | 1.8 MiB | 0.16s | 0.18s | <0.001s | 0.42s | 0.001s | 0.010s | 0.93 MiB |
+| 50,000 事件 / 1 会话 | 9.1 MiB | 0.97s | 0.88s | <0.001s | 1.98s | 0.003s | 0.075s | 4.70 MiB |
+
+结论：**snapshot 是全量历史视图，没有分页**；事件继续增长时首次连接/重连的 JSON 与重算成本线性上升，这是当前本地单用户实现的规模边界，长文本 domain 应通过压缩/工具输出落盘/按需读取控制事件与上下文规模。当前前端构建体积：JS 850.19 KB（gzip 258.71 KB）、CSS 46.31 KB（gzip 9.99 KB）；无远程字体/CDN/分析脚本；未测 LCP/INP。
+
+## 6. 复现方式
+
+自动检查（不需要密钥）：
+
+```bash
+python -m pytest tests -q
+ruff check src/bookfriend tests
+python -m compileall -q src tests
+
+cd frontend
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm format:check
+pnpm build
+pnpm e2e
+```
+
+E2E 本地默认使用系统 Chrome；如使用 Playwright Chromium/CI 等价方式：`pnpm exec playwright install --with-deps chromium` 后 `PLAYWRIGHT_CHANNEL=chromium pnpm e2e`（Windows 本地 `--with-deps` 不适用，仅 `playwright install chromium`）。`pnpm e2e` 会启动 `e2e/fixture_server.py`（真实 `LocalRuntime`/SSE/审批 broker + 脚本化 LLM，独立临时数据目录；正常退出尽力清理，异常/强杀/超时可能残留 OS temp `bookfriend-e2e-*`），端口由 `E2E_PORT` 控制（默认 8231），失败时在 `frontend/playwright-report`、`frontend/test-results` 留下报告/轨迹（已 gitignore）。
+
+真实模型/浏览器验收需要本地配置 `.env`（模型能力、密钥与真实窗口/输出上限），手工运行；本项目按约定**不在自动测试中调用真实付费 API**，也不提交 `.env`、密钥或 `data/`。
+
+---
+
+## 附录 A：早期真实模型 / 真实浏览器验收（历史，非当前构建）
+
+> **历史说明**：本附录恢复自 baseline-v8（2026-12-19 早期界面“去 AI 味”重做阶段）的验证记录，对应 **R2/F2/F3/B1/B2 及当前构建之前**的构建与旧测试套件；**不是当前验收**，也不并入当前 65/46/6 门禁。以下旧数据、日期、截图引用与观察按当时原文保留；当时的旧套件规模（684 Python / 67 Vitest / 13 E2E）、旧测试名与旧 e2e 用例（如 `e2e/sessions.spec.ts`）均已随旧套件淘汰。当前自动基线见 §1，当前真实模型状态见 §3，当前缺口见 §4。真实密钥/`.env` 未打印、未提交；以下临时脚本不进入自动测试。
+
+### A.1 真实模型与真实浏览器验收（早期）
 
 环境：用户提供的真实 MiMo/DeepSeek 密钥写入本地 `.env`（`.gitignore`，未打印、未提交）；真实聊天模型为 `mimo-v2.6-flash`（Chat Completions，窗口 1,048,576，输出上限 65,536），备用为 `deepseek-flash`（`https://api.deepseek.com`）。验收用临时脚本，不进自动测试；自动测试仍只用 scripted/fake 与本机假 HTTP provider。以下为实际观察结果。
 
-下表中 harness/API 结果仍然有效；其中“真实浏览器审批（Chrome CDP）”一行记录的是**前端重构前的手写网页壳**。新前端工作台的真实 Chrome/真实模型验收见 2.1。
+下表中 harness/API 结果为当时记录；其中“真实浏览器审批（Chrome CDP）”一行记录的是**前端重构前的手写网页壳**。新前端工作台的真实 Chrome/真实模型验收见 A.2。
 
 | 场景 | 实际结果 |
 |---|---|
@@ -70,9 +136,9 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && p
 - 真实压缩还观察到：若首条用户消息本身就远大于声明窗口，没有可压缩的既有历史，预压缩不会截断该消息；请求仍会发出，是否报错取决于 provider 的真实窗口。这是边界，不是自动截断。
 - 消息 `source.provider` 记录的是带协议的内部路由 id（如 `mimo-chat`、`deepseek-chat`），不是 `.env` 里的裸 provider 名；这是路由隔离（provider+protocol）的实现结果。
 
-### 2.1 界面“去 AI 味”重做后的真实模型 / Chrome 复验（2026-12-19）
+### A.2 界面“去 AI 味”重做后的真实模型 / Chrome 复验（2026-12-19）
 
-环境与方式：同一份本地 `.env`（MiMo `mimo-v2.6-flash` 为主路由、DeepSeek `deepseek-flash` 备用，密钥未打印/提交）；临时脚本用 `LocalSettings.from_env()` 构建真实 `LocalRuntime`，只附加一个临时的 `save_note` 非只读 domain 工具（进程内记录；调用参数/结果遵循仓库工具契约），由 FastAPI 托管本轮最终构建产物（`frontend` 重做并重建后），Chrome 由 Playwright 驱动（桌面 1440×900、移动 390×844），使用全新临时数据目录。脚本、临时数据与 `.env` 均不进入仓库或自动测试。本轮验证针对上面的界面重做，**上一版（墨绿/金色界面）2.1 记录与截图已由本节替换**；此前发现并修复的长标题侧栏溢出仍由 `e2e/sessions.spec.ts` 回归覆盖。以下为实际观察：
+环境与方式：同一份本地 `.env`（MiMo `mimo-v2.6-flash` 为主路由、DeepSeek `deepseek-flash` 备用，密钥未打印/提交）；临时脚本用 `LocalSettings.from_env()` 构建真实 `LocalRuntime`，只附加一个临时的 `save_note` 非只读 domain 工具（进程内记录；调用参数/结果遵循仓库工具契约），由 FastAPI 托管**当时**最终构建产物（`frontend` 重做并重建后；非当前构建），Chrome 由 Playwright 驱动（桌面 1440×900、移动 390×844），使用全新临时数据目录。脚本、临时数据与 `.env` 均不进入仓库或自动测试。当时验证针对上面的界面重做，**上一版（墨绿/金色界面）的 2.1 记录与截图已由本节替换**；此前发现并修复的长标题侧栏溢出在当时由旧 `e2e/sessions.spec.ts` 回归覆盖（该旧用例已随旧套件淘汰；当前长标题/移动布局由 `e2e/shell.spec.ts` 与组件测试覆盖）。以下为当时实际观察：
 
 | 场景 | 实际结果 |
 |---|---|
@@ -82,70 +148,21 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && p
 | 真实取消 + 中断 + 继续（桌面） | 约 500 字散文请求；模型先消耗大量 reasoning，**55.62s** 后出现可见流式文本；点击“停止生成”后 **138ms** 出现“已中断的回复（未完成）”，折叠思考过程并保留已输出正文；`assistant.interrupted=[false,false,true]`、`pendingApprovals=0`、`interruptedDraft=null`、`status=idle`。随后发送“请用一句话总结你刚才写的内容。”正常完成，中断消息仍保留（`interruptedStillShown=1`）；累计 usage `calls=2, total=13213`。控制台/页面错误 0。 |
 | 全局控制台/布局 | 桌面与移动 context 的 console/page error 均为 0（`consoleErrors=[]`、`mobileConsoleErrors=[]`）；移动端审批与对话横向溢出均为 0；Inspector 完整显示模型/路由、会话、上下文与压缩设置、usage、熔断与指令文件；深浅主题与代码块对比度正常；axe 扫描 serious/critical = 0。 |
 
-截图（真实 Chrome + 上述真实模型会话，存于 `docs/screenshots/`，均为本轮最终构建产物）：
+截图（真实 Chrome + 上述真实模型会话，存于 `docs/screenshots/`，均为当时（2026-12-19 早期重做阶段）构建产物；非当前构建逐像素截图）：
 
 - `desktop-welcome-dark.png`：全新数据目录的空状态首屏。
 - `desktop-chat-dark.png` / `desktop-light.png` / `mobile-chat.png`：同一真实短 Markdown 会话的深色、浅色与移动端视图。
 - `desktop-approval-dark.png` / `mobile-approval.png`：同一真实 `save_note` 待审批会话的桌面与移动端视图（拍于允许之前）。
 - `desktop-inspector.png`：该 Markdown 会话的运行状态面板。
 
-观察：MiMo 在真实调用中会把较长的分析性文字输出到 reasoning 块和/或可见文本里（本轮短 Markdown 请求的折叠思考过程含额外代码；审批后最终可见文本末尾为“已保存”并夹带模型自己的分析句）。UI 将 `reasoning` 块折叠为“思考过程”（不再显示字符数），对正常文本按 Markdown 渲染；折叠区的代码块/列表仍在 DOM 中，自动测试与统计时需区分可见回答与折叠内容。长 reasoning 会显著延迟可见正文出现（取消场景 55.62s 才看到流式正文）；这是 provider 输出行为，不是前端丢弃消息。取消/关闭时若尚无任何可见内容，仍不产生中断消息（见已知边界）。自动测试继续使用确定性 fixture，不把随机模型输出纳入断言。
+观察：MiMo 在真实调用中会把较长的分析性文字输出到 reasoning 块和/或可见文本里（本次短 Markdown 请求的折叠思考过程含额外代码；审批后最终可见文本末尾为“已保存”并夹带模型自己的分析句）。UI 将 `reasoning` 块折叠为“思考过程”（不再显示字符数），对正常文本按 Markdown 渲染；折叠区的代码块/列表仍在 DOM 中，自动测试与统计时需区分可见回答与折叠内容。长 reasoning 会显著延迟可见正文出现（取消场景 55.62s 才看到流式正文）；这是 provider 输出行为，不是前端丢弃消息。取消/关闭时若尚无任何可见内容，仍不产生中断消息（见已知边界）。自动测试继续使用确定性 fixture，不把随机模型输出纳入断言。
 
-### 2.2 手动试用发现并修复：跨站顶层链接被拦截（2026-12-19）
+### A.3 手动试用发现并修复：跨站顶层链接被拦截（2026-12-19）
 
 启动默认配置服务供网页试用后，从外部页面点击 `http://127.0.0.1:8000` 链接时浏览器收到 `403 CROSS_SITE_BLOCKED`（JSON：`cross-site requests are not allowed`）。原因是安全中间件原先对所有带 `Sec-Fetch-Site: same-site/cross-site` 的请求一律拒绝，没有区分“跨站 API/表单/子资源”与“用户点击链接打开的顶层页面导航”：链接点击会带 `Sec-Fetch-Site: cross-site`（或同站不同端口的 `same-site`）+ `Sec-Fetch-Mode: navigate` + `Sec-Fetch-Dest: document`，而直接粘贴地址/刷新带 `none`，所以此前自动 E2E 与手工直连没有暴露。
 
 修复与验证：
 
 - 中间件仅对 **非 `/api` 路径的 `GET`/`HEAD` 顶层文档导航**（`Sec-Fetch-Mode: navigate` + `Sec-Fetch-Dest: document`）放行；`/` 的 HTML 响应增加 `X-Frame-Options: DENY` 与 `Content-Security-Policy: frame-ancestors 'none'`。跨站 API、跨站表单 POST、iframe 嵌套（`Sec-Fetch-Dest: iframe`）与子资源加载（`script`/`no-cors` 等）仍返回 403；`Origin`/Host 检查不变。
-- 新增回归测试 `tests/test_local_security.py::test_cross_site_top_level_navigation_is_allowed_but_actions_remain_blocked`（覆盖放行、API、表单、iframe、子资源、非法 Origin 与安全响应头）；`tests/test_local_security.py` 7 passed，Python 全量 `684 passed`（40.07s），`ruff check`、`compileall` 通过。
+- 新增回归测试 `tests/test_local_security.py::test_cross_site_top_level_navigation_is_allowed_but_actions_remain_blocked`（覆盖放行、API、表单、iframe、子资源、非法 Origin 与安全响应头；该覆盖仍在当前 `tests/test_local_security.py` 中，当前用例名为 `test_cross_site_top_level_navigation_allowed_but_actions_remain_blocked`）；当时 `tests/test_local_security.py` 7 passed、Python 全量 `684 passed`（40.07s；**当时旧套件**，已淘汰），`ruff check`、`compileall` 通过。
 - 对运行中的默认服务用 `curl` 复验：跨站顶层导航请求 `/` 返回 `200 text/html`（带 `x-frame-options: DENY`、`content-security-policy: frame-ancestors 'none'`），同一组导航头请求 `/api/sessions` 仍返回 `403 CROSS_SITE_BLOCKED`，普通 `/api/health` 返回 200。修复后重启服务，默认入口仍为 `http://127.0.0.1:8000`。
-
-## 3. 性能基线
-
-环境：Windows 本机、Python 3.13、本地磁盘、单次观测；用于发现数量级问题，不是严格 benchmark。合成会话事件由 `test_local_scale.py` 同款结构生成（每轮 user/assistant/tool call/tool result）。
-
-| 规模 | 文件 | 启动 | 首次 list | 缓存 list | 首次 session 视图 | 缓存视图 | 追加 1 事件后重算 | 初始 SSE snapshot |
-|---|---|---|---|---|---|---|---|---|
-| 10,000 事件 / 1 会话 | 1.8 MiB | 0.16s | 0.18s | <0.001s | 0.42s | 0.001s | 0.010s | 0.93 MiB |
-| 50,000 事件 / 1 会话 | 9.1 MiB | 0.97s | 0.88s | <0.001s | 1.98s | 0.003s | 0.075s | 4.70 MiB |
-| 100 会话 × 100 事件 | 1.8 MiB 总 | 0.23s | 0.195s | <0.001s | 0.003s（单会话） | — | — | — |
-| 200 会话 × 50 事件 | 1.8 MiB 总 | 0.23s | 0.205s | <0.001s | 0.004s | — | — | — |
-| 1000 会话 × 10 事件 | 2.3 MiB 总 | 0.56s | 0.509s | <0.001s | 0.001s | — | — | — |
-
-结论：10k 事件在本地“首次读毫秒级到亚秒级、缓存读亚毫秒级”；50k 事件首读约 2s、snapshot 约 4.7MiB。**snapshot 是全量历史视图，没有分页**；事件继续增长时首次连接/重连的 JSON 与重算成本会线性上升，这是当前本地单用户实现的规模边界，长文本 domain 应通过压缩/工具输出落盘/按需读取控制事件与上下文规模。`tests/test_local_scale.py` 对 10k 事件设了宽松预算（启动/列表/首读/重算均 <5s，缓存读 <0.1s，snapshot <4MiB）。
-
-前端构建体积（2026-12-19 界面重做后实测）：JS 844.83 KB（gzip 257.04 KB），CSS 46.54 KB（gzip 10.04 KB）；无远程字体、CDN 或分析脚本。未单独测 LCP/INP 等浏览器性能指标，不作数值宣称；长会话通过 200 条消息窗口、`memo` 消息项与合流刷新控制渲染与请求成本。
-
-## 4. 明确未覆盖 / 边界
-
-- **真实 Anthropic Messages / OpenAI Responses 未联网验证**：没有对应真实密钥。两套 adapter 有 fake transport 测试，本地配置与路由支持这两种协议；真实联网证据只在 MiMo/DeepSeek 的 Chat Completions 上取得。
-- **长文本 domain 未做**：文本源、切块、检索、引用/证据、阅读器视图不在本轮；本轮只交付通用机制（工具契约、输出预算/spill、证据/暖前缀、压缩、恢复、SSE、安全）。
-- **声明窗口不是本地硬拦截**：`W_eff`/`T` 驱动压缩与视图，但不会在发送前拒绝一条超过窗口的单个消息；provider 真实窗口更大时可能成功，更小时返回 `CONTEXT_WINDOW_EXCEEDED`。超限错误路径已测，但单条超大消息不会自动截断。
-- **真实 provider 偶发失败**：见第 2 节；错误分类、重试、回退、中断与保留草稿由脚本/本机 HTTP 测试覆盖，但不保证外部 provider 永远可用。失败轮不自动重放；排队输入保留为 pending，需显式 resume。
-- **摘要失败是 warning，不是 turn 失败**：默认摘要上限是模型输出上限；调得过小（对推理模型）会在 `compaction/end` 记录错误并继续当前 turn，不自动换更小预算重试。
-- **`max_steps`** 是硬护栏：到点直接中止 turn（`turn/end` 为 `aborted`），不会给模型最后一次无工具收尾机会；已执行的工具结果保留，用户可继续下一轮。**`max-tokens`** 会保留部分 assistant 消息并结束该 turn，不自动续写。两者均有测试。
-- **编排边界**：本地不内置后台任务生产者；`jobs` 需 domain/上层经 `runtime.jobs.start` 启动。网页里子代理记录是只读快照，不支持对子会话直接输入或继续。
-- **规模边界**：见第 3 节；全量 snapshot 无分页，事件无上限清理（应通过压缩工具输出落盘等保持在合理量级）。
-- **前端边界**（详见 [frontend/README.md](../frontend/README.md)）：后端无会话重命名/PATCH、job 输出/退出码读取接口，因此前端不提供改名与完整任务输出；只读子代理记录为打开时快照、无子代理实时流；实时 `reasoning` 增量不显示，只显示落盘后的思考过程；Markdown 远程图片只渲染为链接、不自动加载；SSE 断开期间禁止发送，但断线窗口内服务端快速错误帧不会在重连快照中重放；仅中文界面；单一依赖包约 845 KB（gzip ~257 KB），未做路由拆包；界面为本地工具语境的中性配色/单强调色，未做多语言/主题扩展（仅深/浅两套）。
-- **真实模型输出边界**：MiMo 可能输出冗长分析性文字或 reasoning 块（UI 会折叠 reasoning 块），且长 reasoning 会显著延迟可见文本出现；取消时若尚无可见内容则不产生中断消息（见 2.1）。这些属于 provider 行为与“只保留可展示半成品”的语义，不是前端丢消息。
-
-## 5. 复现方式
-
-自动检查（不需要密钥）：
-
-```bash
-python -m pytest tests -q
-ruff check src/bookfriend tests
-python -m compileall -q src tests
-
-cd frontend
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm format:check
-pnpm build
-pnpm e2e
-```
-
-真实模型/浏览器验收需要本地配置 `.env`（模型能力、密钥与真实窗口/输出上限），手工运行；本项目按约定**不在自动测试中调用真实付费 API**，也不提交 `.env`、密钥或 `data/`。本轮真实验收使用临时脚本（真实模型/Chrome）完成，结果记录在第 2 节与 2.1；真实失败路径的确定性回归由 `tests/test_local_http_provider.py` 与前端 fixture E2E 承担。

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -12,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 import uvicorn
+from fastapi.responses import JSONResponse
 
 from bookfriend.harness.domain import DomainPack
 from bookfriend.harness.llm import (
@@ -28,13 +30,13 @@ from bookfriend.harness.llm import (
     Route,
     RoutePlan,
     Stop,
+    TextBlock,
     TextDelta,
     TokenUsage,
     ToolCallDelta,
     ToolCalls,
     UsageChunk,
 )
-from bookfriend.harness.llm import TextBlock
 from bookfriend.harness.tools import (
     GenericCallView,
     GenericResultView,
@@ -47,6 +49,10 @@ from bookfriend.local.server import create_app
 
 PROVIDER = "fixture"
 MODEL = "fixture-markdown"
+FAIL_FIRST_SEND = "请模拟发送失败"
+ERROR_TRIGGER = "请触发运行错误"
+SLOW_TRIGGER = "请慢一点"
+TOOL_TRIGGER = "保存一条笔记"
 
 
 def _markdown_reply(user_text: str) -> str:
@@ -77,18 +83,17 @@ print(greet("Local Harness"))
 """
 
 
-def _usage(prompt: int = 42, completion: int = 24) -> TokenUsage:
-    return TokenUsage(input_tokens=prompt, output_tokens=completion)
+def _usage() -> TokenUsage:
+    return TokenUsage(input_tokens=42, output_tokens=24)
 
 
 def _text_script(text: str) -> Iterator[object]:
     yield BlockStart(index=0, block_type="text")
-    midpoint = max(1, len(text) // 3)
-    yield TextDelta(index=0, text=text[:midpoint])
-    time.sleep(0.04)
-    yield TextDelta(index=0, text=text[midpoint : midpoint * 2])
-    time.sleep(0.04)
-    yield TextDelta(index=0, text=text[midpoint * 2 :])
+    third = max(1, len(text) // 3)
+    for chunk in (text[:third], text[third : third * 2], text[third * 2 :]):
+        yield TextDelta(index=0, text=chunk)
+        if chunk:
+            time.sleep(0.03)
     yield UsageChunk(_usage())
     yield FinishChunk(Stop())
 
@@ -114,8 +119,7 @@ class FixtureAdapter(LlmAdapter):
         if not messages:
             return "", False, False
         last = messages[-1]
-        role = getattr(last, "role", "")
-        if role == "tool":
+        if getattr(last, "role", "") == "tool":
             return "", True, bool(getattr(last, "is_error", False))
         for message in reversed(messages):
             if getattr(message, "role", "") != "user":
@@ -134,16 +138,16 @@ class FixtureAdapter(LlmAdapter):
             yield from _text_script("已拒绝保存。" if tool_error else "已保存。")
             return
         lowered = text.lower()
-        if "错误" in text or "error" in lowered:
+        if ERROR_TRIGGER in text or "error" in lowered:
             yield FinishChunk(Error(LlmFailure(message="fixture 模拟服务错误", code="SERVER")))
             return
-        if "慢" in text or "slow" in lowered:
+        if SLOW_TRIGGER in text or "slow" in lowered:
             yield BlockStart(index=0, block_type="text")
             yield TextDelta(index=0, text="正在慢慢起草一段回复，等待用户停止")
             if options.cancel is not None:
                 options.cancel.wait(15.0)
             return
-        if "保存" in text or "笔记" in text or "tool" in lowered:
+        if TOOL_TRIGGER in text or "tool" in lowered:
             call_id = f"call-{uuid.uuid4().hex[:10]}"
             yield BlockStart(index=0, block_type="tool-call")
             yield ToolCallDelta(
@@ -168,10 +172,7 @@ def _save_note_tool() -> ToolDefinition:
         return GenericCallView(title="保存笔记", kind="edit", raw_input=args)
 
     def present_result(_args, value):
-        return GenericResultView(
-            title="已保存",
-            content=(TextBlock(f"saved: {value['text']}"),),
-        )
+        return GenericResultView(title="已保存", content=(TextBlock(f"saved: {value['text']}"),))
 
     return ToolDefinition(
         name="save_note",
@@ -200,6 +201,53 @@ def _save_note_tool() -> ToolDefinition:
     )
 
 
+class FailFirstSend:
+    """Reject the first scripted send once so the browser draft/retry path is exercised."""
+
+    def __init__(self, app: object) -> None:
+        self.app = app
+        self.failed = False
+
+    async def __call__(self, scope, receive, send) -> None:
+        if (
+            scope.get("type") == "http"
+            and scope.get("method") == "POST"
+            and scope.get("path", "").endswith("/messages")
+        ):
+            body = b""
+            while True:
+                message = await receive()
+                body += message.get("body", b"")
+                if not message.get("more_body", False):
+                    break
+            if not self.failed and FAIL_FIRST_SEND in body.decode("utf-8", "ignore"):
+                self.failed = True
+                response = JSONResponse(
+                    {
+                        "error": {
+                            "code": "E2E_SEND_FAILED",
+                            "message": "fixture 模拟发送错误",
+                            "retryable": True,
+                        }
+                    },
+                    status_code=500,
+                )
+                await response(scope, receive, send)
+                return
+            sent = False
+
+            async def replay():
+                nonlocal sent
+                if sent:
+                    return {"type": "http.disconnect"}
+                sent = True
+                return {"type": "http.request", "body": body, "more_body": False}
+
+            await self.app(scope, replay, send)
+            return
+        await self.app(scope, receive, send)
+
+
 def build_runtime(data_dir: Path) -> LocalRuntime:
     settings = LocalSettings(
         data_dir=data_dir,
@@ -217,9 +265,8 @@ def build_runtime(data_dir: Path) -> LocalRuntime:
             timeout_max_retries=0,
         ),
     )
-    adapter = FixtureAdapter()
     llm = LlmRuntime()
-    llm.register_adapter([PROVIDER], adapter)
+    llm.register_adapter([PROVIDER], FixtureAdapter())
     return LocalRuntime(
         settings,
         llm=llm,
@@ -229,17 +276,17 @@ def build_runtime(data_dir: Path) -> LocalRuntime:
 
 
 def main() -> None:
-    port = int(os.environ.get("E2E_PORT", "8123"))
-    data_dir = Path(
-        os.environ.get("E2E_DATA_DIR")
-        or tempfile.mkdtemp(prefix="bookfriend-e2e-")
-    )
+    port = int(os.environ.get("E2E_PORT", "8231"))
+    configured = os.environ.get("E2E_DATA_DIR")
+    data_dir = Path(configured) if configured else Path(tempfile.mkdtemp(prefix="bookfriend-e2e-"))
     runtime = build_runtime(data_dir)
-    app = create_app(runtime)
+    app = FailFirstSend(create_app(runtime))
     try:
         uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
     finally:
         runtime.close()
+        if not configured:
+            shutil.rmtree(data_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

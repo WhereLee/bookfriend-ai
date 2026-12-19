@@ -15,13 +15,16 @@ from ..harness.agent import (
     AgentOptions,
     new_user_message,
 )
-from ..harness.agent.errors import AgentError
+from ..harness.agent.errors import (
+    AgentBusyError,
+    AgentError,
+    CompactionEngineMissingError,
+)
 from ..harness.compaction import (
     BasicCompactionEngine,
     CompactSpec,
     CompactionError,
     LlmSummarizer,
-    ManualCompactionError,
 )
 from ..harness.context import SystemPrompt
 from ..harness.domain import DomainPack, DomainPackRegistry
@@ -59,6 +62,7 @@ from ..harness.meter import TokenMeter
 from ..harness.session import (
     JsonlSessionPersistence,
     SessionHeader,
+    SessionStat,
     now_ms,
 )
 from ..harness.session.jsonl import JsonlSessionHandle
@@ -67,6 +71,12 @@ from ..harness.session.titles import (
     title_from_events,
 )
 from ..harness.session.types import SessionNotFoundError
+from ..harness.session.views import (
+    annotate_interrupted_messages,
+    interrupted_draft_from_events,
+    presentations_from_events,
+    usage_from_events,
+)
 from ..harness.subagent import SubagentRuntime, register_subagent_tools
 from ..harness.tools import (
     ApprovalProvider,
@@ -82,12 +92,6 @@ from .config import (
     ModelEndpoint,
     UNTRUSTED_CONTENT_SECTION,
 )
-from .presentation import (
-    annotate_interrupted_messages,
-    interrupted_draft_from_events,
-    presentations_from_events,
-    usage_from_events,
-)
 from .errors import (
     CompactionFailureError,
     CompactionUnavailableError,
@@ -96,6 +100,10 @@ from .errors import (
     ModelNotConfiguredError,
     PendingInputsError,
     SessionBusyError,
+    compaction_error,
+    compaction_error_code,
+    job_error_code,
+    sse_error_payload,
 )
 
 log = logging.getLogger(__name__)
@@ -130,6 +138,7 @@ class _SessionState:
     view_presentations: list[dict[str, Any]] | None = None
     view_usage: dict[str, Any] | None = None
     view_draft: dict[str, Any] | None = None
+    published_event_count: int = 0
 
 
 def _build_adapter(
@@ -264,58 +273,84 @@ def _blocks_text(blocks: Any) -> str:
 
 def _error_payload(session_id: str, error: BaseException | None) -> dict[str, Any]:
     if error is None:
-        return {
-            "type": "error",
-            "sessionId": session_id,
-            "code": "UNKNOWN",
-            "message": "unknown error",
-            "retryable": False,
-            "severity": "error",
-        }
+        return sse_error_payload(session_id, "UNKNOWN", "unknown error")
     if isinstance(error, LocalError):
-        return {
-            "type": "error",
-            "sessionId": session_id,
-            "code": error.code,
-            "message": str(error),
-            "retryable": error.retryable,
-            "severity": "error",
-        }
+        return sse_error_payload(
+            session_id,
+            error.code,
+            str(error),
+            retryable=error.retryable,
+        )
     if isinstance(error, LlmError):
-        return {
-            "type": "error",
-            "sessionId": session_id,
-            "code": error.failure.code or "LLM_ERROR",
-            "message": str(error) or error.failure.message,
-            "retryable": error.failure.code in DEFAULT_RETRYABLE_CODES,
-            "severity": "error",
-        }
+        return sse_error_payload(
+            session_id,
+            error.failure.code or "LLM_ERROR",
+            str(error) or error.failure.message,
+            retryable=error.failure.code in DEFAULT_RETRYABLE_CODES,
+        )
     if isinstance(error, CompactionError):
-        code = error.code if isinstance(error.code, str) else "summary"
-        mapped = {
-            "summary": ("COMPACTION_SUMMARY_FAILED", 502, True),
-            "cancelled": ("COMPACTION_CANCELLED", 409, True),
-            "busy": ("AGENT_BUSY", 409, True),
-            "changed": ("COMPACTION_CHANGED", 409, True),
-            "commit": ("COMPACTION_CHANGED", 409, True),
-            "persistence": ("COMPACTION_PERSISTENCE_FAILED", 503, True),
-        }.get(code, ("COMPACTION_SUMMARY_FAILED", 502, True))
-        return {
-            "type": "error",
-            "sessionId": session_id,
-            "code": mapped[0],
-            "message": str(error) or "compaction failed",
-            "retryable": mapped[2],
-            "severity": "error",
-        }
+        return sse_error_payload(
+            session_id,
+            compaction_error_code(error.code),
+            str(error) or "compaction failed",
+        )
     code = getattr(error, "code", None)
+    return sse_error_payload(
+        session_id,
+        code if isinstance(code, str) and code else "AGENT_ERROR",
+        str(error) or type(error).__name__,
+        retryable=False,
+    )
+
+
+def view_derived_fields(
+    settings: LocalSettings,
+    profile: EffectiveModelProfile | None,
+    *,
+    model_configured: bool,
+    fallback_to_primary: bool = False,
+) -> dict[str, Any]:
+    primary = settings.primary
     return {
-        "type": "error",
-        "sessionId": session_id,
-        "code": str(code) if isinstance(code, str) and code else "AGENT_ERROR",
-        "message": str(error) or type(error).__name__,
-        "retryable": False,
-        "severity": "error",
+        "modelConfigured": model_configured,
+        "contextWindow": (
+            profile.context_window
+            if profile is not None
+            else (primary.context_window if fallback_to_primary else None)
+        ),
+        "maxOutputTokens": (
+            profile.max_output_tokens
+            if profile is not None
+            else (primary.max_output_tokens if fallback_to_primary else None)
+        ),
+        "compactEnabled": bool(settings.compact_enabled and profile is not None),
+        "compactThresholdTokens": profile.threshold if profile is not None else None,
+        "compactRetainTokens": profile.retain if profile is not None else None,
+        "compactSummaryMaxTokens": (
+            profile.summary_max_tokens if profile is not None else None
+        ),
+        "headroomTokens": settings.compact_headroom_tokens,
+    }
+
+
+def _session_summary(
+    *,
+    session_id: str,
+    title: str,
+    created_at: int,
+    updated_at: int,
+    event_count: int,
+    status: str,
+    needs_resume: bool,
+) -> dict[str, Any]:
+    return {
+        "id": session_id,
+        "title": title,
+        "createdAt": created_at,
+        "updatedAt": updated_at,
+        "eventCount": event_count,
+        "status": status,
+        "needsResume": needs_resume,
     }
 
 
@@ -566,9 +601,7 @@ class LocalRuntime:
     def _allow_subagent_wake(self, agent: Any) -> bool:
         with self._lock:
             state = self._states.get(getattr(agent, "id", None))
-        if state is None or state.agent is not agent:
-            return False
-        return not state.agent.busy
+            return state is not None and state.agent is agent
 
     @property
     def context_window(self) -> int | None:
@@ -583,10 +616,6 @@ class LocalRuntime:
     @property
     def web_approvals(self) -> bool:
         return self._approval is self.approval_broker
-
-    def _touch(self) -> None:
-        with self._lock:
-            self._data_version += 1
 
     def _publish(self, session_id: str, payload: dict[str, Any]) -> None:
         with self._lock:
@@ -617,13 +646,6 @@ class LocalRuntime:
                 subscriber.overflow = True
 
     def _on_status(self, session_id: str, status: str) -> None:
-        with self._lock:
-            state = self._states.get(session_id)
-            if state is not None:
-                state.status = status
-                if status != "running":
-                    state.live_text = ""
-            self._data_version += 1
         if status == "idle":
             with self._lock:
                 state = self._states.get(session_id)
@@ -632,16 +654,29 @@ class LocalRuntime:
                     state.handle.session.flush()
                 except Exception:
                     log.warning("failed to flush session %s", session_id, exc_info=True)
-        self._publish(
-            session_id,
-            {"type": "status", "sessionId": session_id, "status": status},
-        )
+        with self._lock:
+            state = self._states.get(session_id)
+            if state is not None:
+                state.status = status
+                if status != "running":
+                    state.live_text = ""
+            self._data_version += 1
+            self._publish(
+                session_id,
+                {"type": "status", "sessionId": session_id, "status": status},
+            )
 
     def _on_live(self, session_id: str, payload: dict[str, Any]) -> None:
-        self._publish(
-            session_id,
-            {"type": "live", "sessionId": session_id, "delta": payload},
-        )
+        with self._lock:
+            state = self._states.get(session_id)
+            if state is not None and payload.get("kind") == "text":
+                delta = payload.get("delta")
+                if isinstance(delta, str) and delta:
+                    state.live_text += delta
+            self._publish(
+                session_id,
+                {"type": "live", "sessionId": session_id, "delta": payload},
+            )
 
     def _on_error(self, session_id: str, error: BaseException | None) -> None:
         self._publish(session_id, _error_payload(session_id, error))
@@ -650,37 +685,31 @@ class LocalRuntime:
         payload = _error_payload(session_id, error)
         payload["type"] = "warning"
         payload["severity"] = "warning"
-        payload["retryable"] = True
         self._publish(session_id, payload)
 
     def _on_events(self, session_id: str, events: list[Any]) -> None:
-        state = self._states.get(session_id)
-        if state is not None:
+        with self._lock:
+            state = self._states.get(session_id)
             for event in events:
-                if (
-                    event.type == "assistant/stream"
-                    and event.data.get("kind") == "text"
-                ):
-                    delta = event.data.get("delta")
-                    if isinstance(delta, str):
-                        state.live_text += delta
-                elif event.type in {
-                    "assistant/message",
-                    "assistant/attempt",
-                    "turn/start",
-                    "turn/end",
-                }:
-                    state.live_text = ""
-        self._touch()
-        for event in events:
-            self._publish(
-                session_id,
-                {
-                    "type": "event",
-                    "sessionId": session_id,
-                    "event": event.to_record(),
-                },
-            )
+                if state is not None:
+                    if event.type in {
+                        "assistant/message",
+                        "assistant/attempt",
+                        "turn/start",
+                        "turn/end",
+                    }:
+                        state.live_text = ""
+                    if event.seq + 1 > state.published_event_count:
+                        state.published_event_count = event.seq + 1
+                self._publish(
+                    session_id,
+                    {
+                        "type": "event",
+                        "sessionId": session_id,
+                        "event": event.to_record(),
+                    },
+                )
+            self._data_version += 1
 
     def _compaction(
         self, route: Route, meter: TokenMeter
@@ -742,6 +771,7 @@ class LocalRuntime:
                 meter=None,
                 unsubscribe=unsubscribe,
                 live_text=_partial_text(handle.session),
+                published_event_count=handle.session.seq,
             )
         route = self.route_plan.routes[0]
         meter = TokenMeter()
@@ -786,7 +816,16 @@ class LocalRuntime:
             meter=meter,
             unsubscribe=unsubscribe,
             live_text=_partial_text(handle.session),
+            published_event_count=handle.session.seq,
         )
+
+    def _reject_subagent_session(self, header: SessionHeader | None) -> None:
+        if header is not None and header.origin == "subagent":
+            raise LocalError(
+                "subagent sessions are read-only; open them through the "
+                "parent session",
+                code="SUBAGENT_SESSION_READ_ONLY",
+            )
 
     def _ensure_state(self, session_id: str) -> _SessionState:
         if self._closed:
@@ -799,13 +838,7 @@ class LocalRuntime:
                 header = self.persistence.stat(session_id).header
             except Exception:
                 header = None
-            if header is not None and header.origin == "subagent":
-                raise LocalError(
-                    "subagent sessions are read-only; open them through the "
-                    "parent session",
-                    code="SUBAGENT_SESSION_READ_ONLY",
-                    status_code=409,
-                )
+            self._reject_subagent_session(header)
             handle = self.persistence.open(session_id, access="write")
             try:
                 state = self._build_state(handle)
@@ -820,18 +853,21 @@ class LocalRuntime:
 
     def _title(
         self,
-        session: Any,
+        header: SessionHeader,
+        load_events: Callable[[], Sequence[Any]],
     ) -> str:
-        metadata_title = normalise_title(
-            session.header.metadata.get("title") or "",
-            self.settings.title_max_chars,
-        )
-        if metadata_title:
-            return metadata_title
-        return title_from_events(
-            session.events,
-            max_chars=self.settings.title_max_chars,
-        ) or "New chat"
+        max_chars = self.settings.title_max_chars
+        title = normalise_title(header.metadata.get("title") or "", max_chars)
+        if title:
+            return title
+        try:
+            events = load_events()
+        except Exception:
+            return "New chat"
+        try:
+            return title_from_events(events, max_chars=max_chars) or "New chat"
+        except Exception:
+            return "New chat"
 
     def _pending_items(self, state: _SessionState) -> list[dict[str, Any]]:
         if state.agent is None:
@@ -1014,23 +1050,14 @@ class LocalRuntime:
             raise LocalError(
                 "background jobs are disabled",
                 code="JOBS_DISABLED",
-                status_code=409,
             )
         try:
             outcome = self.jobs.kill(job_id, session_id, reason)
             view = self.jobs.get(job_id, session_id)
         except JobError as exc:
-            status_code = 409
-            if exc.code == "JOB_NOT_FOUND":
-                status_code = 404
-            elif exc.code == "JOB_FOREIGN_SESSION":
-                status_code = 403
-            elif exc.code == "INVALID_ARGS":
-                status_code = 400
             raise LocalError(
                 exc.message,
-                code=exc.code,
-                status_code=status_code,
+                code=job_error_code(exc.code),
             ) from exc
         return {
             "sessionId": session_id,
@@ -1075,7 +1102,6 @@ class LocalRuntime:
             raise LocalError(
                 "subagent was not started by this session",
                 code="SUBAGENT_NOT_FOUND",
-                status_code=404,
             )
         try:
             handle = self.persistence.open(child_id, access="read")
@@ -1083,7 +1109,6 @@ class LocalRuntime:
             raise LocalError(
                 f"subagent session is unavailable: {child_id}",
                 code="SUBAGENT_NOT_FOUND",
-                status_code=404,
             ) from exc
         try:
             session = handle.session
@@ -1105,41 +1130,61 @@ class LocalRuntime:
 
     def _session_view(self, state: _SessionState) -> dict[str, Any]:
         session = state.handle.session
-        if state.view_seq == session.seq and state.view_messages is not None:
-            messages = state.view_messages
-            presentations = state.view_presentations or []
-            usage = state.view_usage or {}
-            draft = state.view_draft
-        else:
-            messages = annotate_interrupted_messages(
-                session.events, session.derive_messages()
+        with self._lock:
+            stream_seq = self._stream_seq
+            published = state.published_event_count
+            live_text = state.live_text
+            status = state.status
+            cached = (
+                (
+                    state.view_messages,
+                    state.view_presentations or [],
+                    state.view_usage or {},
+                    state.view_draft,
+                )
+                if state.view_seq == published and state.view_messages is not None
+                else None
             )
-            presentations = presentations_from_events(session.events)
-            usage = usage_from_events(session.events)
-            draft = interrupted_draft_from_events(session.events)
-            state.view_messages = messages
-            state.view_presentations = presentations
-            state.view_usage = usage
-            state.view_draft = draft
-            state.view_seq = session.seq
-        title = self._title(session)
-        updated_at = (
-            session.events[-1].time if session.events else session.header.created_at
-        )
+        if cached is not None:
+            messages, presentations, usage, draft = cached
+            _, all_events = session.snapshot()
+            events = all_events[:published]
+            event_count = len(events)
+            if event_count != published:
+                cached = None
+        if cached is None:
+            event_count, events, raw_messages = session.snapshot_at(published)
+            messages = annotate_interrupted_messages(events, raw_messages)
+            presentations = presentations_from_events(events)
+            usage = usage_from_events(events)
+            draft = interrupted_draft_from_events(events)
+            with self._lock:
+                if event_count >= state.view_seq:
+                    state.view_messages = messages
+                    state.view_presentations = presentations
+                    state.view_usage = usage
+                    state.view_draft = draft
+                    state.view_seq = event_count
+        title = self._title(session.header, lambda: events)
+        updated_at = events[-1].time if events else session.header.created_at
         pending = self._pending_items(state)
-        profile = self._effective
+        fields = view_derived_fields(
+            self.settings,
+            self._effective,
+            model_configured=self.model_configured,
+        )
         busy = state.agent.busy if state.agent is not None else False
         return {
             "id": session.id,
             "title": title,
             "createdAt": session.header.created_at,
             "updatedAt": updated_at,
-            "status": state.status,
+            "status": status,
             "busy": busy,
             "messages": messages,
-            "eventCount": session.seq,
-            "streamSeq": self._stream_seq,
-            "liveText": state.live_text,
+            "eventCount": event_count,
+            "streamSeq": stream_seq,
+            "liveText": live_text,
             "interruptedDraft": draft,
             "presentations": presentations,
             "usage": usage,
@@ -1147,27 +1192,21 @@ class LocalRuntime:
             "circuit": self.circuit_metrics(),
             "instructions": self.instructions_info(),
             "jobs": self.jobs_info(session.id),
-            "subagents": self.subagents_info(session.id, session.events),
+            "subagents": self.subagents_info(session.id, events),
             "pendingInputs": pending,
             "needsResume": (
                 not busy
-                and state.status != "running"
+                and status != "running"
                 and bool(pending)
             ),
             "contextTokens": self._context_tokens(state),
-            "contextWindow": (
-                profile.context_window if profile is not None else None
-            ),
-            "compactEnabled": self.settings.compact_enabled and profile is not None,
-            "compactThresholdTokens": (
-                profile.threshold if profile is not None else None
-            ),
-            "compactRetainTokens": profile.retain if profile is not None else None,
-            "compactSummaryMaxTokens": (
-                profile.summary_max_tokens if profile is not None else None
-            ),
-            "headroomTokens": self.settings.compact_headroom_tokens,
-            "modelConfigured": self.model_configured,
+            "contextWindow": fields["contextWindow"],
+            "compactEnabled": fields["compactEnabled"],
+            "compactThresholdTokens": fields["compactThresholdTokens"],
+            "compactRetainTokens": fields["compactRetainTokens"],
+            "compactSummaryMaxTokens": fields["compactSummaryMaxTokens"],
+            "headroomTokens": fields["headroomTokens"],
+            "modelConfigured": fields["modelConfigured"],
         }
 
     def circuit_metrics(self) -> dict[str, Any]:
@@ -1188,16 +1227,15 @@ class LocalRuntime:
             "maxBytes": self.settings.instructions_max_bytes,
         }
 
-    def _session_summary(self, view: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "id": view["id"],
-            "title": view["title"],
-            "createdAt": view["createdAt"],
-            "updatedAt": view["updatedAt"],
-            "eventCount": view["eventCount"],
-            "status": view["status"],
-            "needsResume": view["needsResume"],
-        }
+    def _unloaded_title(self, stat: SessionStat) -> str:
+        def load_events() -> Sequence[Any]:
+            handle = self.persistence.open(stat.id, access="read")
+            try:
+                return handle.session.events
+            finally:
+                handle.close()
+
+        return self._title(stat.header, load_events)
 
     def list_sessions(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -1211,34 +1249,28 @@ class LocalRuntime:
             state = self._states.get(stat.id)
             if state is not None:
                 view = self._session_view(state)
-                out.append(self._session_summary(view))
+                out.append(
+                    _session_summary(
+                        session_id=view["id"],
+                        title=view["title"],
+                        created_at=view["createdAt"],
+                        updated_at=view["updatedAt"],
+                        event_count=view["eventCount"],
+                        status=view["status"],
+                        needs_resume=view["needsResume"],
+                    )
+                )
                 continue
-            title = normalise_title(
-                stat.header.metadata.get("title") or "",
-                self.settings.title_max_chars,
-            )
-            if not title:
-                try:
-                    handle = self.persistence.open(stat.id, access="read")
-                    try:
-                        title = title_from_events(
-                            handle.session.events,
-                            max_chars=self.settings.title_max_chars,
-                        )
-                    finally:
-                        handle.close()
-                except Exception:
-                    title = ""
             out.append(
-                {
-                    "id": stat.id,
-                    "title": title or "New chat",
-                    "createdAt": stat.header.created_at,
-                    "updatedAt": stat.updated_at,
-                    "eventCount": stat.event_count,
-                    "status": "idle",
-                    "needsResume": False,
-                }
+                _session_summary(
+                    session_id=stat.id,
+                    title=self._unloaded_title(stat),
+                    created_at=stat.header.created_at,
+                    updated_at=stat.updated_at,
+                    event_count=stat.event_count,
+                    status="idle",
+                    needs_resume=False,
+                )
             )
         out.sort(key=lambda item: (item["updatedAt"], item["createdAt"]), reverse=True)
         with self._lock:
@@ -1320,7 +1352,6 @@ class LocalRuntime:
             raise LocalError(
                 "approval request is not pending",
                 code="APPROVAL_NOT_PENDING",
-                status_code=409,
             )
         return {
             "resolved": True,
@@ -1355,51 +1386,16 @@ class LocalRuntime:
             raise SessionBusyError("agent is busy; wait for the current turn to finish")
         try:
             result = state.agent.compact_now()
+        except AgentBusyError as exc:
+            raise SessionBusyError(str(exc)) from exc
+        except CompactionEngineMissingError as exc:
+            raise CompactionUnavailableError(str(exc)) from exc
         except AgentError as exc:
-            message = str(exc)
-            if "no compaction engine" in message:
-                raise CompactionUnavailableError(message) from exc
-            if "active work" in message:
-                raise SessionBusyError(message) from exc
-            raise CompactionFailureError(message) from exc
-        except ManualCompactionError as exc:
-            code = exc.code
-            if code == "busy":
-                raise SessionBusyError(str(exc)) from exc
-            if code == "cancelled":
-                raise CompactionFailureError(
-                    str(exc), code="COMPACTION_CANCELLED", status_code=409, retryable=True
-                ) from exc
-            if code in {"changed", "commit"}:
-                raise CompactionFailureError(
-                    str(exc),
-                    code=f"COMPACTION_{code.upper()}",
-                    status_code=409,
-                    retryable=True,
-                ) from exc
-            if code == "persistence":
-                raise CompactionFailureError(
-                    str(exc),
-                    code="COMPACTION_PERSISTENCE_FAILED",
-                    status_code=503,
-                    retryable=True,
-                ) from exc
-            raise CompactionFailureError(
-                str(exc), code="COMPACTION_SUMMARY_FAILED", status_code=502
-            ) from exc
+            raise CompactionFailureError(str(exc)) from exc
         except CompactionError as exc:
-            raise CompactionFailureError(
-                str(exc),
-                code="COMPACTION_SUMMARY_FAILED",
-                status_code=502,
-            ) from exc
+            raise compaction_error(str(exc), exc.code) from exc
         except LlmError as exc:
-            raise CompactionFailureError(
-                str(exc),
-                code="COMPACTION_SUMMARY_FAILED",
-                status_code=502,
-                retryable=True,
-            ) from exc
+            raise compaction_error(str(exc), "summary") from exc
         with self._lock:
             state.context_key = None
             state.view_seq = -1
@@ -1409,6 +1405,16 @@ class LocalRuntime:
         }
 
     def delete_session(self, session_id: str) -> bool:
+        with self._lock:
+            state = self._states.get(session_id)
+        if state is not None:
+            self._reject_subagent_session(state.handle.session.header)
+        else:
+            try:
+                header = self.persistence.stat(session_id).header
+            except Exception:
+                header = None
+            self._reject_subagent_session(header)
         self.approval_broker.cancel_session(session_id)
         with self._lock:
             state = self._states.pop(session_id, None)

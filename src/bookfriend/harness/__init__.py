@@ -1,5 +1,3 @@
-
-from .projection.registry import ProjectionRegistry, default_registry
 from .session.events import (
     derive_event_message,
     json_value,
@@ -42,7 +40,6 @@ __all__ = [
     "InProcessLeaseManager",
     "JsonlSessionPersistence",
     "OpenTurnRepair",
-    "ProjectionRegistry",
     "Session",
     "SessionAlreadyExistsError",
     "SessionAlreadyOwnedError",
@@ -62,7 +59,6 @@ __all__ = [
     "TOOL_OUTCOME_UNKNOWN",
     "UnknownSessionEventTypeError",
     "UnsupportedSessionVersionError",
-    "default_registry",
     "derive_event_message",
     "interrupted_turn_closers",
     "json_value",

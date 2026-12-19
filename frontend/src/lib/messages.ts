@@ -1,10 +1,4 @@
-import type {
-  ChatMessage,
-  ContentBlock,
-  ReasoningBlock,
-  TextBlock,
-  ToolCallBlock,
-} from "@/api/types";
+import type { ChatMessage, ContentBlock, ReasoningBlock, ToolCallBlock } from "@/api/types";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -17,13 +11,7 @@ export function contentBlocks(message: ChatMessage | null | undefined): ContentB
   );
 }
 
-export function textBlocks(message: ChatMessage | null | undefined): TextBlock[] {
-  return contentBlocks(message).filter(
-    (block): block is TextBlock => block.type === "text" && typeof block.text === "string",
-  );
-}
-
-export function reasoningBlocks(message: ChatMessage | null | undefined): ReasoningBlock[] {
+function reasoningBlocks(message: ChatMessage | null | undefined): ReasoningBlock[] {
   return contentBlocks(message).filter(
     (block): block is ReasoningBlock =>
       block.type === "reasoning" && typeof block.text === "string",
@@ -57,10 +45,6 @@ export function reasoningText(message: ChatMessage | null | undefined): string {
     .trim();
 }
 
-export function userMessageText(message: ChatMessage): string {
-  return messageText(message);
-}
-
 export function toolCallIdOf(message: ChatMessage): string | undefined {
   if (typeof message.toolCallId === "string" && message.toolCallId) return message.toolCallId;
   if (typeof message.tool_call_id === "string" && message.tool_call_id) return message.tool_call_id;
@@ -77,12 +61,4 @@ export function messageKey(message: ChatMessage, index: number): string {
     return `message:${sourceMessageId}`;
   }
   return `${message.role}:${index}`;
-}
-
-export function isToolMessage(message: ChatMessage): boolean {
-  return message.role === "tool";
-}
-
-export function isAssistantMessage(message: ChatMessage): boolean {
-  return message.role === "assistant";
 }

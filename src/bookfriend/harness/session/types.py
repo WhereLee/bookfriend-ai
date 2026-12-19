@@ -91,8 +91,6 @@ KNOWN_SESSION_EVENT_TYPES = frozenset(
         "llm/retry-started",
         "approval/asked",
         "approval/decided",
-        "ask/request",
-        "ask/resolved",
         "compaction/start",
         "compaction/summary",
         "compaction/end",
@@ -103,7 +101,6 @@ KNOWN_SESSION_EVENT_TYPES = frozenset(
         "subagent/end",
         "job/registered",
         "job/settled",
-        "citation/attached",
     }
 )
 
@@ -118,7 +115,7 @@ SURFACE_EVENT_TYPES = frozenset(
 )
 
 TURN_END_KINDS = frozenset(
-    {"completed", "aborted", "blocked", "error", "max-tokens", "interrupted", "forked"}
+    {"completed", "aborted", "blocked", "error", "max-tokens", "interrupted"}
 )
 
 SUBAGENT_STOP_REASONS = frozenset(
@@ -240,7 +237,7 @@ class SessionHeader:
             raise UnsupportedSessionVersionError(
                 f"unsupported session version: {self.version}"
             )
-        if self.origin not in (None, "subagent", "side"):
+        if self.origin not in (None, "subagent"):
             raise SessionValidationError(f"unsupported origin: {self.origin!r}")
         if self.delegation_depth < 0:
             raise SessionValidationError("delegation_depth must be non-negative")

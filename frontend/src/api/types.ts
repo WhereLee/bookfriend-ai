@@ -40,6 +40,8 @@ export interface ChatMessage {
   interrupted?: boolean;
 }
 
+export type ToolCardKind = "diff" | "terminal" | "read" | "search" | "web" | "generic";
+
 export interface ToolLocation {
   path?: string;
   line?: number | null;
@@ -64,7 +66,7 @@ export interface SearchMatchGroup {
 export interface ToolCallView {
   title?: string;
   kind?: string;
-  card?: "diff" | "terminal" | "read" | "search" | "web" | "generic" | string;
+  card?: ToolCardKind;
   raw_input?: unknown;
   content?: ContentBlock[];
   locations?: ToolLocation[];
@@ -75,7 +77,7 @@ export interface ToolCallView {
 
 export interface ToolResultView {
   title?: string;
-  card?: "diff" | "terminal" | "read" | "search" | "web" | "generic" | string;
+  card?: ToolCardKind;
   content?: ContentBlock[];
   diffs?: FileDiff[];
   output?: string;

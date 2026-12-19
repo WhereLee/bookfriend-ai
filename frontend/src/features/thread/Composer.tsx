@@ -1,10 +1,11 @@
-import { useEffect, useRef, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useRef, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowUp, CornerDownLeft } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
 import { usePrefersCoarsePointer } from "@/hooks/useMediaQuery";
 import { COMPOSER_MAX_HEIGHT } from "@/lib/constants";
+import { composerViewState } from "@/lib/sessionState";
 
 export interface ComposerProps {
   value: string;
@@ -17,7 +18,6 @@ export interface ComposerProps {
   modelConfigured: boolean;
   inputDisabled: boolean;
   disabledReason?: string | null;
-  inputRef?: RefObject<HTMLTextAreaElement | null>;
 }
 
 export function Composer({
@@ -31,13 +31,20 @@ export function Composer({
   modelConfigured,
   inputDisabled,
   disabledReason,
-  inputRef,
 }: ComposerProps) {
-  const ownRef = useRef<HTMLTextAreaElement | null>(null);
-  const textareaRef = inputRef ?? ownRef;
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const coarsePointer = usePrefersCoarsePointer();
-  const trimmed = value.trim();
-  const canSend = Boolean(trimmed) && !sending && !needsResume && !inputDisabled && modelConfigured;
+  const { trimmed, canSend, placeholder, hint, sendLabel, sendText } = composerViewState({
+    value,
+    sending,
+    running,
+    needsResume,
+    approvalCount,
+    modelConfigured,
+    inputDisabled,
+    disabledReason,
+    coarsePointer,
+  });
 
   useEffect(() => {
     const element = textareaRef.current;
@@ -71,24 +78,6 @@ export function Composer({
     event.preventDefault();
     submit();
   }
-
-  const placeholder = inputDisabled
-    ? disabledReason || "当前暂时无法发送消息"
-    : needsResume
-      ? "恢复执行后继续输入…"
-      : "输入消息…";
-
-  const hint = inputDisabled
-    ? disabledReason || "当前不可发送"
-    : needsResume
-      ? "需先恢复执行"
-      : approvalCount > 0
-        ? "等待审批；新消息会排队"
-        : running
-          ? "当前回合进行中，新消息会排队"
-          : coarsePointer
-            ? "点击发送"
-            : "Enter 发送 · Shift+Enter 换行";
 
   return (
     <div className="composer-dock shrink-0">
@@ -130,7 +119,7 @@ export function Composer({
                 size="sm"
                 disabled={!canSend}
                 className="send-button min-w-[64px]"
-                aria-label={sending ? "正在发送" : running ? "排队发送消息" : "发送消息"}
+                aria-label={sendLabel}
               >
                 {sending ? (
                   <Spinner />
@@ -139,7 +128,7 @@ export function Composer({
                 ) : (
                   <ArrowUp aria-hidden="true" className="size-3.5" />
                 )}
-                {sending ? "发送中" : running ? "排队发送" : "发送"}
+                {sendText}
               </Button>
             </div>
           </div>

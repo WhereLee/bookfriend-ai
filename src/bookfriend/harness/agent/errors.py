@@ -5,7 +5,22 @@ from .types import AgentCancelCause
 
 
 class AgentError(Exception):
-    pass
+
+    def __init__(self, message: str, *, code: str | None = None):
+        super().__init__(message)
+        self.code = code
+
+
+class AgentBusyError(AgentError):
+
+    def __init__(self, message: str):
+        super().__init__(message, code="AGENT_ACTIVE_WORK")
+
+
+class CompactionEngineMissingError(AgentError):
+
+    def __init__(self, message: str):
+        super().__init__(message, code="COMPACTION_ENGINE_MISSING")
 
 
 class AgentCancelled(AgentError):
@@ -31,8 +46,10 @@ class AgentStepRecoveryError(AgentError):
 
 
 __all__ = [
+    "AgentBusyError",
     "AgentCancelled",
     "AgentDisposed",
     "AgentError",
     "AgentStepRecoveryError",
+    "CompactionEngineMissingError",
 ]
