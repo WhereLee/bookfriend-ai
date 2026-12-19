@@ -205,7 +205,7 @@ frontend/
 - `playwright.config.ts` + `e2e/fixture_server.py` + 5 个 spec（`chat.spec.ts` 2 条、`interrupt.spec.ts` 1 条、`approval.spec.ts` 1 条、`shell.spec.ts` 1 条、`quality.spec.ts` 1 条），共 **6 条 / 365 spec LOC**；support：`helpers.ts` 58 行、`fixture_server.py` 293 行（另计）。fixture 使用真实 `LocalRuntime`/SSE/审批 broker + 脚本化 `FixtureAdapter`，不依赖外网/密钥/随机模型；首次匹配“请模拟发送失败”的 `POST /messages` 由 ASGI 包装返回 500，以确定性覆盖草稿保留与重试。
 - 配置：单 worker、`retries` 本地 0 / CI 1、45s 超时、html+list 报告、失败 trace/screenshot、`E2E_PORT` 默认 8231、`reuseExistingServer: false` 每次启动独立 fixture 与独立临时数据目录；**正常退出尽力清理，异常/强杀/超时可能残留 OS temp `bookfriend-e2e-*`**（隔离仍成立、不入仓库/`.env`/`data`，非产品/安全；可安全手动删除）；默认 `channel=chrome`，CI 设 `PLAYWRIGHT_CHANNEL=chromium` 并使用 `pnpm exec playwright install --with-deps chromium`。
 - 覆盖：首条消息/Markdown/代码复制/刷新恢复；发送失败草稿保留→重试与运行错误 toast→继续；慢流停止→中断→继续；审批允许一次/拒绝（结果卡片、`APPROVAL_REJECTED`、模型续答）；深链/非法 hash、Ctrl+K、长标题、移动端抽屉/审批/Inspector/无横向溢出、浅色主题持久化；axe 欢迎/对话/审批/运行状态四态 serious/critical=0 与界面基调反回归。手开移动抽屉焦点按 V3 现状断言为 Radix 关闭按钮，Ctrl+K 才聚焦搜索。
-- 验证：`pnpm e2e` **10 连跑 6/6 通过**（测试 17.3–18.2s/轮，含启动约 19–20s/轮，≤25s 目标；无 flake）；另以 `PLAYWRIGHT_CHANNEL=chromium` 跑通 6/6 一次（20.6s，需先 `pnpm exec playwright install chromium`）；CI 新增 `e2e` job（Chromium + fixture + 失败上传 report，远端未实跑）。自动测试不调用付费 API。
+- 验证：`pnpm e2e` **10 连跑 6/6 通过**（测试 17.3–18.2s/轮，含启动约 19–20s/轮，≤25s 目标；无 flake）；另以 `PLAYWRIGHT_CHANNEL=chromium` 跑通 6/6 一次（20.6s，需先 `pnpm exec playwright install chromium`）；CI 新增 `e2e` job（Chromium + fixture + 失败上传 report；远端首跑 run 50506504000 @ `6b312f3` 三 job 全绿，e2e 1m10s）。自动测试不调用付费 API。
 
 ## 构建与交付
 

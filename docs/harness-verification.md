@@ -25,8 +25,8 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && p
 
 - **旧套件已淘汰**：历史全量套件（当时记录 684 Python + 67 Vitest + 13 Playwright E2E）不再保留在当前树；旧 oracle 归档（含被移除的测试）仅用于交叉回看，过滤 6 个依赖已移除 projection API 的模块后 **646 passed / 39.67s**（本轮确认，仅归档参考，**不是当前门禁**；被过滤的 6 模块共 38 例不在此 646 内）。
 - **E2E 支持计与临时目录**：`spec 365 LOC ≤ 450`；fixture/helpers 351 行单独报告；fixture 使用独立临时数据目录（`bookfriend-e2e-*`）：**正常退出尽力清理；异常/强杀/超时可能残留 OS temp**（V8 在 Windows 10 连跑 + Chromium 后观察到 11 个残留、约 6 文件≈49 KB/个，已清理；隔离仍成立、不写仓库/`.env`/`data`，属测试卫生非产品/安全）；`reuseExistingServer: false` 保证每轮全新服务；本地解锁端口 8231；CI Linux 的清理行为未单独验证。
-- **兼容性验证范围**：本地 10 连跑使用系统 Chrome；另安装 Playwright 1.66.1 对应的 Chromium（`chromium-1260`）并以 `PLAYWRIGHT_CHANNEL=chromium` 跑通 6/6 一次（20.6s）。CI 配置同一通道并用 `--with-deps chromium`；远端 CI 未实际运行（见 §4）。首次 `playwright install chromium` 需联网下载约 317 MB 浏览器；本地安装中未等待 headless-shell 下载完成（`channel=chromium` 使用完整 Chromium 可执行文件），CI 的 `install --with-deps chromium` 会按官方流程安装完整组件。
-- **CI**：`.github/workflows/python-ci.yml` 保留 `backend`、`frontend` 原步骤不变，新增 `e2e` job（Python 3.12 + Node 24 + pnpm 11.28.5 + pnpm 缓存 + Playwright 浏览器缓存 + `pnpm exec playwright install --with-deps chromium` + `PLAYWRIGHT_CHANNEL=chromium pnpm e2e` + 失败上传 `frontend/playwright-report`/`frontend/test-results`）；YAML 解析通过。E2E job 直接使用提交的 web 产物（不重复 build），产物新鲜度由 `frontend` job 的 `git diff --exit-code` 保证。
+- **兼容性验证范围**：本地 10 连跑使用系统 Chrome；另安装 Playwright 1.66.1 对应的 Chromium（`chromium-1260`）并以 `PLAYWRIGHT_CHANNEL=chromium` 跑通 6/6 一次（20.6s）。CI 配置同一通道并用 `--with-deps chromium`；重构后远端 CI 已首跑通过（run 50506504000，见 §4）。首次 `playwright install chromium` 需联网下载约 317 MB 浏览器；本地安装中未等待 headless-shell 下载完成（`channel=chromium` 使用完整 Chromium 可执行文件），CI 的 `install --with-deps chromium` 会按官方流程安装完整组件。
+- **CI**：`.github/workflows/python-ci.yml` 保留 `backend`、`frontend` 原步骤不变，新增 `e2e` job（Python 3.12 + Node 24 + pnpm 11.28.5 + pnpm 缓存 + Playwright 浏览器缓存 + `pnpm exec playwright install --with-deps chromium` + `PLAYWRIGHT_CHANNEL=chromium pnpm e2e` + 失败上传 `frontend/playwright-report`/`frontend/test-results`）；YAML 解析通过。重构后推送 `6b312f3` 的远端首跑 run `50506504000`（2026-12-19）三 job 全部 success：backend 19s、frontend 43s、e2e 1m10s（含 Chromium `--with-deps` 安装与 6/6 E2E；成功时 report 上传步骤跳过）。E2E job 直接使用提交的 web 产物（不重复 build），产物新鲜度由 `frontend` job 的 `git diff --exit-code` 保证。
 
 ## 2. 本轮新增/恢复的验证重点
 
@@ -60,8 +60,8 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && p
 
 ## 4. 明确未覆盖 / 边界与风险
 
-- **远端 CI 未实跑**：`python-ci.yml` 新增 `e2e` job 仅本地做 YAML 解析与等价命令验证；Ubuntu + Python 3.12 首次运行（依赖安装、Chromium `--with-deps`、Playwright 版本/浏览器缓存、E2E 时序）是已知首跑风险；本地为 Windows + Python 3.13 + Node 24，Chrome 实测通过。
-- **Chromium 通道**：本地 10 连跑使用系统 Chrome；另以 Playwright Chromium（`chromium-1260`）跑通 6/6 一次（20.6s），验证了 `PLAYWRIGHT_CHANNEL=chromium` 配置路径。CI 首次运行仍需在 Ubuntu 上完成 Chromium 安装/启动/E2E 时序与报告上传的实际验证；系统 Chrome 与 Playwright Chromium 的版本/字体差异可能影响布局与 axe 结果，需首跑确认。
+- **远端 CI 首跑已通过（2026-12-19，run [50506504000](https://github.com/WhereLee/bookfriend-ai/actions/runs/50506504000) @ `6b312f3`）**：`backend`/`frontend`/`e2e` 三 job 全部 success；`e2e` 在 Ubuntu 上完成 `--with-deps chromium` 安装并以 Chromium 6/6 通过（1m10s）；`frontend` 完成 lint/typecheck/Vitest/format/build 与 committed web 新鲜度校验。成功时 report 上传步骤跳过，**失败上传/失败路径未在远端触发**；后续改动仍以每次 run 为准。
+- **Chromium 通道**：本地 10 连跑使用系统 Chrome；另以 Playwright Chromium（`chromium-1260`）跑通 6/6 一次（20.6s）。重构后远端 `e2e` job 已在 Ubuntu 完成 `--with-deps chromium` 安装、启动与 6/6 E2E（run 50506504000）；本地 Windows/系统 Chrome 与远端 Linux/Chromium 的字体/布局差异在远端 axe 四态与 E2E 断言中通过；多浏览器/多视口矩阵仍未覆盖。
 - **E2E 已知缺口**：3s 首帧回退与导航取消分支（仅 Vitest 覆盖，E2E 断言的是失败草稿保留/重试与运行错误继续）；200 条历史窗口渲染与“显示更早消息”DOM 交互；跳转链接/地标等旧 `a11y.spec.ts` 细项；浅色/移动端 axe 未扫描（axe 仅 4 个深色状态）；未测多浏览器/多视口矩阵；单 worker、顺序执行。
 - **E2E fixture 临时目录清理为尽力而为（非阻断）**：独立临时目录（`bookfriend-e2e-*`）；正常退出尽力清理，异常/强杀/超时可能残留 OS temp。V8 在 Windows 10 连跑/Chromium 后观察到 11 个残留（约 6 文件≈49 KB/个），已清理；不写仓库/`.env`/`data`、隔离成立、非产品/安全；CI Linux 清理行为未验证；可安全手动删除 `%TEMP%\bookfriend-e2e-*`。
 - **真实模型路径未在本轮重跑**：真实 MiMo/DeepSeek、Anthropic/OpenAI Responses 联网、真实压缩/failure/fallback 等以早期历史记录（附录 A）与 fake transport/本机回环测试为准；真实 provider 偶发失败仍可能发生。
