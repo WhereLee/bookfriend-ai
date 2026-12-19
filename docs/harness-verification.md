@@ -66,12 +66,13 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && p
 
 ## 3. 真实模型/浏览器验收状态（当前）
 
-2026-12-20 P4 用本地 `.env` 做了**最小真实模型 smoke**（两次脚本运行、各一次 chat 调用；不输出/记录密钥；证据归档在仓库外 `refactor-evidence-20261219/evidence/real-model-20261220/`，即与仓库同级的 `bookfriend/` 目录下，或 `refactor-evidence-20261219.zip` 内）：
+2026-12-20 P4 用本地 `.env` 做了**有界真实模型验证**（三次脚本运行、3 次成功真实回复；不输出/记录密钥；证据归档在仓库外 `refactor-evidence-20261219/evidence/real-model-20261220/` 与 `evidence/real-model-failover-20261220/`，即与仓库同级的 `bookfriend/` 目录下，或 `refactor-evidence-20261219.zip` 内）：
 
 - **主路由 `mimo` / `mimo-v2.6-flash`**：`bookfriend --host 127.0.0.1 --port 8331 --data-dir <temp>` 启动本地 App，真实 Chrome（Playwright `channel=chrome`，headless）新建对话并发送“请只回复这一行字：真实模型连通测试成功。不要调用任何工具。”；收到真实回复“真实模型连通测试成功。”（界面含思考过程折叠），端到端 **33.87s**；0 console/page error；无工具/审批调用；数据目录用后删除、服务已停。
 - **回退路由 `deepseek` / `deepseek-flash`**：以 `.env` 的回退端点作为唯一路由启动临时 App（临时 wrapper 读取 `fallback` 端点并断言凭据/URL 非空，不打印；临时数据目录；**不触发故障切换**），同方式浏览器请求收到“回退模型连通测试成功。”，**1.05s**；0 console/page error；结束已停服删除数据。
-- **未重跑的真实矩阵**：真实工具调用/审批、压缩、故障切换/fallback、Anthropic Messages/OpenAI Responses（无对应凭据）；真实 provider 偶发失败仍可能发生。2026-12-19 早期界面“去 AI 味”重做阶段（R2/F2/F3/B1/B2 及当前构建之前）的真实 MiMo/DeepSeek + Chrome 逐项验收记录完整保留在**附录 A：早期真实模型 / 真实浏览器验收（历史，非当前构建）**；其中旧 684/67/13、旧测试名与旧 e2e 用例属于当时状态，已淘汰，不作为当前基线。7 张截图保留在 `docs/screenshots/`（历史）。
-- **证据口径**：`primary-result.json`/`fallback-result.json` 的 `ok` 字段只是“文本非空且前 20 字无 error/失败”的宽松检查；成功以回复正文（真实模型回复）、“思考过程”折叠展示、截图与 0 console/page error 人工确认，不是自动化强断言；本次是**最小 chat smoke**，不是故障切换或真实工具/审批验收。
+- **主路由故障→自动回退（真实，残项复核）**：临时 App 保留 `.env` 主/回退端点与凭据，仅把主路由 base URL 指向关闭的 loopback 端口（`http://127.0.0.1:9/v1`）；浏览器发“请只回复这一行字：主路由故障自动回退测试成功。不要调用任何工具。”；会话轨迹显示主路由 `TRANSPORT` 重试失败后自动切到 `deepseek`，收到回复“主路由故障自动回退测试成功。”（消息头 `deepseek-flash`），总耗时 **28.7s**（含主路由多次 transport 重试/退避 + 回退回复；正常主路由 33.9s）、0 console/page error；健康检查前后 `mimo-chat` failures=1、circuit 仍 closed；数据用后删、服务已停。仅验证“传输失败→自动回退一次”，未覆盖 429/5xx/timeout/流中断/熔断打开恢复/多次切换；证据 `evidence/real-model-failover-20261220/`。
+- **未重跑的真实矩阵**：真实工具调用/审批、压缩、Anthropic Messages/OpenAI Responses（无对应凭据）；主路由 429/5xx/timeout/流中断/熔断/恢复/多次切换未覆盖；真实 provider 偶发失败仍可能发生。2026-12-19 早期界面“去 AI 味”重做阶段（R2/F2/F3/B1/B2 及当前构建之前）的真实 MiMo/DeepSeek + Chrome 逐项验收记录完整保留在**附录 A：早期真实模型 / 真实浏览器验收（历史，非当前构建）**；其中旧 684/67/13、旧测试名与旧 e2e 用例属于当时状态，已淘汰，不作为当前基线。7 张截图保留在 `docs/screenshots/`（历史）。
+- **证据口径**：`primary-result.json`/`fallback-result.json`/`failover-result.json` 的 `ok` 字段只是“文本非空且前 20 字无 error/失败”的宽松检查；成功以回复正文（真实模型回复）、“思考过程”折叠展示、截图、会话轨迹（`failover-session.jsonl`）与 0 console/page error 人工确认，不是自动化强断言；本次是**有界 chat smoke + 传输失败回退验证**，不是完整真实工具/审批/压缩验收。
 
 ## 4. 明确未覆盖 / 边界与风险
 
@@ -79,11 +80,31 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && p
 - **Chromium 通道**：本地 10 连跑使用系统 Chrome；另以 Playwright Chromium（`chromium-1260`）跑通 6/6 一次（P4 19.7s，wall 20.99s）。远端 `e2e` job 在 Ubuntu 上完成 `--with-deps chromium` 安装、启动与 6/6 E2E（run `50519661352` e2e success；run 50506504000/50517507560 亦通过）；远端运行同一 E2E 套件（含稳定态 axe 扫描）；本地 Windows/系统 Chrome 与远端 Linux/Chromium 的字体/布局差异未做逐像素比对；多浏览器/多视口矩阵仍未覆盖。
 - **已知缺口（P4 后）**：3s 首帧回退/导航清理与 205 条窗口/“显示更早消息”仅在 Vitest/组件层覆盖，未在真实浏览器 E2E 断言；axe 仅扫描稳定态（每轮 10 扫描；扫描前等待有限 CSS transition 完成），过渡瞬间对比度 4.36:1（150ms）已记录但不作稳态违规；best-practice 三规则在 E2E welcome 常驻断言 + 探针 6 状态 0，未纳入全部 E2E 状态；未测多浏览器/多视口矩阵；单 worker、顺序执行；`FailFirstSend` 一次性标志与 CI `retry=1` 的低概率交互未专门覆盖；Tailwind 自动扫描仍覆盖 `frontend/` 顶层配置/未来文档（README 已排除），改动后需 build 并提交产物。
 - **E2E 临时目录（P4 加固）**：固定 `E2E_DATA_DIR`（默认 `%TEMP%\bookfriend-e2e-data`）；fixture 启动前清旧、正常退出清；`globalTeardown` 兜底；正常/失败 spec 后 temp 0；硬杀时 JS teardown 被跳过，最多残留单个固定空目录，下次运行启动清，不按轮累积；不写仓库/`.env`/`data`、隔离成立、非产品/安全；固定目录不适用并发运行；CI Linux 未单独演练；可安全手动删除 `%TEMP%\bookfriend-e2e-*`。
-- **真实模型未覆盖**：本轮仅主/回退路由各一次真实 chat smoke（§3）；真实工具/审批、压缩、故障切换、Anthropic Messages/OpenAI Responses 仍以历史记录（附录 A）与 fake transport/回环测试为准；真实 provider 偶发失败仍可能发生。
+- **真实模型未覆盖**：本轮完成主/回退各一次真实 chat smoke + 一次主路由传输失败自动回退（§3）；主路由 429/5xx/timeout/流中断/熔断打开恢复/多次切换、真实工具/审批、压缩、Anthropic Messages/OpenAI Responses 仍未重跑；这些路径仍以历史记录（附录 A）与 fake transport/回环测试为准；真实 provider 偶发失败仍可能发生。
 - **测试预算（P4 调整）**：Vitest 49 例/13 文件/2,070 测试 LOC/support 518（批准上限 ≤50/13/≤2,100/≤520）；E2E 6 例/5 spec/401 spec LOC/support 385（≤450/≤400；config 51 另计）；Python 65 例/14 文件/3,236 LOC（≤3,250）；后续补测需置换或申请预算。
 - **旧套件归档**：旧 oracle 位于仓库外临时目录，包含 646 过滤后通过例（P4 删除 `local/presentation.py` 后仍 646）与 6 个因移除 projection API 无法收集的模块；不作为当前门禁，不随仓库提交。
 - **前端/产品边界**：无会话重命名/PATCH、无 job 输出/退出码读取、子代理只读快照无实时流、实时 reasoning 增量不显示、Markdown 远程图片仅链接、SSE 断线窗口快速错误帧不重放、仅中文、单包约 850 KB；详见 `frontend/README.md`。
 - **`request/context` 非 None / 审批 cancelled·unavailable**：由 Batch B/既有测试与归档探针覆盖（见 V7 报告）；当前 65 例中审批错误路径由 `test_tools_approval_budget.py`/`test_local_http_sse.py` 覆盖。
+
+### 4.1 残余风险的用户影响审计（2026-12-20，按“明显使用不适才处理，否则记录”）
+
+复核结论：**现有证据下未发现会造成明显使用不适的残余项，因此本轮不新增产品代码/行为改动**；唯一可能直接影响用户的主路由故障自动回退已补真实浏览器验证（§3）并通过。其余按覆盖边界/工程卫生/可维护性记录如下：
+
+| 残余项 | 用户可见影响判断 | 处置与依据 |
+|---|---|---|
+| 主路由故障→回退 | 传输失败时自动回退成功；本次等待 28.7s 后收到 `deepseek` 回复（正常主路由 33.9s），无错误提示/console 错误 | **已补真实验证并记录**；仅传输失败一次；429/5xx/timeout/流中断/熔断恢复/多次切换未验（见 §3/§4）。等待不超过正常主路由耗时，不构成明显不适 |
+| 真实工具/审批/压缩/多 provider | 默认本地工具集只有只读 + 编排 allowlist（无默认非只读业务工具，真实审批面板默认不触发）；真实子代理/任务编排、压缩、Anthropic/Responses 无当前默认使用路径或未复测；fake/集成测试与历史真实验收通过，无已知用户缺陷 | 记录；后续真实矩阵另批（成本/密钥/长上下文），无证据表明当前明显不适 |
+| 3s 回退/导航清理/205 窗口仅 Vitest | 只是测试层级边界：组件层直接断言 3000ms timer 与 205 条 DOM；E2E 未重复；未观察到产品缺陷 | 记录（测试覆盖边界）；不为此扩 E2E 预算 |
+| axe 稳定态 10 扫描/过渡 4.36:1 | 仅浅色切换 150ms 过渡期间活动行时间瞬时 4.36:1；稳定态全部通过；无多浏览器数据 | 记录；150ms 单行瞬态不构成明显不适，未改样式/动效 |
+| 多浏览器/视口、单 worker、`FailFirstSend`×retry | 未验证 Firefox/Safari/多视口；本地/CI 10 连跑稳定 Chrome/Chromium 通过，无已知兼容缺陷；`FailFirstSend` 为 E2E 脚本化测试标志，产品侧失败/重试由现有测试覆盖 | 记录为验证边界；不引入多浏览器矩阵/改测试夹具 |
+| E2E 临时目录/硬杀、CI Linux 清理 | 仅测试/CI 卫生；硬杀最多留单个固定空目录，下次运行清；不影响产品/用户数据 | 记录；CI Linux 未演练 |
+| CI 失败上传分支 | 仅 CI/测试报告路径；成功 run 实际上传/下载已验，失败 run 未制造 | 记录；不为验证故意制造远端失败 |
+| Tailwind 扫描边界 | 运维/构建：README 已排除，其它 `frontend/` 顶层文档/配置未来可能改变构建哈希；不影响运行时产物 | 记录（维护清单）；改动后重跑 build/CI |
+| 测试预算/耗时余量 | 开发工程：Vitest 余 2 例/30 LOC/support 2 行；E2E 距 25s 余约 1.4s | 记录；后续补测置换或扩预算 |
+| `_plain_json`/`ToolResult.to_record`/job extra/可选抽取/大模块拆分 | 内部语义/API 兼容/可维护性；当前合法路径行为不变（65/646/探针），无用户可见变化 | 记录；大模块拆分明确非目标（高风险状态机/锁区） |
+| 导航清理用例未断言 composer enabled | 测试断言微瑕；组件/现有流程覆盖 composer 状态，无产品缺陷证据 | 记录；不为此改生产/扩预算 |
+
+处理结果：本次未新增产品代码；仅补主路由故障自动回退的真实验证证据与上表审计记录。后续若出现用户反馈或启动真实矩阵批次，优先处理“真实故障切换的非传输类失败”“真实工具链/压缩”和“多浏览器兼容”。
 
 ## 5. 性能基线（历史本机观测）
 

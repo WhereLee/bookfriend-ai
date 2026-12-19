@@ -193,7 +193,7 @@ pnpm e2e
 - 子代理记录对话框是打开时拉取的只读快照；不提供子会话直接输入/继续，也不对子代理内部流式直播（完成通知与里程碑刷新父视图）。
 - instructions 仅在启动时加载，运行中修改文件需重启本地服务；显式配置缺失/非法启动失败，自动发现的 `AGENTS.md` 缺失则跳过。
 - 列表/视图缓存为进程内缓存，重启后首次读取为磁盘扫描；损坏文件被跳过并 warning，不提供自动修复损坏 JSONL 的能力。
-- 真实联网模型：2026-12-20 P4 对当前构建做了最小 smoke（mimo 主路由与 deepseek 回退路由各一次 Chat Completions；见验证文档 §3）；真实工具/审批、压缩、故障切换、Anthropic Messages/OpenAI Responses 仍未做真实联网验证（无对应凭据/未重跑）。早期完整真实 MiMo/DeepSeek + Chrome 验收记录与偶发失败观察见 [harness-verification.md](harness-verification.md)（附录 A 为历史）。
+- 真实联网模型：2026-12-20 P4 对当前构建做了有界验证（mimo/deepseek Chat Completions 各一次 + 主路由传输失败自动回退一次；见验证文档 §3）；真实工具/审批、压缩、主路由 429/5xx/timeout/流中断/熔断恢复/多次切换、Anthropic Messages/OpenAI Responses 仍未做真实联网验证（无对应凭据/未重跑）。早期完整真实 MiMo/DeepSeek + Chrome 验收记录与偶发失败观察见 [harness-verification.md](harness-verification.md)（附录 A 为历史）。
 - 声明窗口 `W_eff`/阈值 `T` 驱动压缩，不是本地发送前的硬性长度拦截：压缩只能压已有历史；单条消息本身超过窗口时不会自动截断/裁剪，provider 拒绝则报 `CONTEXT_WINDOW_EXCEEDED`。`max_steps` 到点硬停（`turn/end=aborted`），`max-tokens` 保留部分 assistant 消息并结束该 turn，均不自动续写。
 - snapshot 是全量历史视图，无分页；10k/50k 事件基线约 0.93/4.70 MiB 首帧、首读约 0.42/1.98s（历史本机观测；旧规模测试已淘汰，未作为当前门禁复测）。事件继续增长时连接/重算成本线性上升，长文本 domain 应通过压缩与工具输出落盘控制规模。
 - 本地不内置后台任务生产者；`jobs` 的生产者需由 domain/上层通过 `runtime.jobs.start` 接入。

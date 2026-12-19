@@ -41,7 +41,7 @@ pnpm test         # Vitest + jsdom + Testing Library（49 个测试 / 13 个文�
 pnpm e2e          # Playwright 真实浏览器 E2E（6 条 / 5 spec；fixture server 用脚本化 LLM，不访问外网）
 ```
 
-> **E2E 状态（P4 加固）**：`playwright.config.ts`、`frontend/e2e/`（5 个 spec / 6 条用例）与 `fixture_server.py` 已恢复并加固；`pnpm e2e` 使用真实 FastAPI + `LocalRuntime` + SSE + 脚本化 `FixtureAdapter`（默认系统 Chrome，CI 用 `PLAYWRIGHT_CHANNEL=chromium` 与 Playwright Chromium），不访问外网/不调用真实付费 API。固定 `E2E_DATA_DIR`（默认 `%TEMP%\bookfriend-e2e-data`）+ global teardown（启动清旧/正常退出清/硬杀最多留单固定空目录，下次清）；axe 稳定态 **10 扫描**（含浅色 3 态、390×844 3 态）、skip link/landmark（best-practice 三规则 welcome 0）与界面基调/审批/中断/草稿重试由 E2E 回归；真实模型历史与 2026-12-20 最小 smoke 见验证文档 §3。**自动测试不调用真实付费 API**。
+> **E2E 状态（P4 加固）**：`playwright.config.ts`、`frontend/e2e/`（5 个 spec / 6 条用例）与 `fixture_server.py` 已恢复并加固；`pnpm e2e` 使用真实 FastAPI + `LocalRuntime` + SSE + 脚本化 `FixtureAdapter`（默认系统 Chrome，CI 用 `PLAYWRIGHT_CHANNEL=chromium` 与 Playwright Chromium），不访问外网/不调用真实付费 API。固定 `E2E_DATA_DIR`（默认 `%TEMP%\bookfriend-e2e-data`）+ global teardown（启动清旧/正常退出清/硬杀最多留单固定空目录，下次清）；axe 稳定态 **10 扫描**（含浅色 3 态、390×844 3 态）、skip link/landmark（best-practice 三规则 welcome 0）与界面基调/审批/中断/草稿重试由 E2E 回归；真实模型历史与 2026-12-20 有界验证（含故障自动回退）见验证文档 §3。**自动测试不调用真实付费 API**。
 
 ## 工程结构
 
@@ -198,7 +198,7 @@ frontend/
 - 不复刻/未纳入：旧组件状态穷举与快照式断言、部分适配器内部分支、旧 `src/test/` factories、旧独立 `a11y.spec.ts` 细项；跳转链接/地标已并入 `shell.spec.ts`/`quality.spec.ts` 断言，不再单列 spec。
 - 明确未覆盖（E2E/边界）：3s 首帧回退/导航清理与 205 条窗口/“显示更早消息”DOM 仅在 Vitest/组件层断言（未在真实浏览器 E2E 重测；3s 用 3000ms timer 捕获手动触发，不真等 3s；导航用例未显式再断言 composer enabled）；axe 仅扫描稳定态（10 扫描；扫描前等待有限 CSS transition 完成；一次早期运行在 150ms 主题过渡瞬间看到活动行时间 4.36:1，稳定态通过，记录为过渡观察非稳态违规）；best-practice 三规则在 E2E welcome 常驻 + 仓库外 6 状态探针 0；未测多浏览器/多视口矩阵；真实工具/审批/压缩/故障切换未重跑；E2E 不覆盖真实付费模型；真实模型证据的 `ok` 是宽松非空检查，成功以回复/截图/0 error 人工确认。
 - B1 已删除的死导出（`isTextDeltaKind`/`truncateMiddle` 等）不做断言；`ToolViews` 内部适配器只经 `ResultViewBody`/`CallViewBody`/`ToolCard` 行为覆盖。
-- E2E 6 条、axe/基调/landmark 回归已恢复/加固（`pnpm e2e`）；2026-12-20 真实模型最小 smoke（mimo 主路由 33.87s、deepseek 回退路由 1.05s）与历史验收、未覆盖边界见 [harness-verification.md](../docs/harness-verification.md)；自动测试不调用付费 API。
+- E2E 6 条、axe/基调/landmark 回归已恢复/加固（`pnpm e2e`）；2026-12-20 真实模型有界验证（mimo 主路由 33.87s、deepseek 回退路由 1.05s、主路由传输失败自动回退 28.7s）与历史验收、未覆盖边界见 [harness-verification.md](../docs/harness-verification.md)；自动测试不调用付费 API。
 
 ### E2E 现状（P4 加固）
 
@@ -244,7 +244,7 @@ frontend/
 - Markdown 远程图片按链接呈现，不自动加载；若未来要支持内联图片，需要明确隐私选项与代理/白名单设计。
 - SSE 断开期间 composer 禁用；这段时间服务端若发生快速错误，恢复连接后的 snapshot 不包含临时 error 帧（视图仍会显示用户消息与空闲状态）；这是有意选择“禁止在断线窗口发送”的剩余边界。
 - 仅中文界面（`lang="zh-CN"`），未做多语言框架；未提供 PWA/离线缓存；不声明支持旧版浏览器（依赖现代 Chromium/Firefox/Safari）。
-- E2E 已恢复并加固（6 条/5 spec），仍只使用脚本化 fixture 模型；自动测试不访问外网/不调用真实付费 API。2026-12-20 已做真实模型最小 smoke（mimo 主路由/deepseek 回退路由各一次，见验证文档 §3）；更完整真实验收矩阵仍需本地 `.env` 手工执行，不进入 CI 或自动测试。
+- E2E 已恢复并加固（6 条/5 spec），仍只使用脚本化 fixture 模型；自动测试不访问外网/不调用真实付费 API。2026-12-20 已做有界真实模型验证（mimo/deepseek chat 各一次 + 主路由传输失败自动回退一次，见验证文档 §3）；更完整真实验收矩阵仍需本地 `.env` 手工执行，不进入 CI 或自动测试。
 - E2E fixture 数据目录固定为 `%TEMP%\bookfriend-e2e-data`（可由 `E2E_DATA_DIR` 覆盖）：启动前清旧、正常退出清、global teardown 兜底；硬杀最多留单个固定空目录，下次运行启动清、不按轮累积（不写仓库/`.env`/`data`，隔离成立、非产品/安全）。CI Linux 清理未单独演练；可安全手动删除 `%TEMP%\bookfriend-e2e-*`。
 - 单包体积 ~850 KB（gzip ~259 KB）；本地离线加载可接受，但若继续增加编辑器/Mermaid 等重依赖，应拆包。
 
