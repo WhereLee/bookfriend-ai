@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 import { defineConfig } from "@playwright/test";
 
@@ -10,10 +11,12 @@ const localPython =
     ? resolve("../.venv/Scripts/python.exe")
     : resolve("../.venv/bin/python");
 const python = process.env.PYTHON ?? (existsSync(localPython) ? localPython : "python");
+const dataDir = process.env.E2E_DATA_DIR ?? join(tmpdir(), "bookfriend-e2e-data");
 
 export default defineConfig({
   testDir: "./e2e",
   testMatch: "**/*.spec.ts",
+  globalTeardown: "./e2e/global-teardown.ts",
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
@@ -42,6 +45,7 @@ export default defineConfig({
     env: {
       E2E_PORT: String(port),
       PYTHONUTF8: "1",
+      E2E_DATA_DIR: dataDir,
     },
   },
 });

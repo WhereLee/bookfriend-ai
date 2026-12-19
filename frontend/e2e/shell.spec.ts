@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import {
   COMPOSER,
   currentSessionId,
+  expectAxeRulesClean,
   sendMessage,
   startNewChat,
   waitForIdle,
@@ -18,7 +19,15 @@ test.describe("壳层、深链、主题与移动端", () => {
     const errors = watchPageErrors(page);
     await page.goto("/");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await expect(page.locator("main#conversation-region")).toBeVisible();
+    await expect(page.locator('nav[aria-label="会话列表"]')).toHaveCount(1);
+    await page.keyboard.press("Tab");
+    const skipLink = page.getByRole("link", { name: "跳到对话内容" });
+    await expect(skipLink).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("main#conversation-region")).toBeFocused();
     await startNewChat(page);
+    await expectAxeRulesClean(page, ["bypass", "landmark-one-main", "page-has-heading-one"]);
     await sendMessage(page, LONG_PROMPT);
     await expect(page.getByRole("heading", { name: "已收到" })).toBeVisible({ timeout: 15_000 });
     await waitForIdle(page);
@@ -70,6 +79,8 @@ test.describe("壳层、深链、主题与移动端", () => {
     let dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText("Local Harness")).toBeVisible();
+    await expect(dialog.locator('nav[aria-label="会话列表"]')).toHaveCount(1);
+    await expect(page.locator("main#conversation-region")).toHaveCount(1);
     await expect(dialog.getByRole("button", { name: "关闭会话列表" })).toBeFocused();
     await expect(dialog.getByPlaceholder("搜索会话标题或 ID…")).not.toBeFocused();
     await dialog.getByRole("button", { name: "关闭会话列表" }).click();

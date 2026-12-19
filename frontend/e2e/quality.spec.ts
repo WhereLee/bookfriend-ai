@@ -51,6 +51,11 @@ test.describe("质量门禁：axe 与界面基调", () => {
     );
     expect(accent).not.toBe("#d6b276");
     await expectNoSeriousAxe(page);
+    await page.getByRole("button", { name: "切换到浅色主题" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    await expectNoSeriousAxe(page);
+    await page.getByRole("button", { name: "切换到深色主题" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await expect(page.locator(".topbar [role=status]")).toHaveCount(0);
     for (const quiet of ["空闲", "事件", "上下文"]) {
       await expect(page.locator(".topbar")).not.toContainText(quiet);
@@ -61,6 +66,7 @@ test.describe("质量门禁：axe 与界面基调", () => {
     await sendMessage(page, "请用 Markdown 介绍一下这个工作台");
     await expect(page.getByRole("heading", { name: "已收到" })).toBeVisible({ timeout: 15_000 });
     await waitForIdle(page);
+    await expect(page.locator('.sidebar-canvas .session-item[aria-current="page"]')).toBeVisible();
     await expectNoSeriousAxe(page);
     await expect(page.locator(".topbar [role=status]")).toHaveCount(0);
     await expect(page.locator(".topbar")).not.toContainText("空闲");
@@ -68,19 +74,38 @@ test.describe("质量门禁：axe 与界面基调", () => {
     await expect(assistant.locator("header")).not.toContainText("Harness");
     await expect(assistant).not.toContainText("字符");
     expect(await page.locator("article.message .brand-mark").count()).toBe(0);
+    await page.getByRole("button", { name: "切换到浅色主题" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    await expectNoSeriousAxe(page);
     await expect(page.locator(COMPOSER)).toBeVisible();
     await sendMessage(page, "请保存一条笔记");
     await expect(page.locator(".approval-dock")).toBeVisible({ timeout: 15_000 });
+    await expectNoSeriousAxe(page);
+    await page.getByRole("button", { name: "切换到深色主题" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await expectNoSeriousAxe(page);
     await page.getByRole("button", { name: "打开运行状态" }).click();
     await expect(page.getByRole("heading", { name: "运行状态" })).toBeVisible();
     await expectNoSeriousAxe(page);
     await page.locator("aside").last().getByRole("button", { name: "关闭运行状态" }).click();
-    await page.getByRole("button", { name: "允许一次" }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator(".approval-dock")).toBeVisible();
+    await expectNoSeriousAxe(page);
+    await page.getByRole("button", { name: "打开会话列表" }).click();
+    const drawer = page.getByRole("dialog");
+    await expect(drawer).toBeVisible();
+    await expectNoSeriousAxe(page);
+    await drawer.getByRole("button", { name: "关闭会话列表" }).click();
+    await expect(drawer).toBeHidden();
+    const allow = page.getByRole("button", { name: "允许一次" });
+    await allow.scrollIntoViewIfNeeded();
+    await allow.click();
     await expect(page.locator("article.message.assistant").last()).toContainText("已保存。", {
       timeout: 15_000,
     });
     await waitForIdle(page);
+    await expect(page.locator(COMPOSER)).toBeVisible();
+    await expectNoSeriousAxe(page);
     expect(errors).toEqual([]);
   });
 });

@@ -12,11 +12,11 @@
 ## 结构
 
 - `src/bookfriend/harness/`：通用 Agent harness。`agent`、`session`（`surface`/`views`/`payloads`）、`llm`（含 `attempts`/`attempt_plan`/`transport` 与 `adapters/http_stream.py`）、`tools`、`compaction`、`context`、`meter`、`domain`、`jobs`、`subagent`。
-- `src/bookfriend/local/`：本地运行壳。`config.py`（`HARNESS_*` 环境配置）、`runtime.py`（本地会话/Agent 管理/编排装配）、`approval.py`（默认网页审批 broker）、`instructions.py`（`AGENTS.md`/指令文件加载）、`presentation.py`（工具卡片/usage/中断草稿派生）、`server.py`（HTTP/SSE）、`web/`（前端构建产物，提交进仓库）。
+- `src/bookfriend/local/`：本地运行壳。`config.py`（`HARNESS_*` 环境配置）、`runtime.py`（本地会话/Agent 管理/编排装配）、`approval.py`（默认网页审批 broker）、`instructions.py`（`AGENTS.md`/指令文件加载）、`server.py`（HTTP/SSE）、`web/`（前端构建产物，提交进仓库）；工具卡片/usage/中断草稿视图派生在 `harness/session/views.py`。
 - `frontend/`：独立前端工程源码（React 19 + TypeScript + Vite + Tailwind CSS 4 + Vitest/Playwright）；说明见 `frontend/README.md`。**不要手改 `src/bookfriend/local/web/` 下的产物**：改源码后运行 `pnpm build` 生成并提交。
 - `src/bookfriend/harness/standards.py` 与 `docs/harness-standards.md`：数字/策略的唯一登记处；新增限制先登记再实现。
 - `docs/harness-verification.md`：自动测试、真实模型/浏览器验收与性能基线的验证记录；已知未覆盖边界以它为准。
-- `tests/`：通用 harness 测试 + 本地运行时/API/安全/SSE/恢复/编排测试（14 文件 / 65 例，已恢复；`python -m pytest tests -q`）；`frontend/tests/` 为 46 例 Vitest（13 文件），`frontend/e2e/` 为 6 条 Playwright E2E（5 spec）。
+- `tests/`：通用 harness 测试 + 本地运行时/API/安全/SSE/恢复/编排测试（14 文件 / 65 例，已恢复；`python -m pytest tests -q`）；`frontend/tests/` 为 49 例 Vitest（13 文件；2,070 测试 LOC + support 518），`frontend/e2e/` 为 6 条 Playwright E2E（5 spec；401 LOC + support 385）。
 - `.env.example`：本地配置示例；`.env` 不进仓库。
 
 ## 关键约束

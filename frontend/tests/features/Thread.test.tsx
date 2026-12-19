@@ -172,4 +172,27 @@ describe("Thread", () => {
     );
     expect(rendered.getByText("等待审批后执行。")).toBeInTheDocument();
   });
+  it("renders the latest 200 of 205 messages and expands all after showing earlier", async () => {
+    const user = userEvent.setup();
+    const messages = Array.from({ length: 205 }, (_, index) =>
+      index % 2 === 0
+        ? makeUserMessage(`消息 ${index + 1}`)
+        : makeAssistantMessage(`回复 ${index + 1}`),
+    );
+    const rendered = render(
+      <Thread
+        {...threadProps({ sessionId: "session-1", state: { view: makeView({ messages }) } })}
+      />,
+    );
+    expect(rendered.container.querySelectorAll("article.message")).toHaveLength(200);
+    expect(rendered.queryByText("消息 1")).toBeNull();
+    expect(rendered.getByText("回复 6")).toBeInTheDocument();
+    const earlier = rendered.getByRole("button", { name: /显示更早的 5 条消息/ });
+    expect(earlier).toHaveTextContent("还有 5 条");
+    await user.click(earlier);
+    expect(rendered.container.querySelectorAll("article.message")).toHaveLength(205);
+    expect(rendered.queryByRole("button", { name: /显示更早/ })).toBeNull();
+    expect(rendered.getByText("消息 1")).toBeInTheDocument();
+    expect(rendered.getByText("消息 205")).toBeInTheDocument();
+  });
 });

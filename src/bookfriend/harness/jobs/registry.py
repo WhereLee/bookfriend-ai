@@ -659,6 +659,18 @@ class JobRegistry:
                         cause=settlement["cause"],
                         producer_reported=settlement["producerReported"],
                         detail=settlement.get("detail"),
+                        extra={
+                            key: value
+                            for key, value in settlement.items()
+                            if key
+                            not in {
+                                "finishedAt",
+                                "status",
+                                "cause",
+                                "producerReported",
+                                "detail",
+                            }
+                        },
                     ),
                 )
             session.flush()

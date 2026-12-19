@@ -50,9 +50,28 @@ export async function waitForIdle(page: Page): Promise<void> {
   });
 }
 
+async function settleAnimations(page: Page): Promise<void> {
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every(
+        (animation) =>
+          animation.playState !== "running" ||
+          (animation.effect?.getComputedTiming().iterations ?? 1) === Infinity,
+      ),
+  );
+}
+
 export async function expectNoSeriousAxe(page: Page): Promise<void> {
+  await settleAnimations(page);
   const scan = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
   expect(
     scan.violations.filter((violation) => ["serious", "critical"].includes(violation.impact ?? "")),
   ).toEqual([]);
+}
+
+export async function expectAxeRulesClean(page: Page, rules: string[]): Promise<void> {
+  await settleAnimations(page);
+  const scan = await new AxeBuilder({ page }).withRules(rules).analyze();
+  expect(scan.violations).toEqual([]);
 }

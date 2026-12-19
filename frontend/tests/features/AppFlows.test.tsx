@@ -13,6 +13,7 @@ import { draftKey } from "@/lib/storage";
 import {
   MockEventSource,
   awaitThreadLive,
+  captureFallbackTimers,
   deferred,
   mockAppApi,
   renderApp,
@@ -79,6 +80,67 @@ describe("F3 approval failure and APPROVAL_NOT_PENDING", () => {
     expect(hookB.result.current.state.view?.pendingApprovals).toEqual([]);
     expect(await screen.findByText("审批已失效")).toBeInTheDocument();
     await waitFor(() => expect(getSession.mock.calls.length).toBeGreaterThanOrEqual(2));
+  });
+});
+describe("first-message 3s fallback and navigation cleanup", () => {
+  async function openPendingNewChat(user: ReturnType<typeof userEvent.setup>, text: string) {
+    const created = makeView({ id: "C", title: "新会话" });
+    vi.spyOn(api, "createSession").mockResolvedValue(created);
+    mockAppApi({ A: viewA, B: viewB, C: created });
+    MockEventSource.autoOpen = true;
+    renderApp();
+    await screen.findByRole("heading", { name: "会话 A" });
+    await waitForComposerEnabled();
+    fireEvent.click(document.querySelector(".new-chat") as HTMLElement);
+    await screen.findByTestId("welcome");
+    await waitForComposerEnabled();
+    await user.type(screen.getByLabelText("输入消息"), text);
+    MockEventSource.autoOpen = false;
+    await user.keyboard("{Enter}");
+    await screen.findByRole("heading", { name: "新会话" });
+  }
+  it("falls back to one send after 3s when the live handshake never arrives", async () => {
+    const user = userEvent.setup();
+    const timers = captureFallbackTimers();
+    const sendDeferred = deferred<SendMessageResult>();
+    const sendSpy = vi.spyOn(api, "sendMessage").mockImplementation(() => sendDeferred.promise);
+    await openPendingNewChat(user, "回退消息");
+    await waitFor(() => expect(timers.pending.size).toBe(1));
+    const timer = [...timers.pending.entries()][0];
+    expect(timer).toBeDefined();
+    expect(sendSpy).not.toHaveBeenCalled();
+    expect(localStorage.getItem(draftKey("new"))).toBe("回退消息");
+    expect(localStorage.getItem(draftKey("C"))).toBeNull();
+    act(() => timer?.[1]());
+    await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("C", "回退消息"));
+    await act(async () => {
+      sendDeferred.resolve({ accepted: true, sessionId: "C" });
+    });
+    await waitFor(() => expect(localStorage.getItem(draftKey("new"))).toBeNull());
+    expect(localStorage.getItem(draftKey("C"))).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText("输入消息")).toHaveValue(""));
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    expect(timers.cleared).toContain(timer?.[0]);
+  });
+  it("cancels the fallback on navigation and keeps the text on C's draft", async () => {
+    const user = userEvent.setup();
+    const timers = captureFallbackTimers();
+    const sendSpy = vi
+      .spyOn(api, "sendMessage")
+      .mockRejectedValue(new Error("send must not run after navigation"));
+    await openPendingNewChat(user, "切走消息");
+    await waitFor(() => expect(timers.pending.size).toBe(1));
+    const timerId = [...timers.pending.keys()][0];
+    expect(timerId).toBeDefined();
+    await user.click(within(sidebarEl()).getByText("会话 A"));
+    await screen.findByRole("heading", { name: "会话 A" });
+    await waitFor(() => expect(timers.pending.size).toBe(0));
+    expect(timers.cleared).toContain(timerId);
+    expect(sendSpy).not.toHaveBeenCalled();
+    await waitFor(() => expect(localStorage.getItem(draftKey("C"))).toBe("切走消息"));
+    expect(localStorage.getItem(draftKey("new"))).toBeNull();
+    expect(localStorage.getItem(draftKey("A"))).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText("输入消息")).toHaveValue(""));
   });
 });
 describe("F3 session-scoped refresh and busy state", () => {

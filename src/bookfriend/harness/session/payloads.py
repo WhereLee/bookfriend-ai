@@ -524,6 +524,7 @@ def job_settled_data(
     cause: str,
     producer_reported: bool,
     detail: str | None = None,
+    extra: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     data = dict(base)
     data["finishedAt"] = finished_at
@@ -532,6 +533,17 @@ def job_settled_data(
     data["producerReported"] = producer_reported
     if detail is not None:
         data["detail"] = detail
+    if extra is not None:
+        for key, value in extra.items():
+            if key in {
+                "finishedAt",
+                "status",
+                "cause",
+                "producerReported",
+                "detail",
+            }:
+                continue
+            data[key] = value
     return data
 
 

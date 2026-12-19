@@ -279,13 +279,18 @@ def main() -> None:
     port = int(os.environ.get("E2E_PORT", "8231"))
     configured = os.environ.get("E2E_DATA_DIR")
     data_dir = Path(configured) if configured else Path(tempfile.mkdtemp(prefix="bookfriend-e2e-"))
+    owned = data_dir.name.startswith("bookfriend-e2e-")
+    if owned:
+        if configured:
+            shutil.rmtree(data_dir, ignore_errors=True)
+        data_dir.mkdir(parents=True, exist_ok=True)
     runtime = build_runtime(data_dir)
     app = FailFirstSend(create_app(runtime))
     try:
         uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
     finally:
         runtime.close()
-        if not configured:
+        if owned:
             shutil.rmtree(data_dir, ignore_errors=True)
 
 

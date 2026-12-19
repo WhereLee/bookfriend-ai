@@ -93,7 +93,7 @@ jobs:
           PLAYWRIGHT_CHANNEL: chromium
         run: pnpm e2e
       - name: Upload Playwright report
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
