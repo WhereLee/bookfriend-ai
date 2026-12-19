@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/client";
@@ -22,6 +22,7 @@ function controllerFor(state: Partial<ThreadState> = {}): ThreadController {
     state: {
       view: null,
       liveText: "",
+      liveReasoning: "",
       loading: false,
       loadError: null,
       streamSeq: -1,
@@ -194,5 +195,30 @@ describe("Thread", () => {
     expect(rendered.queryByRole("button", { name: /显示更早/ })).toBeNull();
     expect(rendered.getByText("消息 1")).toBeInTheDocument();
     expect(rendered.getByText("消息 205")).toBeInTheDocument();
+  });
+  it("expands live reasoning, keeps a manual collapse, and folds when live text starts", () => {
+    const base = makeView({ status: "running" });
+    const props = (state: Partial<ThreadState>) =>
+      threadProps({ sessionId: "session-1", state: { view: base, ...state } });
+    const rendered = render(<Thread {...props({ liveReasoning: "先思考" })} />);
+    expect(rendered.getByTestId("streaming-message")).toBeInTheDocument();
+    const toggle = () => rendered.getByRole("button", { name: /思考过程/ });
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    expect(rendered.getByText("先思考")).toBeVisible();
+    fireEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(rendered.queryByText("先思考")).toBeNull();
+    rendered.rerender(<Thread {...props({ liveReasoning: "先思考，继续" })} />);
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(rendered.queryByText("先思考，继续")).toBeNull();
+    rendered.rerender(<Thread {...props({ liveReasoning: "先思考，继续", liveText: "回答" })} />);
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(rendered.getByText("回答")).toBeVisible();
+    fireEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    expect(rendered.getByText("先思考，继续")).toBeVisible();
+    fireEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(rendered.queryByText("先思考，继续")).toBeNull();
   });
 });

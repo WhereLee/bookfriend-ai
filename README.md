@@ -98,12 +98,12 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源�
 
 - **界面基调**：中性石墨/纸白配色 + 单一低饱和蓝强调，默认深色/可切浅色。空状态只有短标题、说明和 3 条可点击任务行（无 hero、营销标语、功能卡或运行环境卡）；顶栏只显示动态状态（生成中/等待审批/待恢复/压缩中/模型未配置/断线），空闲时不显示状态徽章、事件计数或上下文占用；模型名与诊断数据收进消息头/侧栏底部/Inspector。调研依据见 [frontend/README.md 的「界面基调：去 AI 味」](frontend/README.md#界面基调去-ai-味)。
 - **信息架构**：左侧会话栏（搜索/分组/状态/更多菜单/模型状态/主题）＋ 对话列（顶栏动态状态与停止/压缩、消息流、审批区、草稿/恢复条、Composer）＋ 可折叠运行状态 Inspector（概览/子代理/任务；宽屏侧栏、窄屏右侧抽屉）。
-- **对话行为**：懒创建草稿（首条消息才建会话）、会话深链 `#<sessionId>`、逐会话本地草稿、IME 安全 `Enter`/`Shift+Enter`/`Ctrl+Enter`、首条消息等待 SSE `live` 的发送握手、错误/取消/显式恢复/排队语义、贴底滚动与 200 条历史窗口、中断回复与 `interruptedDraft` 统一标记、Markdown/代码复制/思考过程折叠/工具卡 5 种视图（generic/diff/read/search/terminal/web）。
+- **对话行为**：懒创建草稿（首条消息才建会话）、会话深链 `#<sessionId>`、逐会话本地草稿、IME 安全 `Enter`/`Shift+Enter`/`Ctrl+Enter`、首条消息等待 SSE `live` 的发送握手、错误/取消/显式恢复/排队语义、贴底滚动与 200 条历史窗口、中断回复与 `interruptedDraft` 统一标记、Markdown/代码复制/思考过程（生成中展开→回答开始/完成折叠，可手动开合）/工具卡 5 种视图（generic/diff/read/search/terminal/web）。
 - **审批与恢复**：审批区停靠 Composer 上方，展示参数与 `非只读 · 幂等` 纯文本副作用，逐项允许/拒绝；等待时隐藏“正在思考”，内联工具卡保持展开并提示“等待审批后执行。”。`needsResume` 显式显示“恢复执行”，绝不自动 resume；运行中发送进入队列。
 - **运行状态**：模型/路由/审批模式、上下文与压缩生效值、usage 明细、provider 熔断快照、instructions 元数据、子代理容量与只读记录、任务终止；以细线分节 + 平面列表呈现，窄屏不丢功能。
 - **安全与可访问性**：`react-markdown` 不启用 `rehype-raw`、`skipHtml`、链接白名单、远程图片只渲染为链接，不使用 `dangerouslySetInnerHTML`；跳转链接、`focus-visible`、语义状态/live 区域、Radix 焦点管理、减少动效；`@axe-core/playwright` WCAG A/AA 扫描（serious/critical = 0）。
-- **测试**：Vitest **49 个**（13 文件 / 2,070 测试 LOC + support 518） + Playwright E2E **6 个**（5 spec / 401 LOC + support 385；fixture server 使用真实 FastAPI/`LocalRuntime`/SSE，只替换脚本化 LLM），覆盖首条消息→Markdown/代码复制→刷新恢复、发送脚本失败保留草稿与重试、运行错误 toast 后继续、取消/中断/继续、审批允许/拒绝、深链/非法 hash、Ctrl+K、移动端抽屉/审批/Inspector、长标题无溢出、浅色主题持久化、skip link/landmark、**3s 首帧回退/导航清理**、**205 条窗口/“显示更早消息”DOM**、axe（稳定态 10 扫描，含浅色/移动端 serious/critical=0）与界面基调反回归（`e2e/quality.spec.ts`）。真实模型有界验证（2026-12-20：mimo/deepseek chat 各一次 + 主路由传输失败自动回退 28.7s）与历史 MiMo/Chrome 验收见 [docs/harness-verification.md](docs/harness-verification.md)。
-- **构建**：`pnpm build` 生成 hashed 资源（P4 后实测：`index-r3eq5Rei.js` 850.19 KB / gzip 258.71 KB、`index-Dpgv8NQh.css` 46.30 KB / gzip 9.98 KB；`@source not "../../README.md"` 防止文档文本生成 utility）；CI 用 `git diff --exit-code` 校验构建产物与源码同步，并新增 Chromium E2E job（report/test-results 始终上传）；wheel 打包 `web/*` 与 `web/assets/*`。
+- **测试**：Vitest **50 个**（13 文件 / 2,098 测试 LOC + support 518） + Playwright E2E **6 个**（5 spec / 401 LOC + support 385；fixture server 使用真实 FastAPI/`LocalRuntime`/SSE，只替换脚本化 LLM），覆盖首条消息→Markdown/代码复制→刷新恢复、发送脚本失败保留草稿与重试、运行错误 toast 后继续、取消/中断/继续、审批允许/拒绝、深链/非法 hash、Ctrl+K、移动端抽屉/审批/Inspector、长标题无溢出、浅色主题持久化、skip link/landmark、**3s 首帧回退/导航清理**、**205 条窗口/“显示更早消息”DOM**、**实时思考过程展开/手动收起/回答开始自动折叠**、axe（稳定态 10 扫描，含浅色/移动端 serious/critical=0）与界面基调反回归（`e2e/quality.spec.ts`）。真实模型有界验证（2026-12-20：mimo/deepseek chat 各一次 + 主路由传输失败自动回退 28.7s + 思考过程显示 2 次）与历史 MiMo/Chrome 验收见 [docs/harness-verification.md](docs/harness-verification.md)。
+- **构建**：`pnpm build` 生成 hashed 资源（P5 后实测：`index-CpQWFp-7.js` 850.90 KB / gzip 258.91 KB、`index-Dcm0gmKF.css` 46.33 KB / gzip 9.96 KB；`@source not "../../README.md"` 防止文档文本生成 utility）；CI 用 `git diff --exit-code` 校验构建产物与源码同步，并新增 Chromium E2E job（report/test-results 始终上传）；wheel 打包 `web/*` 与 `web/assets/*`。
 
 以下为历史真实 Chrome + MiMo 验收截图（2026-12-19 早期界面重做阶段；非当前 R2/F2/F3/B1/B2 后构建的逐像素截图，仅作历史记录）：
 
@@ -182,9 +182,9 @@ pnpm build
 pnpm e2e
 ```
 
-当前共 **65 个 Python 测试**（`tests/`，14 文件）与 **49 个前端单元/组件测试（13 文件；2,070 测试 LOC + support 518）+ 6 个 Playwright E2E（5 spec；401 LOC + support 385）**；全部使用 scripted/fake LLM、本机回环假 provider 或前端脚本化 fixture server，不调用真实付费 API；不连接 Java 或旧前端。真实 uvicorn SSE 测试在本机回环端口启动，不访问外网；E2E 默认使用系统 Chrome，CI 使用 `PLAYWRIGHT_CHANNEL=chromium` 与 Playwright Chromium；固定 `E2E_DATA_DIR` + global teardown 加固。旧全量套件（历史 684 Python / 67 Vitest / 13 E2E）已淘汰，旧 oracle 仅作归档参考（见验证文档）。2026-12-20 已做有界真实模型验证（mimo/deepseek chat 各一次 + 主路由传输失败自动回退一次；见验证文档 §3）；完整真实模型/浏览器验收仍需配置 `.env` 后手工进行。
+当前共 **65 个 Python 测试**（`tests/`，14 文件）与 **50 个前端单元/组件测试（13 文件；2,098 测试 LOC + support 518）+ 6 个 Playwright E2E（5 spec；401 LOC + support 385）**；全部使用 scripted/fake LLM、本机回环假 provider 或前端脚本化 fixture server，不调用真实付费 API；不连接 Java 或旧前端。真实 uvicorn SSE 测试在本机回环端口启动，不访问外网；E2E 默认使用系统 Chrome，CI 使用 `PLAYWRIGHT_CHANNEL=chromium` 与 Playwright Chromium；固定 `E2E_DATA_DIR` + global teardown 加固。旧全量套件（历史 684 Python / 67 Vitest / 13 E2E）已淘汰，旧 oracle 仅作归档参考（见验证文档）。2026-12-20 已做有界真实模型验证（mimo/deepseek chat 各一次 + 主路由传输失败自动回退一次 + P5 思考过程显示 2 次；见验证文档 §2.5/§3）；完整真实模型/浏览器验收仍需配置 `.env` 后手工进行。
 
-覆盖范围：标准/公式与配置 fail-fast、session 事件/修复/恢复、压缩不变量、Agent 生命周期、工具审批/输出预算、LLM 韧性与错误映射、本机真实 HTTP/SSE 审批流/重连/视图水位、安全边界（Host/Origin/跨站/静态资源/顶层导航）、本地编排（jobs/subagent）、job settlement 额外键保留、构建产物与契约标记、harness 边界；前端工程另覆盖流协议/reducer/API 错误归一/Markdown 安全/工具卡/审批/Composer/Sidebar/Topbar/Inspector/Thread、3s 回退/导航清理、205 条窗口/“显示更早消息”DOM、6 条真实浏览器 E2E、axe 稳定态 10 扫描、界面基调、skip link/landmark、移动端/浅色/长标题。标准与测试的对应关系见标准文档第 11 节；真实模型有界验证、历史验收与未覆盖边界见验证文档。
+覆盖范围：标准/公式与配置 fail-fast、session 事件/修复/恢复、压缩不变量、Agent 生命周期、工具审批/输出预算、LLM 韧性与错误映射、本机真实 HTTP/SSE 审批流/重连/视图水位、安全边界（Host/Origin/跨站/静态资源/顶层导航）、本地编排（jobs/subagent）、job settlement 额外键保留、构建产物与契约标记、harness 边界；前端工程另覆盖流协议/reducer/API 错误归一/Markdown 安全/工具卡/审批/Composer/Sidebar/Topbar/Inspector/Thread、3s 回退/导航清理、205 条窗口/“显示更早消息”DOM、实时思考过程展开/折叠、6 条真实浏览器 E2E、axe 稳定态 10 扫描、界面基调、skip link/landmark、移动端/浅色/长标题。标准与测试的对应关系见标准文档第 11 节；真实模型有界验证、历史验收与未覆盖边界见验证文档。
 
 ## 后续
 

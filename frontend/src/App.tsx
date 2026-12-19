@@ -535,7 +535,9 @@ export function App() {
       const targetSessionId = activeSessionId;
       setSendingTargets((current) => addSendTarget(current, targetSessionId));
       const wasRunning =
-        controller.state.view?.status === "running" || Boolean(controller.state.liveText);
+        controller.state.view?.status === "running" ||
+        Boolean(controller.state.liveText) ||
+        Boolean(controller.state.liveReasoning);
       try {
         await api.sendMessage(targetSessionId, trimmed);
         sourceDraft.clear();
@@ -576,6 +578,7 @@ export function App() {
       activeSessionId,
       controller.connection,
       controller.state.liveText,
+      controller.state.liveReasoning,
       controller.state.loadError,
       controller.state.loading,
       controller.state.view,

@@ -157,6 +157,7 @@ export function Thread({
   );
   const { hiddenCount, visibleMessages } = messageWindow(projection.messages, visibleCount);
   const streaming = isThreadStreaming(state);
+  const streamVersion = `${state.liveText}\u0000${state.liveReasoning ?? ""}`;
   const visibleDraft = visibleInterruptedDraft(projection, streaming);
   const showWelcome = !sessionId || Boolean(view && projection.isEmpty && !streaming);
 
@@ -164,7 +165,7 @@ export function Thread({
   const auxiliaryKey = `${pendingApprovals.length}:${view?.pendingInputs.length ?? 0}`;
   const { scrollRef, pinned, unseen, handleScroll, scrollToBottom } = useStickToBottom({
     anchorCount,
-    streamVersion: state.liveText,
+    streamVersion,
     auxiliaryKey,
     resetKey: sessionId ?? "draft",
     scrollRequest,
@@ -274,7 +275,9 @@ export function Thread({
           ) : null}
 
           {visibleDraft ? <InterruptedDraft draft={visibleDraft} /> : null}
-          {streaming ? <StreamingMessage liveText={state.liveText} /> : null}
+          {streaming ? (
+            <StreamingMessage liveText={state.liveText} liveReasoning={state.liveReasoning ?? ""} />
+          ) : null}
         </div>
       </div>
 

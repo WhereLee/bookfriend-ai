@@ -13,6 +13,7 @@ const view = (overrides: Partial<SessionView> = {}) =>
 const stateOf = (target: SessionView, overrides: Partial<ThreadState> = {}): ThreadState => ({
   view: target,
   liveText: target.liveText ?? "",
+  liveReasoning: "",
   loading: false,
   loadError: null,
   streamSeq: target.streamSeq,
@@ -88,21 +89,22 @@ describe("R2 threadReducer watermarks and refresh reconciliation", () => {
     });
   });
   it("guards frames by top-level seq, advances the floor and always applies local approval_resolved", () => {
+    const live = (s: ThreadState, seq: number, kind: string, delta: string) =>
+      threadReducer(s, { type: "live", seq, delta: { kind, delta } });
     let state = stateOf(view({ status: "running", busy: true, streamSeq: 10, liveText: "AB" }));
     expect(
       threadReducer(state, { type: "live", seq: 10, delta: { kind: "text", delta: "X" } }),
     ).toBe(state);
-    expect(
-      threadReducer(state, { type: "live", seq: 11, delta: { kind: "reasoning", delta: "R" } }),
-    ).toMatchObject({ liveText: "AB", streamSeq: 11 });
-    state = threadReducer(state, { type: "live", seq: 12, delta: { kind: "text", delta: "C" } });
-    expect(threadReducer(state, { type: "event", seq: 12, clearLive: true })).toBe(state);
-    state = threadReducer(state, { type: "event", seq: 13, clearLive: true });
-    expect(state).toMatchObject({ liveText: "", streamSeq: 13 });
-    state = threadReducer(state, { type: "frame", seq: 14 });
-    expect(
-      threadReducer(state, { type: "live", seq: 14, delta: { kind: "text", delta: "no" } }),
-    ).toBe(state);
+    state = live(state, 11, "reasoning", "R");
+    expect(state).toMatchObject({ liveText: "AB", liveReasoning: "R", streamSeq: 11 });
+    state = live(state, 12, "reasoning", "S");
+    expect(state).toMatchObject({ liveText: "AB", liveReasoning: "RS", streamSeq: 12 });
+    state = live(state, 13, "text", "C");
+    expect(threadReducer(state, { type: "event", seq: 13, clearLive: true })).toBe(state);
+    state = threadReducer(state, { type: "event", seq: 14, clearLive: true });
+    expect(state).toMatchObject({ liveText: "", liveReasoning: "", streamSeq: 14 });
+    state = threadReducer(state, { type: "frame", seq: 15 });
+    expect(live(state, 15, "text", "no")).toBe(state);
     const first = makeApproval({ id: "first", createdAt: 1 });
     const second = makeApproval({ id: "second", createdAt: 2 });
     let approvals = stateOf(

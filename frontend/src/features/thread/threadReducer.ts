@@ -4,6 +4,8 @@ import type { ApiError } from "@/api/client";
 export interface ThreadState {
   view: SessionView | null;
   liveText: string;
+  /** Live reasoning deltas during the thinking phase; "" when none. */
+  liveReasoning: string;
   loading: boolean;
   loadError: ApiError | null;
   /** Highest stream-frame seq applied to this state; frames with seq <= streamSeq are dropped. */
@@ -27,6 +29,7 @@ export type ThreadAction =
 export const initialThreadState: ThreadState = {
   view: null,
   liveText: "",
+  liveReasoning: "",
   loading: false,
   loadError: null,
   streamSeq: -1,
@@ -54,6 +57,7 @@ function adoptView(view: SessionView): ThreadState {
   return {
     view,
     liveText: view.liveText ?? "",
+    liveReasoning: "",
     loading: false,
     loadError: null,
     streamSeq: view.streamSeq,
@@ -81,6 +85,7 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
           ...state,
           view,
           liveText: view.liveText ?? "",
+          liveReasoning: "",
           loading: false,
           loadError: null,
           streamSeq: incoming,
@@ -103,6 +108,7 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
         ...state,
         view: nextView,
         liveText: effectiveStatus === "running" ? state.liveText : "",
+        liveReasoning: effectiveStatus === "running" ? (state.liveReasoning ?? "") : "",
         loading: false,
         loadError: null,
         viewSeq: incoming,
@@ -112,16 +118,21 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
       if (!state.view) return state;
       const base = acceptFrame(state, action.seq);
       if (!base) return state;
-      if (action.delta.kind !== undefined && action.delta.kind !== "text") return base;
       const chunk = action.delta.delta;
+      if (action.delta.kind === "reasoning") {
+        if (typeof chunk !== "string" || !chunk) return base;
+        return { ...base, liveReasoning: (base.liveReasoning ?? "") + chunk };
+      }
+      if (action.delta.kind !== undefined && action.delta.kind !== "text") return base;
       if (typeof chunk !== "string" || !chunk) return base;
-      return { ...base, liveText: base.liveText + chunk };
+      return { ...base, liveText: base.liveText + chunk, liveReasoning: base.liveReasoning ?? "" };
     }
     case "event": {
       const base = acceptFrame(state, action.seq);
       if (!base) return state;
-      if (!action.clearLive || !base.liveText) return base;
-      return { ...base, liveText: "" };
+      const hasLive = Boolean(base.liveText) || Boolean(base.liveReasoning);
+      if (!action.clearLive || !hasLive) return base;
+      return { ...base, liveText: "", liveReasoning: "" };
     }
     case "frame": {
       const base = acceptFrame(state, action.seq);
@@ -169,6 +180,7 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
           busy: running ? base.view.busy : false,
         },
         liveText: running ? base.liveText : "",
+        liveReasoning: running ? (base.liveReasoning ?? "") : "",
       };
     }
     default:

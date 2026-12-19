@@ -16,7 +16,7 @@
 - `frontend/`：独立前端工程源码（React 19 + TypeScript + Vite + Tailwind CSS 4 + Vitest/Playwright）；说明见 `frontend/README.md`。**不要手改 `src/bookfriend/local/web/` 下的产物**：改源码后运行 `pnpm build` 生成并提交。
 - `src/bookfriend/harness/standards.py` 与 `docs/harness-standards.md`：数字/策略的唯一登记处；新增限制先登记再实现。
 - `docs/harness-verification.md`：自动测试、真实模型/浏览器验收与性能基线的验证记录；已知未覆盖边界以它为准。
-- `tests/`：通用 harness 测试 + 本地运行时/API/安全/SSE/恢复/编排测试（14 文件 / 65 例，已恢复；`python -m pytest tests -q`）；`frontend/tests/` 为 49 例 Vitest（13 文件；2,070 测试 LOC + support 518），`frontend/e2e/` 为 6 条 Playwright E2E（5 spec；401 LOC + support 385）。
+- `tests/`：通用 harness 测试 + 本地运行时/API/安全/SSE/恢复/编排测试（14 文件 / 65 例，已恢复；`python -m pytest tests -q`）；`frontend/tests/` 为 50 例 Vitest（13 文件；2,098 测试 LOC + support 518），`frontend/e2e/` 为 6 条 Playwright E2E（5 spec；401 LOC + support 385）。
 - `.env.example`：本地配置示例；`.env` 不进仓库。
 
 ## 关键约束

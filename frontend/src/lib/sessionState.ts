@@ -105,11 +105,16 @@ export function isAwaitingApproval(view: SessionView | null): boolean {
   return pendingApprovalCount(view) > 0;
 }
 
-export function isThreadStreaming(state: { view: SessionView | null; liveText: string }): boolean {
+export function isThreadStreaming(state: {
+  view: SessionView | null;
+  liveText: string;
+  liveReasoning?: string;
+}): boolean {
   const view = state.view;
   const toolRunning = (view?.presentations ?? []).some((item) => item.status === "running");
   return (
     Boolean(state.liveText) ||
+    Boolean(state.liveReasoning) ||
     (view?.status === "running" && !isAwaitingApproval(view) && !toolRunning)
   );
 }
