@@ -62,7 +62,7 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && p
 
 - **远端 CI 首跑已通过（2026-12-19，run [50506504000](https://github.com/WhereLee/bookfriend-ai/actions/runs/50506504000) @ `6b312f3`）**：`backend`/`frontend`/`e2e` 三 job 全部 success；`e2e` 在 Ubuntu 上完成 `--with-deps chromium` 安装并以 Chromium 6/6 通过（1m10s）；`frontend` 完成 lint/typecheck/Vitest/format/build 与 committed web 新鲜度校验。成功时 report 上传步骤跳过，**失败上传/失败路径未在远端触发**；后续改动仍以每次 run 为准。
 - **Chromium 通道**：本地 10 连跑使用系统 Chrome；另以 Playwright Chromium（`chromium-1260`）跑通 6/6 一次（20.6s）。重构后远端 `e2e` job 已在 Ubuntu 完成 `--with-deps chromium` 安装、启动与 6/6 E2E（run 50506504000）；本地 Windows/系统 Chrome 与远端 Linux/Chromium 的字体/布局差异在远端 axe 四态与 E2E 断言中通过；多浏览器/多视口矩阵仍未覆盖。
-- **E2E 已知缺口**：3s 首帧回退与导航取消分支（仅 Vitest 覆盖，E2E 断言的是失败草稿保留/重试与运行错误继续）；200 条历史窗口渲染与“显示更早消息”DOM 交互；跳转链接/地标等旧 `a11y.spec.ts` 细项；浅色/移动端 axe 未扫描（axe 仅 4 个深色状态）；未测多浏览器/多视口矩阵；单 worker、顺序执行。
+- **已知缺口**：3s 首帧回退与导航取消/清理分支（当前无直接 Vitest 断言，E2E 也未断言；E2E 断言的是失败草稿保留/重试与运行错误继续）；200 条历史窗口渲染与“显示更早消息”DOM 交互；跳转链接/地标等旧 `a11y.spec.ts` 细项；浅色/移动端 axe 未扫描（axe 仅 4 个深色状态）；未测多浏览器/多视口矩阵；单 worker、顺序执行。
 - **E2E fixture 临时目录清理为尽力而为（非阻断）**：独立临时目录（`bookfriend-e2e-*`）；正常退出尽力清理，异常/强杀/超时可能残留 OS temp。V8 在 Windows 10 连跑/Chromium 后观察到 11 个残留（约 6 文件≈49 KB/个），已清理；不写仓库/`.env`/`data`、隔离成立、非产品/安全；CI Linux 清理行为未验证；可安全手动删除 `%TEMP%\bookfriend-e2e-*`。
 - **真实模型路径未在本轮重跑**：真实 MiMo/DeepSeek、Anthropic/OpenAI Responses 联网、真实压缩/failure/fallback 等以早期历史记录（附录 A）与 fake transport/本机回环测试为准；真实 provider 偶发失败仍可能发生。
 - **测试预算**：E2E spec 365/450 LOC；fixture/helpers 351 行单独报告；前端 Vitest 46 例/1,985 LOC（余 15）、support 498/500（余 2）；后续补测需置换或申请预算。

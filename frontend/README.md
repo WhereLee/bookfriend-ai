@@ -101,7 +101,7 @@ frontend/
 
 ### 首条消息握手（避免“太快而错过事件”）
 
-草稿发送时先把文字清空并把消息暂存在 `pendingSend`：创建会话 → 激活会话并等待首个 snapshot + SSE `live` → 再 `POST /messages`。这样即使是立即失败的请求，其 `error` 帧也一定落在已订阅的 SSE 连接上，不会出现“用户消息已入会话、错误却丢失”的竞态；若 3s 内实时连接尚未就绪则回退直接发送，发送失败会把文本恢复到该会话草稿。E2E `chat.spec.ts` 覆盖脚本化发送失败→toast→草稿保留→重试成功，以及运行错误 toast 后继续对话；3s 回退本身仍由 Vitest 覆盖。
+草稿发送时先把文字清空并把消息暂存在 `pendingSend`：创建会话 → 激活会话并等待首个 snapshot + SSE `live` → 再 `POST /messages`。这样即使是立即失败的请求，其 `error` 帧也一定落在已订阅的 SSE 连接上，不会出现“用户消息已入会话、错误却丢失”的竞态；若 3s 内实时连接尚未就绪则回退直接发送，发送失败会把文本恢复到该会话草稿。E2E `chat.spec.ts` 覆盖脚本化发送失败→toast→草稿保留→重试成功，以及运行错误 toast 后继续对话；3s 回退与导航取消清理当前无直接自动化断言，见下“明确未覆盖”。
 
 ### 恢复、中断与长历史
 
@@ -196,7 +196,7 @@ frontend/
 - 运行：`pnpm test`（`vitest run`，jsdom + Testing Library + jest-dom）；10 连跑约 8.7–9.7s（46 通过 / 13 文件；冷启动首跑可约 10s），无 flake；CI 在 Typecheck 后新增 `pnpm test`，Build 与 `git diff --exit-code -- ../src/bookfriend/local/web` 新鲜度检查保留；另新增 Chromium `e2e` job。
 - 覆盖映射（对旧 164 例精选/合并/重写，不逐条复制）：F1 状态/禁用原因/tone/连接/压缩/健康 → `sessionState` + 组件 wiring；F2 共享消息投影、隐藏 tool-result、孤儿工具、ToolViews 各卡片/安全 URL/无 raw HTML → `helpers` + `ToolViews` + `Markdown`；F3 审批失败保留/`APPROVAL_NOT_PENDING`、会话级刷新与 busy、发送/草稿目标、首条握手、桌面/移动 Ctrl+K 唯一搜索 → `AppFlows` + `Topbar` + `Composer` + `sessionState`；R2-A/B/D：`streamSeq`/`viewSeq` 双水位刷新守卫、seq 去重、迟到帧、snapshot 重置、本地无 seq 审批、持久化标题唯一与空 running 占位 → `threadReducer` + `Thread`；长历史窗口/中断草稿显示纯函数 → `helpers`（`messageWindow`/`visibleInterruptedDraft`）。
 - 不复刻/未纳入：旧组件状态穷举与快照式断言、部分适配器内部分支、旧 `src/test/` factories、旧 axe/a11y 细项（跳转链接/地标）单列用例。
-- 明确未覆盖：3s 首帧回退与导航取消分支（E2E 覆盖脚本失败保留草稿→重试与运行错误继续；3s 回退/导航清理由 Vitest 覆盖，未在真实浏览器断言）；旧 a11y 细项（跳转链接/地标）与浅色/移动端 axe 扫描（当前 axe 仅 4 个深色状态）；200 条窗口渲染与“显示更早消息”DOM 交互（`messageWindow` 200 条尾部窗口/隐藏计数与 `visibleInterruptedDraft` 流式隐藏/非流式显示纯函数已覆盖；`messageKey` 仅经投影键名间接覆盖；`Thread` 仅覆盖欢迎/加载失败、流式文本、流式中隐藏草稿、工具/审批占位与空 running 标题唯一主路径）；E2E 不覆盖真实付费模型。
+- 明确未覆盖：3s 首帧回退与导航取消/导航清理分支（当前无直接 Vitest 断言，E2E 也未断言；E2E 覆盖脚本失败保留草稿→重试与运行错误继续）；旧 a11y 细项（跳转链接/地标）与浅色/移动端 axe 扫描（当前 axe 仅 4 个深色状态）；200 条窗口渲染与“显示更早消息”DOM 交互（`messageWindow` 200 条尾部窗口/隐藏计数与 `visibleInterruptedDraft` 流式隐藏/非流式显示纯函数已覆盖；`messageKey` 仅经投影键名间接覆盖；`Thread` 仅覆盖欢迎/加载失败、流式文本、流式中隐藏草稿、工具/审批占位与空 running 标题唯一主路径）；E2E 不覆盖真实付费模型。
 - B1 已删除的死导出（`isTextDeltaKind`/`truncateMiddle` 等）不做断言；`ToolViews` 内部适配器只经 `ResultViewBody`/`CallViewBody`/`ToolCard` 行为覆盖。
 - E2E 6 条与 axe/基调回归已恢复（`pnpm e2e`）；真实 Chrome/模型历史验收与未覆盖边界见 [harness-verification.md](../docs/harness-verification.md)；自动测试不调用付费 API。
 
