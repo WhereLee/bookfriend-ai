@@ -84,7 +84,7 @@ def test_job_tools_are_registered_and_listed(tmp_path: Path) -> None:
     try:
         names = {tool.name for tool in runtime.tools.get_all()}
         assert {"job_output", "job_list", "job_kill"} <= names and "subagent" not in names
-        session_id = runtime.create_session(mode="research")["id"]
+        session_id = runtime.create_session()["id"]
         runtime.submit(session_id, "list jobs")
         view = wait_view(runtime, session_id, lambda item: item["status"] == "idle" and bool(assistant_texts(item)))
         tool_messages = [m for m in view["messages"] if m.get("role") == "tool"]
@@ -134,7 +134,7 @@ def test_subagent_delegation_read_only_detail_and_events(tmp_path: Path) -> None
     runtime, adapter = make_runtime(tmp_path, router=True, jobs_enabled=False, subagents_enabled=True)
     try:
         with TestClient(create_app(runtime), base_url=BASE) as client:
-            parent_id = client.post("/api/sessions", json={"mode": "research"}).json()["id"]
+            parent_id = client.post("/api/sessions", json={}).json()["id"]
             assert runtime.tools.get("subagent") is not None and runtime.tools.get("send_message") is not None
             assert runtime.tools.get("job_list") is None
             queue, unsubscribe = runtime.subscribe(parent_id)
@@ -215,7 +215,7 @@ def test_r1_clean_end_subagent_notice_wakes_parent(tmp_path: Path) -> None:
         yield from text_script("child result")
 
     try:
-        parent_id = runtime.create_session(mode="research")["id"]
+        parent_id = runtime.create_session()["id"]
         parent = runtime._states[parent_id].agent
         original_turn = parent._turn
 
@@ -355,7 +355,7 @@ def test_custom_idle_wake_gate_and_missing_state_stay_closed(tmp_path: Path) -> 
 def test_brief_delegation_prompt_and_subagent_tool_are_enabled(tmp_path: Path) -> None:
     from bookfriend.harness.subagent.control import register_delegate_tool
     from bookfriend.harness.tools import ToolRegistry
-    from bookfriend.local.novel_domain import (
+    from bookfriend.novel_app.domain import (
         NOVEL_BRIEF_DELEGATION_GUIDANCE,
         create_novel_domain,
     )
@@ -398,7 +398,7 @@ def test_subagent_summary_cache_preview_and_full_detail(tmp_path: Path) -> None:
         tmp_path, router=True, jobs_enabled=False, subagents_enabled=True
     )
     try:
-        parent_id = runtime.create_session(mode="research")["id"]
+        parent_id = runtime.create_session()["id"]
         long_result = "长结论" * 200
         adapter.add(
             parent_id,

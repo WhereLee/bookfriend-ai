@@ -4,25 +4,32 @@ import {
   BookOpen,
   Bookmark,
   ChevronRight,
+  History,
+  MoreHorizontal,
   Moon,
   RefreshCw,
   Sun,
+  Trash2,
   Upload,
 } from "lucide-react";
 
 import {
+  deleteNovelBook,
   listNovelRules,
   novelErrorMessage,
   removeNovelRule,
   type NovelBook,
   type NovelImportResult,
   type NovelRule,
+  type NovelSessionSummary,
 } from "@/api/novel";
 import { ConfirmDialog } from "@/components/ui/AlertDialog";
 import { Button } from "@/components/ui/Button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/DropdownMenu";
 import { IconButton } from "@/components/ui/IconButton";
 import { Spinner } from "@/components/ui/Spinner";
 import { useToast } from "@/components/ui/Toast";
+import { formatSessionTime } from "@/lib/format";
 import { formatCount } from "@/lib/novel";
 import { NovelRulesDialog } from "./NovelRulesDialog";
 import { NovelUploadDialog } from "./NovelUploadDialog";
@@ -33,7 +40,10 @@ export interface BookshelfPageProps {
   error: string | null;
   onRetry: () => void;
   onRefreshBooks: () => Promise<unknown> | void;
+  onBookRemoved?: (bookId: string) => void;
   onOpenBook: (book: NovelBook) => void;
+  legacySessions?: NovelSessionSummary[];
+  onOpenLegacySession?: (session: NovelSessionSummary) => void;
   theme: "dark" | "light";
   onToggleTheme: () => void;
 }
@@ -54,7 +64,10 @@ export function BookshelfPage({
   error,
   onRetry,
   onRefreshBooks,
+  onBookRemoved,
   onOpenBook,
+  legacySessions = [],
+  onOpenLegacySession,
   theme,
   onToggleTheme,
 }: BookshelfPageProps) {
@@ -66,6 +79,8 @@ export function BookshelfPage({
   const [rulesError, setRulesError] = useState<string | null>(null);
   const [ruleToRemove, setRuleToRemove] = useState<NovelRule | null>(null);
   const [ruleRemoveBusy, setRuleRemoveBusy] = useState(false);
+  const [bookToRemove, setBookToRemove] = useState<NovelBook | null>(null);
+  const [bookRemoveBusy, setBookRemoveBusy] = useState(false);
   const rulesTokenRef = useRef(0);
 
   const loadRules = useCallback(async () => {
@@ -129,8 +144,54 @@ export function BookshelfPage({
     }
   }, [loadRules, pushToast, ruleRemoveBusy, ruleToRemove]);
 
+  const confirmRemoveBook = useCallback(async () => {
+    const target = bookToRemove;
+    if (!target || bookRemoveBusy) return;
+    setBookRemoveBusy(true);
+    let removedTitle = target.title;
+    try {
+      const result = await deleteNovelBook(target.id);
+      removedTitle = result?.removed?.title || target.title;
+    } catch (caught) {
+      setBookRemoveBusy(false);
+      setBookToRemove(null);
+      pushToast({
+        tone: "error",
+        title: "移除小说失败",
+        message: novelErrorMessage(caught, "请稍后重试。"),
+      });
+      return;
+    }
+    onBookRemoved?.(target.id);
+    setBookRemoveBusy(false);
+    setBookToRemove(null);
+    pushToast({
+      tone: "success",
+      title: "已移除小说",
+      message: `《${removedTitle}》已从本机删除。`,
+    });
+    try {
+      await Promise.resolve(onRefreshBooks());
+    } catch {
+      // Deletion already succeeded and the book is gone from the cached shelf; a failed
+      // refresh must not bring the removed row back or retract the success toast.
+    }
+  }, [bookRemoveBusy, bookToRemove, onBookRemoved, onRefreshBooks, pushToast]);
+
   return (
     <div className="bg-canvas text-fg flex min-h-dvh flex-col">
+      <a
+        href="#bookshelf-main"
+        onClick={(event) => {
+          event.preventDefault();
+          const main = document.getElementById("bookshelf-main");
+          main?.focus();
+          main?.scrollIntoView({ block: "start" });
+        }}
+        className="focus:bg-accent focus:text-accent-fg sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:rounded-lg focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium"
+      >
+        跳到书架内容
+      </a>
       <header className="border-line border-b">
         <div className="mx-auto flex min-h-[56px] w-full max-w-[920px] items-center gap-1.5 px-4 py-2 sm:gap-2 sm:px-8">
           <div className="flex min-w-0 flex-1 items-center gap-2 px-1">
@@ -162,7 +223,11 @@ export function BookshelfPage({
         </div>
       </header>
 
-      <main className="bg-canvas mx-auto flex w-full max-w-[920px] min-w-0 flex-1 flex-col px-4 py-7 sm:px-8 sm:py-10">
+      <main
+        id="bookshelf-main"
+        tabIndex={-1}
+        className="bg-canvas mx-auto flex w-full max-w-[920px] min-w-0 flex-1 flex-col px-4 py-7 focus:outline-none sm:px-8 sm:py-10"
+      >
         {loading && books.length === 0 ? (
           <ShelfSkeleton />
         ) : error && books.length === 0 ? (
@@ -205,12 +270,12 @@ export function BookshelfPage({
             </div>
             <ul className="border-line divide-line divide-y border-y">
               {books.map((book) => (
-                <li key={book.id}>
+                <li key={book.id} className="relative">
                   <button
                     type="button"
                     onClick={() => onOpenBook(book)}
                     aria-label={`打开《${book.title}》`}
-                    className="group focus-visible:ring-accent hover:bg-surface/60 flex w-full items-center gap-3 px-1.5 py-3.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none sm:px-2.5"
+                    className="group focus-visible:ring-accent hover:bg-surface/60 flex w-full items-center gap-3 px-1.5 py-3.5 pr-12 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none sm:px-2.5 sm:pr-12"
                   >
                     <BookOpen
                       aria-hidden="true"
@@ -225,11 +290,31 @@ export function BookshelfPage({
                         {book.chapterCount} 章 · {formatCount(book.charCount)}
                       </span>
                     </span>
-                    <ChevronRight
-                      aria-hidden="true"
-                      className="text-fg-subtle size-4 shrink-0 transition-transform group-hover:translate-x-0.5"
-                    />
                   </button>
+                  <div className="absolute top-1/2 right-1.5 -translate-y-1/2">
+                    <Menu>
+                      <MenuTrigger asChild>
+                        <IconButton
+                          label={`小说操作：${book.title}`}
+                          tooltip="小说操作"
+                          size="icon-sm"
+                          variant="ghost"
+                          className="text-fg-subtle hover:text-fg"
+                        >
+                          <MoreHorizontal aria-hidden="true" className="size-4" />
+                        </IconButton>
+                      </MenuTrigger>
+                      <MenuContent>
+                        <MenuItem
+                          icon={<Trash2 aria-hidden="true" className="size-3.5" />}
+                          danger
+                          onSelect={() => setBookToRemove(book)}
+                        >
+                          移除小说
+                        </MenuItem>
+                      </MenuContent>
+                    </Menu>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -241,6 +326,49 @@ export function BookshelfPage({
             ) : null}
           </section>
         )}
+
+        {legacySessions.length > 0 ? (
+          <section aria-labelledby="legacy-sessions-heading" className="mt-9 max-w-[720px]">
+            <div className="flex items-baseline justify-between gap-2 pb-2">
+              <h2 id="legacy-sessions-heading" className="text-fg text-[13px] font-semibold">
+                旧会话
+              </h2>
+              <span className="text-fg-subtle text-xs">只读浏览</span>
+            </div>
+            <p className="text-fg-subtle pb-2 text-xs leading-5">
+              这些会话没有可用的关联小说，可查看历史记录或删除，不会继续发送消息。
+            </p>
+            <ul className="border-line divide-line divide-y border-y">
+              {legacySessions.map((session) => (
+                <li key={session.id}>
+                  <button
+                    type="button"
+                    onClick={() => onOpenLegacySession?.(session)}
+                    aria-label={`打开旧会话：${session.title || "新对话"}`}
+                    className="group focus-visible:ring-accent hover:bg-surface/60 flex w-full items-center gap-3 px-1.5 py-3.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none sm:px-2.5"
+                  >
+                    <History
+                      aria-hidden="true"
+                      className="text-fg-subtle group-hover:text-fg-muted size-4 shrink-0"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="text-fg block truncate text-[13.5px] font-medium">
+                        {session.title || "新对话"}
+                      </span>
+                      <span className="text-fg-subtle mt-0.5 block truncate text-xs">
+                        仅查看历史 · {formatSessionTime(session.updatedAt)}
+                      </span>
+                    </span>
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="text-fg-subtle size-4 shrink-0 transition-transform group-hover:translate-x-0.5"
+                    />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
       </main>
 
       <NovelUploadDialog
@@ -260,6 +388,23 @@ export function BookshelfPage({
         error={rulesError}
         onRetry={() => void loadRules()}
         onRequestRemove={setRuleToRemove}
+      />
+
+      <ConfirmDialog
+        open={Boolean(bookToRemove)}
+        onOpenChange={(open) => {
+          if (!open && !bookRemoveBusy) setBookToRemove(null);
+        }}
+        title="移除这本小说？"
+        description={
+          bookToRemove
+            ? `《${bookToRemove.title}》及其章节会从本机删除，且不可恢复；已学习的规则不受影响。`
+            : ""
+        }
+        confirmLabel="移除小说"
+        tone="danger"
+        busy={bookRemoveBusy}
+        onConfirm={() => void confirmRemoveBook()}
       />
 
       <ConfirmDialog

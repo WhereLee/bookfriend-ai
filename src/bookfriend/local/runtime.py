@@ -1,18 +1,22 @@
 from __future__ import annotations
 
+import json
 import logging
+import os
 import queue
 import threading
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from ..harness.agent import (
     Agent,
     AgentCancelCause,
     AgentLoop,
     AgentOptions,
+    InboxProjection,
+    ToolStep,
     new_user_message,
 )
 from ..harness.agent.errors import (
@@ -58,11 +62,10 @@ from ..harness.llm.protocols import (
     normalize_protocol,
     protocol_route_id,
 )
-from ..harness.meter import TokenMeter
+from ..harness.meter import TokenMeter, estimate_messages
 from ..harness.session import (
     JsonlSessionPersistence,
     SessionHeader,
-    SessionStat,
     now_ms,
 )
 from ..harness.session.jsonl import JsonlSessionHandle
@@ -70,7 +73,12 @@ from ..harness.session.titles import (
     normalise_title,
     title_from_events,
 )
-from ..harness.session.types import SessionNotFoundError
+from ..harness.session.types import (
+    CorruptSessionError,
+    SessionNotFoundError,
+    SessionValidationError,
+    UnsupportedSessionVersionError,
+)
 from ..harness.session.views import (
     annotate_interrupted_messages,
     interrupted_draft_from_events,
@@ -90,16 +98,8 @@ from .config import (
     EffectiveModelProfile,
     LocalSettings,
     ModelEndpoint,
-    REGULAR_HIDDEN_TOOL_NAMES,
     SUBAGENT_RESULT_PREVIEW_CHARS,
     UNTRUSTED_CONTENT_SECTION,
-)
-from .novel_mode import (
-    DEFAULT_NOVEL_MODE,
-    NOVEL_MODE_METADATA_KEY,
-    NOVEL_MODE_REGULAR,
-    normalize_novel_mode,
-    session_novel_mode,
 )
 from .errors import (
     CompactionFailureError,
@@ -114,6 +114,7 @@ from .errors import (
     job_error_code,
     sse_error_payload,
 )
+from .features import SessionPolicy
 
 log = logging.getLogger(__name__)
 
@@ -141,8 +142,10 @@ class _SessionState:
     status: str = "idle"
     view_seq: int = -1
     view_messages: list[dict[str, Any]] | None = None
-    context_key: tuple[int, int] | None = None
+    context_key: tuple[Any, ...] | None = None
     context_tokens: int | None = None
+    context_tool_key: tuple[tuple[str, int], ...] | None = None
+    context_tool_meter: TokenMeter | None = None
     live_text: str = ""
     view_presentations: list[dict[str, Any]] | None = None
     view_usage: dict[str, Any] | None = None
@@ -342,9 +345,39 @@ def view_derived_fields(
     }
 
 
-def _header_book_id(header: SessionHeader) -> str | None:
-    value = header.metadata.get("bookId")
-    return value if isinstance(value, str) and value else None
+def _json_object(value: Any, label: str) -> dict[str, Any]:
+    if not isinstance(value, Mapping) or not all(
+        isinstance(key, str) for key in value
+    ):
+        raise LocalValidationError(f"{label} must be a JSON object")
+    try:
+        encoded = json.dumps(dict(value), ensure_ascii=False, allow_nan=False)
+        decoded = json.loads(encoded)
+    except (TypeError, ValueError) as exc:
+        raise LocalValidationError(f"{label} must be JSON-serializable") from exc
+    if not isinstance(decoded, dict):
+        raise LocalValidationError(f"{label} must be a JSON object")
+    return decoded
+
+
+def _events_need_resume(
+    header: SessionHeader,
+    inherited_event_count: int,
+    events: Sequence[Any],
+) -> bool:
+    try:
+        projection = InboxProjection()
+        state = projection.init(header, inherited_event_count)
+        for event in events:
+            state = projection.apply(state, event)
+    except Exception:
+        return False
+    return bool(
+        state.queues["next-turn"]
+        or state.queues["next-step"]
+        or state.claim["pending"]
+        or state.claim["interrupted"]
+    )
 
 
 def _session_summary(
@@ -356,10 +389,9 @@ def _session_summary(
     event_count: int,
     status: str,
     needs_resume: bool,
-    book_id: str | None = None,
-    mode: str = "",
+    extra: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return {
+    item: dict[str, Any] = {
         "id": session_id,
         "title": title,
         "createdAt": created_at,
@@ -367,9 +399,11 @@ def _session_summary(
         "eventCount": event_count,
         "status": status,
         "needsResume": needs_resume,
-        "bookId": book_id,
-        "mode": mode,
     }
+    for key, value in (extra or {}).items():
+        if key not in item:
+            item[key] = value
+    return item
 
 
 class LocalRuntime:
@@ -382,6 +416,7 @@ class LocalRuntime:
         circuit_breaker: ProviderCircuitBreaker | None = None,
         tools: ToolRegistry | None = None,
         domains: Sequence[DomainPack] | None = None,
+        session_policy: SessionPolicy | None = None,
         approval: ApprovalProvider | None = None,
         pre_execute: Callable[[Any], PreToolDecision] | None = None,
         post_execute: Callable[[Any, Any], PostToolDecision | None] | None = None,
@@ -389,13 +424,17 @@ class LocalRuntime:
         self.settings = settings or LocalSettings.from_env()
         self._closed = False
         self._lock = threading.RLock()
+        self._lifecycle = threading.RLock()
+        self._file_lock = threading.Lock()
         self._states: dict[str, _SessionState] = {}
+        self._deleting: set[str] = set()
         self._subscribers: dict[str, set[_Subscription]] = {}
         self._stream_seq = 0
         self._data_version = 0
         self._list_cache_version = -1
         self._list_cache: list[dict[str, Any]] = []
         self._subagent_summary_cache: dict[str, dict[str, Any]] = {}
+        self._session_policy = session_policy
         self.approval_broker = LocalApprovalBroker(self._publish)
         self._approval = approval or self.approval_broker
         self._pre_execute = pre_execute
@@ -407,11 +446,15 @@ class LocalRuntime:
         self._job_event_unsubscribe: Callable[[], None] | None = None
         self._jobs_detach: Callable[[], None] | None = None
         self._subagent_session_unsubscribe: Callable[[], None] | None = None
+        self._subagent_session_end_unsubscribe: Callable[[], None] | None = None
         self._subagent_tool_disposers: list[Callable[[], None]] = []
-        self._child_listener_disposers: list[Callable[[], None]] = []
+        self._child_listener_disposers: dict[
+            str, tuple[str, Callable[[], None]]
+        ] = {}
         self._effective = self.settings.effective_profile()
         self._data_dir = Path(self.settings.data_dir)
         self._data_dir.mkdir(parents=True, exist_ok=True)
+        self._session_index_dir = self._data_dir / "session-index"
         self.persistence = JsonlSessionPersistence(self._data_dir / "sessions")
         self._repairs = self.persistence.repair_all_open_turns()
         if llm is not None:
@@ -459,6 +502,9 @@ class LocalRuntime:
             if len(self._domains)
             else None
         )
+        binder = getattr(self._session_policy, "bind_tools", None)
+        if callable(binder):
+            binder(self.tools)
 
     def _agent_for_job(self, owner_id: str | None) -> Any | None:
         if not isinstance(owner_id, str) or not owner_id:
@@ -521,6 +567,9 @@ class LocalRuntime:
         self._subagent_session_unsubscribe = self.subagents.add_session_listener(
             self._on_child_session
         )
+        self._subagent_session_end_unsubscribe = (
+            self.subagents.add_session_end_listener(self._on_child_session_end)
+        )
         self.approval_broker.set_session_resolver(self._approval_session)
 
     def _approval_session(self, session_id: str) -> str:
@@ -575,7 +624,14 @@ class LocalRuntime:
             self._on_child_events(parent, child, events)
 
         remover = session.add_listener(listener)
-        self._child_listener_disposers.append(remover)
+        with self._lock:
+            previous = self._child_listener_disposers.get(session.id)
+            self._child_listener_disposers[session.id] = (parent_id, remover)
+        if previous is not None:
+            try:
+                previous[1]()
+            except Exception:
+                pass
         self._publish(
             parent_id,
             {
@@ -585,6 +641,34 @@ class LocalRuntime:
                 "eventTypes": ["session"],
             },
         )
+
+    def _on_child_session_end(self, session_id: str) -> None:
+        with self._lock:
+            entry = self._child_listener_disposers.pop(session_id, None)
+        if entry is not None:
+            try:
+                entry[1]()
+            except Exception:
+                pass
+
+    def _release_child_listeners(self, *, parent_id: str | None = None) -> None:
+        with self._lock:
+            if parent_id is None:
+                entries = list(self._child_listener_disposers.values())
+                self._child_listener_disposers.clear()
+            else:
+                entries = []
+                for child_id, entry in list(
+                    self._child_listener_disposers.items()
+                ):
+                    if entry[0] == parent_id:
+                        entries.append(entry)
+                        self._child_listener_disposers.pop(child_id, None)
+        for _parent, remover in entries:
+            try:
+                remover()
+            except Exception:
+                pass
 
     def _on_child_events(
         self,
@@ -646,6 +730,22 @@ class LocalRuntime:
     @property
     def web_approvals(self) -> bool:
         return self._approval is self.approval_broker
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    @property
+    def session_policy(self) -> SessionPolicy | None:
+        return self._session_policy
+
+    def _policy_view_fields(self, header: SessionHeader) -> dict[str, Any]:
+        if self._session_policy is None:
+            return {}
+        fields = self._session_policy.view_fields(header)
+        if not isinstance(fields, Mapping):
+            raise TypeError("session policy view_fields must return a mapping")
+        return dict(fields)
 
     def _publish(self, session_id: str, payload: dict[str, Any]) -> None:
         with self._lock:
@@ -718,8 +818,11 @@ class LocalRuntime:
         self._publish(session_id, payload)
 
     def _on_events(self, session_id: str, events: list[Any]) -> None:
+        session = None
         with self._lock:
             state = self._states.get(session_id)
+            if state is not None:
+                session = state.handle.session
             for event in events:
                 if state is not None:
                     if event.type in {
@@ -740,6 +843,10 @@ class LocalRuntime:
                     },
                 )
             self._data_version += 1
+        if session is not None and any(
+            event.type in {"turn/end", "session/end-seed"} for event in events
+        ):
+            self._write_session_index(session)
 
     def _compaction(
         self, route: Route, meter: TokenMeter
@@ -824,14 +931,11 @@ class LocalRuntime:
             tool_output_policy=self.tool_output_policy,
             tool_default_timeout_s=self.settings.tool_default_timeout_s,
         )
-        mode = session_novel_mode(handle.session.header)
-        tool_filter = None
-        if mode == NOVEL_MODE_REGULAR:
-            tool_filter = tuple(
-                tool.name
-                for tool in self.tools.get_all()
-                if tool.name not in REGULAR_HIDDEN_TOOL_NAMES
-            )
+        tool_filter: tuple[str, ...] | None = None
+        if self._session_policy is not None:
+            policy_filter = self._session_policy.tool_filter(handle.session.header)
+            if policy_filter is not None:
+                tool_filter = tuple(policy_filter)
         options = AgentOptions(
             provider=route.provider,
             model=route.model,
@@ -867,9 +971,11 @@ class LocalRuntime:
             )
 
     def _ensure_state(self, session_id: str) -> _SessionState:
-        if self._closed:
-            raise RuntimeError("runtime is closed")
         with self._lock:
+            if self._closed:
+                raise RuntimeError("runtime is closed")
+            if session_id in self._deleting:
+                raise SessionNotFoundError(session_id)
             state = self._states.get(session_id)
             if state is not None:
                 return state
@@ -926,17 +1032,44 @@ class LocalRuntime:
             )
         return items
 
+    def _context_meter(self, state: _SessionState, agent: Agent) -> TokenMeter:
+        registry = agent.registry
+        allow = agent.options.tool_filter
+        allowed = None if allow is None else frozenset(allow)
+        signature = tuple(
+            (tool.name, id(tool))
+            for tool in registry.get_all()
+            if allowed is None or tool.name in allowed
+        )
+        if state.context_tool_key != signature or state.context_tool_meter is None:
+            state.context_tool_key = signature
+            state.context_tool_meter = TokenMeter(
+                ToolStep.capture(registry, allow).tool_schemas()
+            )
+        return state.context_tool_meter
+
     def _context_tokens(self, state: _SessionState) -> int | None:
-        if state.meter is None:
+        if state.meter is None or state.agent is None:
             return None
         session = state.handle.session
-        key = (session.seq, session.surface_generation)
+        meter = self._context_meter(state, state.agent)
+        key = (
+            session.seq,
+            session.surface_generation,
+            state.status,
+            state.context_tool_key,
+        )
         if state.context_key == key:
             return state.context_tokens
         if state.status == "running" and state.context_tokens is not None:
             return state.context_tokens
         try:
-            tokens = state.meter.measure(session).total
+            pending = list(state.agent.inbox.next_step)
+            next_turn = state.agent.inbox.next_turn
+            if next_turn:
+                pending.append(next_turn[0])
+            extra_tokens = estimate_messages(pending) if pending else 0
+            tokens = meter.measure(session).total + extra_tokens
         except Exception:
             tokens = None
         state.context_key = key
@@ -1271,11 +1404,9 @@ class LocalRuntime:
             model_configured=self.model_configured,
         )
         busy = state.agent.busy if state.agent is not None else False
-        return {
+        view: dict[str, Any] = {
             "id": session.id,
             "title": title,
-            "bookId": _header_book_id(session.header),
-            "mode": session_novel_mode(session.header),
             "createdAt": session.header.created_at,
             "updatedAt": updated_at,
             "status": status,
@@ -1307,6 +1438,10 @@ class LocalRuntime:
             "headroomTokens": fields["headroomTokens"],
             "modelConfigured": fields["modelConfigured"],
         }
+        for key, value in self._policy_view_fields(session.header).items():
+            if key not in view:
+                view[key] = value
+        return view
 
     def circuit_metrics(self) -> dict[str, Any]:
         return {
@@ -1326,26 +1461,211 @@ class LocalRuntime:
             "maxBytes": self.settings.instructions_max_bytes,
         }
 
-    def _unloaded_title(self, stat: SessionStat) -> str:
-        def load_events() -> Sequence[Any]:
-            handle = self.persistence.open(stat.id, access="read")
+    def _session_index_path(self, session_id: str) -> Path:
+        return self._session_index_dir / f"{session_id}.json"
+
+    def _summarize_session_events(
+        self,
+        header: SessionHeader,
+        inherited_event_count: int,
+        events: Sequence[Any],
+    ) -> tuple[str, bool, int, int]:
+        max_chars = self.settings.title_max_chars
+        title = normalise_title(
+            header.metadata.get("title") or "", max_chars
+        )
+        if not title:
             try:
-                return handle.session.events
+                title = title_from_events(
+                    events, max_chars=max_chars
+                ) or "New chat"
+            except Exception:
+                title = "New chat"
+        needs_resume = _events_need_resume(
+            header, inherited_event_count, events
+        )
+        updated_at = events[-1].time if events else header.created_at
+        return title, needs_resume, len(events), updated_at
+
+    def _write_session_index_payload(
+        self,
+        session_id: str,
+        signature: tuple[int, int],
+        title: str,
+        needs_resume: bool,
+        event_count: int,
+        updated_at: int,
+    ) -> None:
+        try:
+            self._session_index_dir.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "signature": [signature[0], signature[1]],
+                "title": title,
+                "needsResume": needs_resume,
+                "eventCount": event_count,
+                "updatedAt": updated_at,
+            }
+            temp = self._session_index_dir / (
+                f".{session_id}.{uuid.uuid4().hex[:8]}.tmp"
+            )
+            temp.write_text(
+                json.dumps(payload, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            os.replace(temp, self._session_index_path(session_id))
+        except OSError:
+            log.warning(
+                "failed to persist session summary index for %s",
+                session_id,
+                exc_info=True,
+            )
+
+    def _write_session_index(self, session: Any) -> None:
+        try:
+            signature = self.persistence.file_signature(session.id)
+            if signature is None:
+                return
+            events = session.persisted_events
+            title, needs_resume, event_count, updated_at = (
+                self._summarize_session_events(
+                    session.header,
+                    session.inherited_event_count,
+                    events,
+                )
+            )
+            self._write_session_index_payload(
+                session.id,
+                signature,
+                title,
+                needs_resume,
+                event_count,
+                updated_at,
+            )
+        except Exception:
+            log.warning(
+                "failed to update session summary index for %s",
+                session.id,
+                exc_info=True,
+            )
+
+    def _read_session_index(
+        self, session_id: str, signature: tuple[int, int]
+    ) -> tuple[str, bool, int, int] | None:
+        try:
+            payload = json.loads(
+                self._session_index_path(session_id).read_text(
+                    encoding="utf-8"
+                )
+            )
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        if (
+            not isinstance(payload, dict)
+            or payload.get("signature") != [signature[0], signature[1]]
+        ):
+            return None
+        title = payload.get("title")
+        needs_resume = payload.get("needsResume")
+        event_count = payload.get("eventCount")
+        updated_at = payload.get("updatedAt")
+        if (
+            not isinstance(title, str)
+            or not isinstance(needs_resume, bool)
+            or not isinstance(event_count, int)
+            or isinstance(event_count, bool)
+            or event_count < 0
+            or not isinstance(updated_at, int)
+            or isinstance(updated_at, bool)
+        ):
+            return None
+        return title, needs_resume, event_count, updated_at
+
+    def _unloaded_listing(
+        self, header: SessionHeader, session_id: str
+    ) -> tuple[str, bool, int, int] | None:
+        with self._file_lock:
+            signature = self.persistence.file_signature(session_id)
+        if signature is None:
+            return None
+        indexed = self._read_session_index(session_id, signature)
+        if indexed is not None:
+            return indexed
+        started_signature = signature
+        with self._file_lock:
+            try:
+                handle = self.persistence.open(
+                    session_id, access="read"
+                )
+            except (
+                CorruptSessionError,
+                UnsupportedSessionVersionError,
+                SessionValidationError,
+                OSError,
+            ) as exc:
+                log.warning(
+                    "skipping unreadable session %s: %s",
+                    session_id,
+                    exc,
+                )
+                return None
+            try:
+                session = handle.session
+                events = session.persisted_events
+                listing = self._summarize_session_events(
+                    header,
+                    session.inherited_event_count,
+                    events,
+                )
             finally:
                 handle.close()
-
-        return self._title(stat.header, load_events)
+        latest = self.persistence.file_signature(session_id)
+        if latest == started_signature:
+            title, needs_resume, event_count, updated_at = listing
+            self._write_session_index_payload(
+                session_id,
+                latest,
+                title,
+                needs_resume,
+                event_count,
+                updated_at,
+            )
+        return listing
 
     def list_sessions(self) -> list[dict[str, Any]]:
+        with self._lifecycle:
+            return self._list_sessions_locked()
+
+    def _list_sessions_locked(self) -> list[dict[str, Any]]:
         with self._lock:
             version = self._data_version
             if self._list_cache_version == version:
                 return [dict(item) for item in self._list_cache]
         out: list[dict[str, Any]] = []
-        for stat in self.persistence.list():
-            if stat.header.origin == "subagent":
+        with self._file_lock:
+            session_ids = self.persistence.list_ids()
+        for session_id in session_ids:
+            try:
+                with self._file_lock:
+                    header = self.persistence.read_header(session_id)
+            except (
+                CorruptSessionError,
+                UnsupportedSessionVersionError,
+                SessionValidationError,
+                OSError,
+            ) as exc:
+                log.warning(
+                    "skipping unreadable session %s: %s",
+                    session_id,
+                    exc,
+                )
                 continue
-            state = self._states.get(stat.id)
+            if header.origin == "subagent":
+                continue
+            with self._lock:
+                if session_id in self._deleting:
+                    continue
+                state = self._states.get(session_id)
+                extra = self._policy_view_fields(header)
             if state is not None:
                 view = self._session_view(state)
                 out.append(
@@ -1357,22 +1677,27 @@ class LocalRuntime:
                         event_count=view["eventCount"],
                         status=view["status"],
                         needs_resume=view["needsResume"],
-                        book_id=view["bookId"],
-                        mode=view["mode"],
+                        extra=extra,
                     )
                 )
                 continue
+            listing = self._unloaded_listing(header, session_id)
+            if listing is None:
+                continue
+            title, needs_resume, event_count, updated_at = listing
+            with self._lock:
+                if session_id in self._deleting:
+                    continue
             out.append(
                 _session_summary(
-                    session_id=stat.id,
-                    title=self._unloaded_title(stat),
-                    created_at=stat.header.created_at,
-                    updated_at=stat.updated_at,
-                    event_count=stat.event_count,
+                    session_id=session_id,
+                    title=title,
+                    created_at=header.created_at,
+                    updated_at=updated_at,
+                    event_count=event_count,
                     status="idle",
-                    needs_resume=False,
-                    book_id=_header_book_id(stat.header),
-                    mode=session_novel_mode(stat.header),
+                    needs_resume=needs_resume,
+                    extra=extra,
                 )
             )
         out.sort(key=lambda item: (item["updatedAt"], item["createdAt"]), reverse=True)
@@ -1385,29 +1710,36 @@ class LocalRuntime:
         self,
         title: str = "",
         *,
-        book_id: str | None = None,
-        mode: str | None = None,
+        metadata: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        if self._closed:
-            raise RuntimeError("runtime is closed")
-        normalized_mode = (
-            DEFAULT_NOVEL_MODE if mode is None else normalize_novel_mode(mode)
+        with self._lifecycle:
+            return self._create_session_locked(title, metadata)
+
+    def _create_session_locked(
+        self,
+        title: str,
+        metadata: Mapping[str, Any] | None,
+    ) -> dict[str, Any]:
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("runtime is closed")
+        raw_metadata = _json_object(
+            {} if metadata is None else metadata,
+            "metadata",
         )
-        if normalized_mode is None:
-            raise LocalValidationError("mode must be regular or research")
+        if self._session_policy is not None:
+            prepared = self._session_policy.prepare_metadata(raw_metadata)
+            session_metadata = _json_object(prepared, "prepared metadata")
+        else:
+            session_metadata = raw_metadata
+        session_metadata["title"] = normalise_title(
+            title, self.settings.title_max_chars
+        )
         session_id = uuid.uuid4().hex
-        metadata: dict[str, Any] = {
-            "title": normalise_title(title, self.settings.title_max_chars),
-            NOVEL_MODE_METADATA_KEY: normalized_mode,
-        }
-        if book_id is not None:
-            cleaned = book_id.strip()
-            if cleaned:
-                metadata["bookId"] = cleaned
         header = SessionHeader(
             id=session_id,
             created_at=now_ms(),
-            metadata=metadata,
+            metadata=session_metadata,
         )
         handle = self.persistence.create(header)
         try:
@@ -1423,31 +1755,54 @@ class LocalRuntime:
                 log.warning("failed to remove orphan session %s", session_id, exc_info=True)
             raise
         with self._lock:
+            if self._closed:
+                try:
+                    state.unsubscribe()
+                except Exception:
+                    pass
+                if state.agent is not None:
+                    try:
+                        state.agent.dispose(keep_inbox=False)
+                    except Exception:
+                        pass
+                try:
+                    state.handle.close()
+                except Exception:
+                    pass
+                try:
+                    self.persistence.path(session_id).unlink(missing_ok=True)
+                except OSError:
+                    pass
+                raise RuntimeError("runtime is closed")
             self._states[session_id] = state
             self._data_version += 1
+        self._write_session_index(handle.session)
         return self._session_view(state)
 
     def get_session(self, session_id: str) -> dict[str, Any]:
-        state = self._ensure_state(session_id)
-        return self._session_view(state)
+        with self._lifecycle:
+            with self._lock:
+                state = self._ensure_state(session_id)
+            return self._session_view(state)
 
     def submit(self, session_id: str, text: str) -> dict[str, Any]:
-        self._ensure_state(session_id)
-        if not self.model_configured:
-            raise ModelNotConfiguredError(
-                "model is not configured; set HARNESS_API_KEY and "
-                "HARNESS_BASE_URL (or DEEPSEEK_API_KEY) in the environment"
-            )
-        message = text.strip()
-        if not message:
-            raise LocalValidationError("message must not be empty")
-        state = self._ensure_state(session_id)
-        assert state.agent is not None
-        if state.status != "running" and not state.agent.busy and state.agent.inbox.has_pending:
-            raise PendingInputsError(
-                "pending inputs require an explicit resume before sending a new message"
-            )
-        state.agent.followup(new_user_message(message))
+        with self._lifecycle:
+            with self._lock:
+                state = self._ensure_state(session_id)
+            if not self.model_configured:
+                raise ModelNotConfiguredError(
+                    "model is not configured; set HARNESS_API_KEY and "
+                    "HARNESS_BASE_URL (or DEEPSEEK_API_KEY) in the environment"
+                )
+            message = text.strip()
+            if not message:
+                raise LocalValidationError("message must not be empty")
+            assert state.agent is not None
+            if state.status != "running" and not state.agent.busy and state.agent.inbox.has_pending:
+                raise PendingInputsError(
+                    "pending inputs require an explicit resume before sending a new message"
+                )
+            state.agent.followup(new_user_message(message))
         return {"accepted": True, "sessionId": session_id}
 
     def cancel(self, session_id: str) -> bool:
@@ -1492,15 +1847,16 @@ class LocalRuntime:
         }
 
     def resume(self, session_id: str) -> dict[str, Any]:
-        self._ensure_state(session_id)
-        if not self.model_configured:
-            raise ModelNotConfiguredError("model is not configured")
-        state = self._ensure_state(session_id)
-        assert state.agent is not None
-        if state.agent.busy:
-            raise SessionBusyError("agent is busy; wait for the current turn to finish")
-        state.agent.inbox.restore_interrupted()
-        resumed = state.agent.resume_pending()
+        with self._lifecycle:
+            with self._lock:
+                state = self._ensure_state(session_id)
+            if not self.model_configured:
+                raise ModelNotConfiguredError("model is not configured")
+            assert state.agent is not None
+            if state.agent.busy:
+                raise SessionBusyError("agent is busy; wait for the current turn to finish")
+            state.agent.inbox.restore_interrupted()
+            resumed = state.agent.resume_pending()
         return {"resumed": resumed, "sessionId": session_id}
 
     def compact(self, session_id: str) -> dict[str, Any]:
@@ -1536,52 +1892,90 @@ class LocalRuntime:
         }
 
     def delete_session(self, session_id: str) -> bool:
+        with self._lifecycle:
+            return self._delete_session_locked(session_id)
+
+    def _delete_session_locked(self, session_id: str) -> bool:
         with self._lock:
+            if session_id in self._deleting:
+                raise SessionNotFoundError(session_id)
             state = self._states.get(session_id)
-        if state is not None:
-            self._reject_subagent_session(state.handle.session.header)
-        else:
-            try:
-                header = self.persistence.stat(session_id).header
-            except Exception:
-                header = None
+            if state is not None:
+                header = state.handle.session.header
+            else:
+                try:
+                    header = self.persistence.stat(session_id).header
+                except Exception:
+                    header = None
             self._reject_subagent_session(header)
-        self.approval_broker.cancel_session(session_id)
-        with self._lock:
+            path = self.persistence.path(session_id)
+            if state is None and not path.is_file():
+                raise SessionNotFoundError(session_id)
+            self._deleting.add(session_id)
             state = self._states.pop(session_id, None)
             subscribers = tuple(self._subscribers.pop(session_id, ()))
             self._data_version += 1
             self._list_cache_version = -1
-        self._close_subscribers(subscribers)
-        if state is not None:
-            state.unsubscribe()
-            if state.agent is not None:
-                self._cancel_agent_orchestration(state.agent)
+        try:
+            self._release_child_listeners(parent_id=session_id)
+            self.approval_broker.cancel_session(session_id)
+            self._close_subscribers(subscribers)
+            if state is not None:
                 try:
-                    state.agent.dispose(keep_inbox=False)
+                    state.unsubscribe()
                 except Exception:
-                    log.warning(
-                        "failed to dispose agent for %s", session_id, exc_info=True
-                    )
+                    pass
+                if state.agent is not None:
+                    self._cancel_agent_orchestration(state.agent)
+                    try:
+                        state.agent.dispose(keep_inbox=False)
+                    except Exception:
+                        log.warning(
+                            "failed to dispose agent for %s",
+                            session_id,
+                            exc_info=True,
+                        )
+                try:
+                    state.handle.close()
+                except Exception:
+                    pass
             try:
-                state.handle.close()
-            except Exception:
-                pass
-        path = self.persistence.path(session_id)
-        if not path.is_file():
-            raise SessionNotFoundError(session_id)
-        path.unlink()
-        return True
+                with self._file_lock:
+                    path.unlink()
+            except FileNotFoundError as exc:
+                raise SessionNotFoundError(session_id) from exc
+            except OSError as exc:
+                log.warning(
+                    "failed to delete session %s", session_id, exc_info=True
+                )
+                raise LocalError(
+                    "failed to delete session", code="AGENT_ERROR"
+                ) from exc
+            try:
+                self._session_index_path(session_id).unlink(missing_ok=True)
+            except OSError:
+                log.warning(
+                    "failed to remove session summary index %s",
+                    session_id,
+                    exc_info=True,
+                )
+            return True
+        finally:
+            with self._lock:
+                self._deleting.discard(session_id)
+                self._data_version += 1
+                self._list_cache_version = -1
 
     def subscribe(
         self, session_id: str
     ) -> tuple[_Subscription, Callable[[], None]]:
-        if self._closed:
-            raise RuntimeError("runtime is closed")
-        self._ensure_state(session_id)
-        subscriber = _Subscription(self.settings.sse_queue_max_events)
-        with self._lock:
-            self._subscribers.setdefault(session_id, set()).add(subscriber)
+        with self._lifecycle:
+            with self._lock:
+                if self._closed:
+                    raise RuntimeError("runtime is closed")
+                self._ensure_state(session_id)
+                subscriber = _Subscription(self.settings.sse_queue_max_events)
+                self._subscribers.setdefault(session_id, set()).add(subscriber)
 
         def unsubscribe() -> None:
             with self._lock:
@@ -1594,6 +1988,10 @@ class LocalRuntime:
         return subscriber, unsubscribe
 
     def close(self) -> None:
+        with self._lifecycle:
+            self._close_locked()
+
+    def _close_locked(self) -> None:
         with self._lock:
             if self._closed:
                 return
@@ -1602,6 +2000,7 @@ class LocalRuntime:
         with self._lock:
             states = list(self._states.values())
             self._states.clear()
+            self._deleting.clear()
             subscriber_buses = list(self._subscribers.values())
             self._subscribers.clear()
             self._subagent_summary_cache.clear()
@@ -1619,6 +2018,10 @@ class LocalRuntime:
                     log.warning(
                         "failed to dispose agent for %s", state.handle.id, exc_info=True
                     )
+            try:
+                self._write_session_index(state.handle.session)
+            except Exception:
+                pass
             try:
                 state.handle.close()
             except Exception:
@@ -1653,18 +2056,19 @@ class LocalRuntime:
             except Exception:
                 pass
             self._subagent_session_unsubscribe = None
+        if self._subagent_session_end_unsubscribe is not None:
+            try:
+                self._subagent_session_end_unsubscribe()
+            except Exception:
+                pass
+            self._subagent_session_end_unsubscribe = None
         for disposer in self._subagent_tool_disposers:
             try:
                 disposer()
             except Exception:
                 pass
         self._subagent_tool_disposers = []
-        for remover in self._child_listener_disposers:
-            try:
-                remover()
-            except Exception:
-                pass
-        self._child_listener_disposers = []
+        self._release_child_listeners()
         if self.subagents is not None:
             try:
                 self.subagents.shutdown()

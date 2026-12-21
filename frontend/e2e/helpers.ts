@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
 export const COMPOSER = "#composer-input";
 
@@ -74,4 +76,35 @@ export async function expectAxeRulesClean(page: Page, rules: string[]): Promise<
   await settleAnimations(page);
   const scan = await new AxeBuilder({ page }).withRules(rules).analyze();
   expect(scan.violations).toEqual([]);
+}
+
+export async function importBook(
+  request: APIRequestContext,
+  title: string,
+  sample = "shediao-mode.txt",
+): Promise<void> {
+  const params = new URLSearchParams({ filename: sample, title });
+  const imported = await request.post(`/api/novel/import?${params.toString()}`, {
+    data: readFileSync(new URL(`./fixtures/${sample}`, import.meta.url)),
+    headers: { "Content-Type": "application/octet-stream" },
+  });
+  expect(imported.ok()).toBe(true);
+}
+
+export async function openBook(
+  page: Page,
+  request: APIRequestContext,
+  title: string,
+): Promise<void> {
+  await importBook(request, title);
+  await page.goto("/");
+  await page.getByRole("button", { name: `打开《${title}》` }).click();
+  await expect(page.locator("main#conversation-region")).toBeVisible();
+}
+
+export async function expectNoHorizontalOverflow(page: Page): Promise<void> {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
 }

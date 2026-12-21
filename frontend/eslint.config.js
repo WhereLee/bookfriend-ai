@@ -38,5 +38,41 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    files: [
+      "src/components/**/*.{ts,tsx}",
+      "src/hooks/**/*.{ts,tsx}",
+      "src/lib/**/*.{ts,tsx}",
+      "src/features/thread/**/*.{ts,tsx}",
+      "src/features/sessions/**/*.{ts,tsx}",
+      "src/features/runtime/**/*.{ts,tsx}",
+      "src/features/workspace/**/*.{ts,tsx}",
+      "src/api/client.ts",
+      "src/api/types.ts",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "**/api/novel",
+                "**/api/novel/*",
+                "**/features/novel",
+                "**/features/novel/*",
+                "**/lib/novel",
+                "**/lib/novel/*",
+                "**/novel",
+                "**/novel/*",
+              ],
+              message:
+                "Generic UI/API must stay independent of the novel feature; wire it through the feature entry.",
+            },
+          ],
+        },
+      ],
+    },
+  },
   prettier,
 );

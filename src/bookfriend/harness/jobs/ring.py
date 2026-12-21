@@ -19,6 +19,18 @@ def utf8_tail(text: str, max_bytes: int) -> tuple[str, int]:
     return tail.decode("utf-8"), len(tail)
 
 
+def _utf8_from(text: str, offset: int) -> tuple[str, int]:
+    if offset <= 0:
+        return text, 0
+    raw = text.encode("utf-8")
+    if offset >= len(raw):
+        return "", len(raw)
+    start = offset
+    while start < len(raw) and (raw[start] & 0xC0) == 0x80:
+        start += 1
+    return raw[start:].decode("utf-8"), start
+
+
 @dataclass
 class _RingChunk:
     at: int
@@ -76,19 +88,37 @@ class OutputRing:
         self.earliest = self._chunks[0].at if self._chunks else self.total
 
     def read_from(self, from_byte: int) -> tuple[tuple[JobChunk, ...], bool]:
+        lossy = from_byte < self.earliest
         chunks: list[JobChunk] = []
         for chunk in self._chunks:
-            if chunk.at + chunk.bytes <= from_byte:
+            end = chunk.at + chunk.bytes
+            if end <= from_byte:
+                continue
+            if from_byte <= chunk.at:
+                chunks.append(
+                    JobChunk(
+                        at=chunk.at,
+                        text=chunk.text,
+                        channel=chunk.channel,
+                        gap_before=chunk.gap_before,
+                    )
+                )
+                continue
+            offset = from_byte - chunk.at
+            text, start = _utf8_from(chunk.text, offset)
+            if start != offset:
+                lossy = True
+            if not text:
                 continue
             chunks.append(
                 JobChunk(
-                    at=chunk.at,
-                    text=chunk.text,
+                    at=chunk.at + start,
+                    text=text,
                     channel=chunk.channel,
                     gap_before=chunk.gap_before,
                 )
             )
-        return tuple(chunks), from_byte < self.earliest
+        return tuple(chunks), lossy
 
     def snapshot(self) -> tuple[Any, ...]:
         return tuple(self._chunks)

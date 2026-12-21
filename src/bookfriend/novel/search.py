@@ -11,14 +11,7 @@ MAX_SEARCH_LIMIT = 200
 
 
 def _read_chapter_lines(book_dir: Path, chapter: dict[str, Any]) -> list[str]:
-    path = store._chapter_file_path(book_dir, chapter)
-    try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError as exc:
-        raise NovelError("BOOK_CORRUPT", "书数据损坏（章节文件缺失）。") from exc
-    except (OSError, UnicodeDecodeError) as exc:
-        raise NovelError("BOOK_CORRUPT", "书数据损坏（章节文件无法读取）。") from exc
-    return store._split_chapter_lines(text)
+    return store._chapter_lines(book_dir, chapter)
 
 
 def search(
@@ -46,40 +39,41 @@ def search(
     if not isinstance(case_sensitive, bool):
         raise NovelError("INVALID_ARGUMENTS", "case_sensitive 必须为布尔值。")
 
-    book = store.load_book(book_id, data_dir)
-    book_dir = store._book_dir(data_dir, book_id)
-    needle = query if case_sensitive else query.casefold()
-    matches: list[dict[str, Any]] = []
-    total = 0
-    for chapter in book["chapters"]:
-        lines = _read_chapter_lines(book_dir, chapter)
-        for number, line in enumerate(lines, start=1):
-            haystack = line if case_sensitive else line.casefold()
-            if needle not in haystack:
-                continue
-            if offset <= total < offset + limit:
-                matches.append(
-                    {
-                        "chapter": chapter["seq"],
-                        "title": chapter["title"],
-                        "kind": chapter["kind"],
-                        "line": number,
-                        "text": line,
-                    }
-                )
-            total += 1
+    with store._data_dir_lock(data_dir, shared=True):
+        book = store.load_book(book_id, data_dir)
+        book_dir = store._book_dir(data_dir, book_id)
+        needle = query if case_sensitive else query.casefold()
+        matches: list[dict[str, Any]] = []
+        total = 0
+        for chapter in book["chapters"]:
+            lines = _read_chapter_lines(book_dir, chapter)
+            for number, line in enumerate(lines, start=1):
+                haystack = line if case_sensitive else line.casefold()
+                if needle not in haystack:
+                    continue
+                if offset <= total < offset + limit:
+                    matches.append(
+                        {
+                            "chapter": chapter["seq"],
+                            "title": chapter["title"],
+                            "kind": chapter["kind"],
+                            "line": number,
+                            "text": line,
+                        }
+                    )
+                total += 1
 
-    return {
-        "bookId": book["id"],
-        "bookTitle": book["title"],
-        "query": query,
-        "caseSensitive": case_sensitive,
-        "offset": offset,
-        "limit": limit,
-        "totalMatches": total,
-        "hasMore": offset + len(matches) < total,
-        "matches": matches,
-    }
+        return {
+            "bookId": book["id"],
+            "bookTitle": book["title"],
+            "query": query,
+            "caseSensitive": case_sensitive,
+            "offset": offset,
+            "limit": limit,
+            "totalMatches": total,
+            "hasMore": offset + len(matches) < total,
+            "matches": matches,
+        }
 
 
 __all__ = [

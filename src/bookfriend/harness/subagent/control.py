@@ -4,8 +4,10 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any, Callable, Mapping
 
+from ..llm.cancel import CancelReason
 from ..llm.types import TextBlock
 from ..tools import (
+    TOOL_ABORTED,
     GenericCallView,
     GenericResultView,
     ToolDefinition,
@@ -399,12 +401,22 @@ def register_control_tools(
             )
         else:
             timeout_ms = timeout
-        timed_out = runtime.wait_for_input(
-            caller,
-            timeout_ms=timeout_ms,
-            root_call_id=context.call_id,
-            signal=context.cancel,
-        )
+        try:
+            timed_out = runtime.wait_for_input(
+                caller,
+                timeout_ms=timeout_ms,
+                root_call_id=context.call_id,
+                signal=context.cancel,
+            )
+        except TimeoutError:
+            if (
+                context.cancel.cancelled
+                and context.cancel.reason is not CancelReason.DEADLINE
+            ):
+                raise ToolRuntimeError(
+                    "wait_agent was cancelled", TOOL_ABORTED
+                ) from None
+            raise
         return {"timedOut": timed_out}
 
     disposers.append(

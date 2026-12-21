@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ChatMessage, SubagentSummary } from "@/api/types";
-import { ResearchActivity } from "@/features/thread/ResearchActivity";
+import { ResearchActivity } from "@/features/novel/ResearchActivity";
 import { projectThreadMessages } from "@/lib/threadView";
 
 function child(patch: Partial<SubagentSummary>): SubagentSummary {

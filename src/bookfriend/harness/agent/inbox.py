@@ -150,8 +150,26 @@ def _fold_splice(state: InboxState, event: SessionEvent) -> InboxState:
     queues = {key: list(value) for key, value in state.queues.items()}
     queues[target] = queue
     _validate_unique(queues)
+    discarded_claims = {
+        str(message_id) for message_id in data.get("discardedClaimIds", ())
+    }
     if not removed:
-        return InboxState(queues=queues, claim=dict(state.claim))
+        if not discarded_claims:
+            return InboxState(queues=queues, claim=dict(state.claim))
+        pending = [
+            message
+            for message in state.claim["pending"]
+            if _message_id(message) not in discarded_claims
+        ]
+        interrupted = [
+            message
+            for message in state.claim["interrupted"]
+            if _message_id(message) not in discarded_claims
+        ]
+        return InboxState(
+            queues=queues,
+            claim={"pending": pending, "interrupted": interrupted},
+        )
     pending = list(state.claim["pending"])
     interrupted = list(state.claim["interrupted"])
     if data.get("outcome") != "canceled":
@@ -162,6 +180,17 @@ def _fold_splice(state: InboxState, event: SessionEvent) -> InboxState:
         pending = [message for message in pending if _message_id(message) not in discarded]
         interrupted = [
             message for message in interrupted if _message_id(message) not in discarded
+        ]
+    if discarded_claims:
+        pending = [
+            message
+            for message in pending
+            if _message_id(message) not in discarded_claims
+        ]
+        interrupted = [
+            message
+            for message in interrupted
+            if _message_id(message) not in discarded_claims
         ]
     return InboxState(queues=queues, claim={"pending": pending, "interrupted": interrupted})
 
@@ -175,6 +204,7 @@ class AgentInbox:
         self._cache_seq = -1
         self._claim_listener: Callable[[Sequence[dict]], None] | None = None
         self.claim_discarded = False
+        self._superseded: set[str] = set()
 
     def set_claim_listener(
         self, listener: Callable[[Sequence[dict]], None] | None
@@ -300,6 +330,11 @@ class AgentInbox:
                 claimed.extend(
                     self.splice("next-turn", 0, 1, [], discard_removed=False)
                 )
+            pending = {
+                _message_id(message)
+                for message in self._state().claim["pending"]
+            }
+            self._superseded &= pending
             listener = self._claim_listener
         if listener is not None:
             run_callback(
@@ -323,9 +358,9 @@ class AgentInbox:
                         return True
             return False
 
-    def return_claims(self) -> None:
+    def return_claims(self, *, force: bool = False) -> None:
         with self._lock:
-            if not self.claim_discarded:
+            if force or not self.claim_discarded:
                 self._return_claim("pending")
 
     def restore_interrupted(self) -> None:
@@ -341,7 +376,13 @@ class AgentInbox:
             _message_id(message)
             for message in (*state.queues["next-turn"], *state.queues["next-step"])
         }
-        restored = [message for message in claims if _message_id(message) not in queued]
+        superseded = self._superseded if source == "pending" else frozenset()
+        restored = [
+            message
+            for message in claims
+            if _message_id(message) not in queued
+            and _message_id(message) not in superseded
+        ]
         if restored:
             self.splice("next-turn", 0, 0, restored, discard_removed=False)
 
@@ -368,9 +409,30 @@ class AgentInbox:
                     discard_removed=True,
                 )
 
-    def commit_claims(self) -> None:
+    def pending_claim_ids(self) -> tuple[str, ...]:
+        with self._lock:
+            return tuple(
+                _message_id(message)
+                for message in self._state().claim["pending"]
+            )
+
+    def commit_claims(self, *, persist: bool = True) -> None:
         with self._lock:
             self.claim_discarded = True
+            state = self._state()
+            pending = state.claim["pending"]
+            if not pending:
+                return
+            ids = [_message_id(message) for message in pending]
+            self._superseded.update(ids)
+            if not persist:
+                return
+            event = self._session.append(
+                "agent/inbox/spliced",
+                inbox_spliced_data("next-turn", 0, (), discarded_claim_ids=ids),
+            )
+            self._cache = InboxProjection().apply(state, event)
+            self._cache_seq = event.seq + 1
 
 
 __all__ = [

@@ -28,6 +28,7 @@ from bookfriend.harness.llm import (
     LlmProviderInfo,
     LlmResolvedModelInfo,
     LlmRuntime,
+    ReasoningDelta,
     RetryPolicy,
     Route,
     RoutePlan,
@@ -46,11 +47,14 @@ from bookfriend.harness.tools import (
     ToolDefinition,
     ToolOutput,
 )
-from bookfriend.local.config import LocalSettings, ModelEndpoint
-from bookfriend.local.novel_domain import create_novel_domain
+from bookfriend.local.config import (
+    DEFAULT_SHUTDOWN_GRACE_S,
+    LocalSettings,
+    ModelEndpoint,
+)
 from bookfriend.local.runtime import LocalRuntime
-from bookfriend.local.server import create_app
-from bookfriend.novel.service import NovelLibrary
+from bookfriend.local.server import LocalServer, create_app
+from bookfriend.novel_app.feature import build_novel_feature
 
 PROVIDER = "fixture"
 MODEL = "fixture-markdown"
@@ -60,6 +64,7 @@ SLOW_TRIGGER = "请慢一点"
 TOOL_TRIGGER = "保存一条笔记"
 TOOL_PROGRESS_TRIGGER = "请慢速查证原文"
 SUBAGENT_TRIGGER = "请派子代理调研"
+REASONING_TRIGGER = "请展示思考过程"
 
 
 def _markdown_reply(user_text: str) -> str:
@@ -148,6 +153,15 @@ class FixtureAdapter(LlmAdapter):
             yield from _text_script("已拒绝保存。" if tool_error else "已保存。")
             return
         lowered = text.lower()
+        if REASONING_TRIGGER in text:
+            yield BlockStart(index=0, block_type="reasoning")
+            yield ReasoningDelta(index=0, text="先核对书目与章节线索，再给出结论。")
+            time.sleep(1.2)
+            yield BlockStart(index=1, block_type="text")
+            yield TextDelta(index=1, text="思考完成后的回复。")
+            yield UsageChunk(_usage())
+            yield FinishChunk(Stop())
+            return
         if ERROR_TRIGGER in text or "error" in lowered:
             yield FinishChunk(Error(LlmFailure(message="fixture 模拟服务错误", code="SERVER")))
             return
@@ -310,8 +324,8 @@ class FailFirstSend:
         await self.app(scope, receive, send)
 
 
-def build_runtime(data_dir: Path) -> LocalRuntime:
-    settings = LocalSettings(
+def build_feature_settings(data_dir: Path) -> LocalSettings:
+    return LocalSettings(
         data_dir=data_dir,
         compact_enabled=False,
         jobs_enabled=False,
@@ -327,17 +341,22 @@ def build_runtime(data_dir: Path) -> LocalRuntime:
             timeout_max_retries=0,
         ),
     )
+
+
+def build_runtime(data_dir: Path) -> tuple[LocalRuntime, object]:
+    settings = build_feature_settings(data_dir)
+    feature = build_novel_feature(settings)
+    fixture_domain = DomainPack(id="fixture-notes", tools=(_save_note_tool(),))
     llm = LlmRuntime()
     llm.register_adapter([PROVIDER], FixtureAdapter())
-    return LocalRuntime(
+    runtime = LocalRuntime(
         settings,
         llm=llm,
         route_plan=RoutePlan(routes=(Route(PROVIDER, MODEL),)),
-        domains=(
-            create_novel_domain(NovelLibrary(data_dir), orchestration_enabled=True),
-            DomainPack(id="fixture-notes", tools=(_save_note_tool(),)),
-        ),
+        domains=(*feature.domains, fixture_domain),
+        session_policy=feature.session_policy,
     )
+    return runtime, feature
 
 
 def main() -> None:
@@ -349,10 +368,20 @@ def main() -> None:
         if configured:
             shutil.rmtree(data_dir, ignore_errors=True)
         data_dir.mkdir(parents=True, exist_ok=True)
-    runtime = build_runtime(data_dir)
-    app = FailFirstSend(create_app(runtime))
+    runtime, feature = build_runtime(data_dir)
+    app = FailFirstSend(create_app(runtime, features=(feature,)))
+    config = uvicorn.Config(
+        app,
+        host="127.0.0.1",
+        port=port,
+        log_level="warning",
+        access_log=False,
+        timeout_graceful_shutdown=DEFAULT_SHUTDOWN_GRACE_S,
+    )
     try:
-        uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
+        LocalServer(config).run()
+    except KeyboardInterrupt:
+        pass
     finally:
         runtime.close()
         if owned:

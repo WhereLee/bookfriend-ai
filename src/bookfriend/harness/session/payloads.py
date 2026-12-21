@@ -399,6 +399,7 @@ def inbox_spliced_data(
     *,
     removed_count: int | None = None,
     discarded: bool = False,
+    discarded_claim_ids: Sequence[str] = (),
 ) -> dict[str, Any]:
     data: dict[str, Any] = {
         "target": target,
@@ -409,6 +410,8 @@ def inbox_spliced_data(
         data["removedCount"] = removed_count
     if discarded and removed_count:
         data["outcome"] = "canceled"
+    if discarded_claim_ids:
+        data["discardedClaimIds"] = list(discarded_claim_ids)
     return data
 
 

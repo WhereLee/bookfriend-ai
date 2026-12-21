@@ -1,30 +1,10 @@
-import type {
-  HealthPayload,
-  PendingInput,
-  SessionMode,
-  SessionSummary,
-  SessionView,
-} from "@/api/types";
+import type { HealthPayload, PendingInput, SessionSummary, SessionView } from "@/api/types";
 import type { ConnectionState } from "@/features/thread/useThread";
 
 const EMPTY_PENDING_INPUTS: PendingInput[] = [];
 
-export const SESSION_MODE_LABEL: Record<SessionMode, string> = {
-  regular: "常规",
-  research: "调研",
-};
-
-export const SESSION_MODE_OPTIONS: ReadonlyArray<{
-  value: SessionMode;
-  label: string;
-  summary: string;
-}> = [
-  { value: "regular", label: "常规", summary: "边说边查" },
-  { value: "research", label: "调研", summary: "多路查证" },
-];
-
-export function sessionModeOf(value: { mode?: string | null } | null | undefined): SessionMode {
-  return value?.mode === "regular" ? "regular" : "research";
+export interface SessionStateOptions {
+  subagentsEnabled?: boolean;
 }
 
 export type Tone = "neutral" | "accent" | "success" | "warning" | "danger" | "info";
@@ -61,7 +41,7 @@ export const SESSION_PHASE_LABEL: Record<SessionPhase, string> = {
   "awaiting-approval": "等待审批",
   compacting: "压缩中",
   running: "生成中",
-  researching: "查证中",
+  researching: "后台运行",
   idle: "空闲",
 };
 
@@ -147,27 +127,31 @@ export function isThreadStreaming(state: {
   );
 }
 
-function hasRunningSubagent(view: SessionView | null): boolean {
-  if (!view || sessionModeOf(view) === "regular") return false;
+function hasRunningSubagent(view: SessionView | null, options?: SessionStateOptions): boolean {
+  if (!view || options?.subagentsEnabled === false) return false;
   return (view.subagents?.subagents ?? []).some((child) => child.status === "running");
 }
 
-// Topbar / data-thread-state priority: 待恢复 → 等待审批 → 生成中 → 查证中 → 压缩中 → 空闲.
+// Topbar / data-thread-state priority: 待恢复 → 等待审批 → 生成中 → 后台运行 → 压缩中 → 空闲.
 // A normal turn reports running+busy (agent busy during RunningPhase), so running
-// must win; when the root is idle waiting for subagents, the surface shows 查证中.
-function threadPhase(view: SessionView | null): SessionPhase {
+// must win; when the root is idle waiting for subagents, the surface shows 后台运行.
+function threadPhase(view: SessionView | null, options?: SessionStateOptions): SessionPhase {
   if (view?.needsResume) return "needs-resume";
   if (isAwaitingApproval(view)) return "awaiting-approval";
   if (view?.status === "running") return "running";
-  if (hasRunningSubagent(view)) return "researching";
+  if (hasRunningSubagent(view, options)) return "researching";
   if (view?.busy) return "compacting";
   return "idle";
 }
 
-export function threadState(view: SessionView | null, sessionId: string | null): ThreadStateName {
+export function threadState(
+  view: SessionView | null,
+  sessionId: string | null,
+  options?: SessionStateOptions,
+): ThreadStateName {
   if (!sessionId) return "draft";
   if (!view) return "loading";
-  return threadPhase(view);
+  return threadPhase(view, options);
 }
 
 export interface TopbarStatus {
@@ -179,8 +163,9 @@ export interface TopbarStatus {
 export function topbarStatus(
   view: SessionView | null,
   modelConfigured: boolean | null,
+  options?: SessionStateOptions,
 ): TopbarStatus | null {
-  const phase = threadPhase(view);
+  const phase = threadPhase(view, options);
   if (phase === "needs-resume" || phase === "awaiting-approval") {
     return { label: SESSION_PHASE_LABEL[phase], tone: "warning", pulse: false };
   }
@@ -195,22 +180,28 @@ export function topbarStatus(
 
 // Inspector's 状态 row: 待恢复 → 生成中 → 压缩中 → 空闲 (same running-before-busy order
 // as Topbar; Topbar additionally prioritizes 等待审批 and surfaces 模型未配置 when idle).
-export function inspectorSessionStatus(view: SessionView | null): string {
+export function inspectorSessionStatus(
+  view: SessionView | null,
+  options?: SessionStateOptions,
+): string {
   if (!view) return SESSION_PHASE_LABEL.idle;
   if (view.needsResume) return SESSION_PHASE_LABEL["needs-resume"];
   if (view.status === "running") return SESSION_PHASE_LABEL.running;
-  if (hasRunningSubagent(view)) return SESSION_PHASE_LABEL.researching;
+  if (hasRunningSubagent(view, options)) return SESSION_PHASE_LABEL.researching;
   if (view.busy) return SESSION_PHASE_LABEL.compacting;
   return SESSION_PHASE_LABEL.idle;
 }
 
-export function hasSessionActivity(view: SessionView | null): boolean {
+export function hasSessionActivity(
+  view: SessionView | null,
+  options?: SessionStateOptions,
+): boolean {
   return Boolean(
     view &&
     (view.status === "running" ||
       view.busy ||
       pendingApprovalCount(view) > 0 ||
-      hasRunningSubagent(view)),
+      hasRunningSubagent(view, options)),
   );
 }
 
@@ -237,10 +228,14 @@ export interface SessionFlags {
   canDelete: boolean;
 }
 
-export function sessionFlags(view: SessionView | null, sessionId: string | null): SessionFlags {
+export function sessionFlags(
+  view: SessionView | null,
+  sessionId: string | null,
+  options?: SessionStateOptions,
+): SessionFlags {
   const running = view?.status === "running";
   const busy = Boolean(view?.busy);
-  const researching = hasRunningSubagent(view);
+  const researching = hasRunningSubagent(view, options);
   const needsResume = view?.needsResume === true;
   const pendingInputs = view?.pendingInputs ?? EMPTY_PENDING_INPUTS;
   const queuedInputCount = pendingInputs.length > 0 && !needsResume ? pendingInputs.length : 0;
@@ -368,7 +363,7 @@ export function composerViewState(input: ComposerViewInput): ComposerViewState {
         : input.running
           ? "当前回合进行中，新消息会排队"
           : input.researching
-            ? "书友正在查证原文，可继续补充要求"
+            ? "子代理正在运行，可继续补充要求"
             : input.coarsePointer
               ? "点击发送"
               : "Enter 发送 · Shift+Enter 换行";

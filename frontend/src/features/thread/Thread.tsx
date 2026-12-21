@@ -1,7 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, ArrowDown, ChevronUp, RefreshCw, WifiOff } from "lucide-react";
 
-import type { HealthPayload, SessionMode } from "@/api/types";
+import type { HealthPayload } from "@/api/types";
 import { ToolCard } from "@/components/tool/ToolCard";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
@@ -37,8 +37,8 @@ export interface ThreadProps {
   welcomeHeading?: string;
   welcomeDescription?: string;
   welcomeSuggestions?: readonly string[];
-  draftMode?: SessionMode;
-  onDraftModeChange?: (mode: SessionMode) => void;
+  welcomeExtra?: ReactNode;
+  toolLabels?: Readonly<Record<string, string>>;
 }
 
 function ThreadSkeleton() {
@@ -143,8 +143,8 @@ export function Thread({
   welcomeHeading,
   welcomeDescription,
   welcomeSuggestions,
-  draftMode,
-  onDraftModeChange,
+  welcomeExtra,
+  toolLabels,
 }: ThreadProps) {
   const { state, connection } = controller;
   const view = state.view;
@@ -232,8 +232,7 @@ export function Thread({
           heading={welcomeHeading}
           description={welcomeDescription}
           suggestions={welcomeSuggestions}
-          mode={draftMode}
-          onModeChange={onDraftModeChange}
+          extra={welcomeExtra}
         />
       </div>
     );
@@ -298,6 +297,7 @@ export function Thread({
               liveText={state.liveText}
               liveReasoning={state.liveReasoning ?? ""}
               liveTools={state.liveTools}
+              toolLabels={toolLabels}
             />
           ) : null}
         </div>

@@ -1,3 +1,18 @@
+import { ApiError, apiRequest, isAbortError, type ApiRequestOptions } from "./client";
+import type { SessionSummary, SessionView } from "./types";
+
+export type NovelSessionMode = "regular" | "research";
+
+export interface NovelSessionSummary extends SessionSummary {
+  bookId?: string | null;
+  mode?: NovelSessionMode;
+}
+
+export interface NovelSessionView extends SessionView {
+  bookId?: string | null;
+  mode?: NovelSessionMode;
+}
+
 export interface NovelBook {
   schemaVersion?: number;
   id: string;
@@ -14,38 +29,10 @@ export interface NovelBook {
 
 export type NovelBookSummary = NovelBook;
 
-export interface NovelChapter {
-  seq: number;
+export interface NovelBookRemoved {
+  id: string;
   title: string;
-  kind: "chapter" | "extra";
-  volume: string | null;
-  lineCount: number;
-  charCount: number;
-  file: string;
 }
-
-export interface NovelChaptersPayload {
-  book: NovelBook;
-  chapters: NovelChapter[];
-}
-
-export interface NovelReadLine {
-  line: number;
-  text: string;
-}
-
-export interface NovelReadResult {
-  bookId: string;
-  chapter: number;
-  title: string;
-  kind: "chapter" | "extra";
-  startLine: number;
-  endLine: number;
-  totalLines: number;
-  lines: NovelReadLine[];
-}
-
-export type NovelReadPayload = NovelReadResult;
 
 export interface NovelRule {
   id: string;
@@ -79,11 +66,6 @@ export interface NovelImportOptions {
   samples?: string[];
 }
 
-export interface NovelReadOptions {
-  startLine?: number;
-  endLine?: number;
-}
-
 export interface NovelApiErrorOptions {
   code: string;
   status: number;
@@ -108,102 +90,30 @@ export class NovelApiError extends Error {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const UPLOAD_TOO_LARGE_MESSAGE = "文件超过本地上传大小上限（32 MB）。";
 
-function isAbortError(error: unknown): boolean {
-  return (
-    (error instanceof DOMException && error.name === "AbortError") ||
-    (error instanceof Error && error.name === "AbortError")
-  );
-}
-
-function errorFromEnvelope(status: number, body: unknown, fallbackText: string): NovelApiError {
-  const root = isRecord(body) ? body : {};
-  const nested = isRecord(root.error) ? root.error : {};
-  const detail =
-    typeof root.detail === "string" && root.detail.trim() ? root.detail.trim() : undefined;
-  const code = typeof nested.code === "string" && nested.code ? nested.code : `HTTP_${status}`;
-  const rawMessage =
-    typeof nested.message === "string" && nested.message.trim()
-      ? nested.message.trim()
-      : (detail ?? (fallbackText || `请求失败（HTTP ${status}）`));
-  const message =
-    code === "REQUEST_TOO_LARGE" || status === 413
-      ? "文件超过本地上传大小上限（32 MB）。"
-      : rawMessage;
-  return new NovelApiError(message, {
-    code,
-    status,
-    prompt: typeof nested.prompt === "string" ? nested.prompt : undefined,
-    retryable: nested.retryable === true,
+function fromApiError(error: ApiError): NovelApiError {
+  const tooLarge = error.code === "REQUEST_TOO_LARGE" || error.status === 413;
+  return new NovelApiError(tooLarge ? UPLOAD_TOO_LARGE_MESSAGE : error.message, {
+    code: error.code,
+    status: error.status,
+    prompt: error.prompt,
+    retryable: error.retryable,
+    cause: error,
   });
 }
 
-async function readResponse<T>(response: Response, fallbackText: string): Promise<T> {
-  if (response.status === 204) return undefined as T;
-  let text = "";
-  try {
-    text = await response.text();
-  } catch (error) {
-    if (isAbortError(error)) throw error;
-    throw new NovelApiError("读取本地服务响应失败，请重试。", {
-      code: "RESPONSE_READ_ERROR",
-      status: response.status,
-      retryable: true,
-      cause: error,
-    });
-  }
-  let parsed: unknown;
-  if (text) {
-    try {
-      parsed = JSON.parse(text);
-    } catch (error) {
-      if (!response.ok) {
-        throw errorFromEnvelope(response.status, undefined, text.slice(0, 300) || fallbackText);
-      }
-      throw new NovelApiError("本地服务返回了无法解析的响应。", {
-        code: "INVALID_RESPONSE",
-        status: response.status,
-        cause: error,
-      });
-    }
-  }
-  if (!response.ok) throw errorFromEnvelope(response.status, parsed, text.slice(0, 300));
-  return parsed as T;
-}
-
-async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set("Accept", "application/json");
-  let response: Response;
-  try {
-    response = await fetch(path, {
-      ...init,
-      headers,
-      credentials: "same-origin",
-    });
-  } catch (error) {
-    if (isAbortError(error)) throw error;
-    throw new NovelApiError("无法连接本地服务，请确认服务仍在运行。", {
-      code: "NETWORK_ERROR",
-      status: 0,
-      retryable: true,
-      cause: error,
-    });
-  }
-  return readResponse<T>(response, response.statusText ?? "");
-}
-
 export function novelErrorMessage(error: unknown, fallback = "操作失败，请重试。"): string {
-  if (error instanceof NovelApiError) return error.message || fallback;
+  if (error instanceof NovelApiError || error instanceof ApiError) {
+    return error.message || fallback;
+  }
   if (error instanceof Error && error.message) return error.message;
   return fallback;
 }
 
 export function toNovelApiError(error: unknown): NovelApiError {
   if (error instanceof NovelApiError) return error;
+  if (error instanceof ApiError) return fromApiError(error);
   if (error instanceof Error) {
     return new NovelApiError(error.message || "操作失败，请重试。", {
       code: "UNKNOWN_ERROR",
@@ -218,39 +128,22 @@ export function toNovelApiError(error: unknown): NovelApiError {
   });
 }
 
+async function novelRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+  try {
+    return await apiRequest<T>(path, options);
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    throw toNovelApiError(error);
+  }
+}
+
 export async function listNovelBooks(signal?: AbortSignal): Promise<NovelBook[]> {
-  const payload = await requestJson<{ books: NovelBook[] }>("/api/novel/books", { signal });
+  const payload = await novelRequest<{ books: NovelBook[] }>("/api/novel/books", { signal });
   return payload.books ?? [];
 }
 
-export async function listNovelChapters(
-  bookId: string,
-  signal?: AbortSignal,
-): Promise<NovelChaptersPayload> {
-  return requestJson<NovelChaptersPayload>(
-    `/api/novel/books/${encodeURIComponent(bookId)}/chapters`,
-    { signal },
-  );
-}
-
-export async function readNovelChapter(
-  bookId: string,
-  seq: number,
-  options: NovelReadOptions = {},
-  signal?: AbortSignal,
-): Promise<NovelReadResult> {
-  const params = new URLSearchParams();
-  if (options.startLine !== undefined) params.set("startLine", String(options.startLine));
-  if (options.endLine !== undefined) params.set("endLine", String(options.endLine));
-  const query = params.toString();
-  return requestJson<NovelReadResult>(
-    `/api/novel/books/${encodeURIComponent(bookId)}/chapters/${encodeURIComponent(String(seq))}${query ? `?${query}` : ""}`,
-    { signal },
-  );
-}
-
 export async function listNovelRules(signal?: AbortSignal): Promise<NovelRule[]> {
-  const payload = await requestJson<{ rules: NovelRule[] }>("/api/novel/rules", { signal });
+  const payload = await novelRequest<{ rules: NovelRule[] }>("/api/novel/rules", { signal });
   return payload.rules ?? [];
 }
 
@@ -258,17 +151,17 @@ export async function removeNovelRule(
   ruleId: string,
   signal?: AbortSignal,
 ): Promise<{ removed: NovelRule }> {
-  return requestJson<{ removed: NovelRule }>(`/api/novel/rules/${encodeURIComponent(ruleId)}`, {
+  return novelRequest<{ removed: NovelRule }>(`/api/novel/rules/${encodeURIComponent(ruleId)}`, {
     method: "DELETE",
     signal,
   });
 }
 
-export async function removeNovelBook(
+export async function deleteNovelBook(
   bookId: string,
   signal?: AbortSignal,
-): Promise<{ removed: { id: string; title: string } }> {
-  return requestJson<{ removed: { id: string; title: string } }>(
+): Promise<{ removed: NovelBookRemoved }> {
+  return novelRequest<{ removed: NovelBookRemoved }>(
     `/api/novel/books/${encodeURIComponent(bookId)}`,
     { method: "DELETE", signal },
   );
@@ -289,26 +182,13 @@ export async function importNovel(
   for (const sample of samples) {
     if (sample.trim()) params.append("sample", sample.trim());
   }
-  let response: Response;
-  try {
-    response = await fetch(`/api/novel/import?${params.toString()}`, {
-      method: "POST",
-      body: file,
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/octet-stream",
-      },
-      credentials: "same-origin",
-      signal,
-    });
-  } catch (error) {
-    if (isAbortError(error)) throw error;
-    throw new NovelApiError("无法连接本地服务，请确认服务仍在运行。", {
-      code: "NETWORK_ERROR",
-      status: 0,
-      retryable: true,
-      cause: error,
-    });
-  }
-  return readResponse<NovelImportResult>(response, response.statusText ?? "");
+  return novelRequest<NovelImportResult>(`/api/novel/import?${params.toString()}`, {
+    method: "POST",
+    rawBody: file,
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/octet-stream",
+    },
+    signal,
+  });
 }

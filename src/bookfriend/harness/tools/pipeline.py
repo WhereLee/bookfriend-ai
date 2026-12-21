@@ -389,6 +389,8 @@ class ToolPipeline:
                         prepared,
                         _timeout_result(prepared, timeout_s),
                     )
+                if tracker.caller_won:
+                    return self._finish(prepared, _aborted_result(prepared))
                 failure = exception_failure(error)
                 return self._finish(
                     prepared,

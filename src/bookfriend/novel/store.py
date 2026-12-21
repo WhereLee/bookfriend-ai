@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import codecs
+import contextlib
 import hashlib
 import json
 import os
@@ -8,8 +9,53 @@ import re
 import secrets
 import shutil
 import tempfile
+import threading
+import unicodedata
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping, Sequence
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
+
+if msvcrt is not None:
+    import ctypes
+    from ctypes import wintypes
+
+    class _OVERLAPPED(ctypes.Structure):
+        _fields_ = [
+            ("Internal", ctypes.c_size_t),
+            ("InternalHigh", ctypes.c_size_t),
+            ("Offset", wintypes.DWORD),
+            ("OffsetHigh", wintypes.DWORD),
+            ("hEvent", wintypes.HANDLE),
+        ]
+
+    _KERNEL32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _LOCKFILE_EXCLUSIVE_LOCK = 2
+    _KERNEL32.LockFileEx.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.POINTER(_OVERLAPPED),
+    ]
+    _KERNEL32.LockFileEx.restype = wintypes.BOOL
+    _KERNEL32.UnlockFileEx.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.POINTER(_OVERLAPPED),
+    ]
+    _KERNEL32.UnlockFileEx.restype = wintypes.BOOL
 
 from .errors import NovelError
 from .learning import (
@@ -37,6 +83,13 @@ _RULES_FILE_NAME = "rules.json"
 _BOOK_FILE_NAME = "book.json"
 _UPLOAD_FALLBACK_NAME = "upload.txt"
 _MAX_SOURCE_NAME_CHARS = 255
+MAX_TITLE_CHARS = 200
+MAX_AUTHOR_CHARS = 120
+_ARTIFACT_RE = re.compile(
+    r"^\.(tmp|bak|rm)-([a-z0-9][a-z0-9-]{2,63})-([A-Za-z0-9_]+)$"
+)
+_LOCKS_GUARD = threading.Lock()
+_THREAD_LOCKS: dict[str, "_DataDirLock"] = {}
 
 
 def novel_root(data_dir: str | Path = "data") -> Path:
@@ -67,9 +120,32 @@ def compute_book_id(title: str, source_sha256: str) -> str:
     return book_id
 
 
+def sanitize_metadata_text(value: object, max_chars: int = MAX_TITLE_CHARS) -> str:
+    if not isinstance(value, str):
+        return ""
+    chars: list[str] = []
+    for char in value:
+        if (
+            char in {"\r", "\n", "\t"}
+            or unicodedata.category(char) in {"Cc", "Cf", "Cs", "Zl", "Zp"}
+        ):
+            chars.append(" ")
+        else:
+            chars.append(char)
+    cleaned = re.sub(r"\s+", " ", "".join(chars)).strip()
+    if len(cleaned) > max_chars:
+        cleaned = cleaned[:max_chars].rstrip()
+    return cleaned
+
+
 def sanitize_source_name(filename: object) -> str:
     raw = filename if isinstance(filename, str) else ""
-    cleaned = raw.replace("\\", "/").replace("\x00", "")
+    cleaned = raw.replace("\\", "/")
+    cleaned = "".join(
+        char
+        for char in cleaned
+        if unicodedata.category(char) not in {"Cc", "Cf", "Cs", "Zl", "Zp"}
+    )
     if (
         len(cleaned) >= 2
         and cleaned[0].isascii()
@@ -182,57 +258,297 @@ def _write_text_atomic(path: Path, text: str) -> None:
         raise
 
 
-def load_user_rules(data_dir: str | Path = "data") -> list[Rule]:
-    path = rules_path(data_dir)
+def _lock_key(data_dir: str | Path) -> str:
     try:
-        raw = path.read_bytes()
-    except FileNotFoundError:
-        return []
+        normalized = str(Path(data_dir).resolve())
+    except OSError:
+        normalized = os.path.abspath(os.fspath(data_dir))
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:32]
+
+
+class _ProcessLock:
+    __slots__ = ("handle", "overlapped")
+
+    def __init__(self, handle: Any, overlapped: Any = None) -> None:
+        self.handle = handle
+        self.overlapped = overlapped
+
+
+def _acquire_process_lock(key: str, *, shared: bool = False) -> _ProcessLock:
+    lock_dir = Path(tempfile.gettempdir()) / "bookfriend-novel-locks"
+    try:
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        handle = open(lock_dir / f"{key}.lock", "a+b")
     except OSError as exc:
-        raise NovelError("RULES_CORRUPT", f"无法读取规则库文件 {path}：{exc}") from exc
+        raise NovelError("STORAGE_ERROR", "无法创建数据目录锁文件。") from exc
+    overlapped: Any = None
     try:
-        payload = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise NovelError(
-            "RULES_CORRUPT", f"规则库文件损坏（无法解析 JSON）：{path}"
-        ) from exc
-    if not isinstance(payload, Mapping):
-        raise NovelError("RULES_CORRUPT", f"规则库文件损坏（顶层必须是对象）：{path}")
-    schema = payload.get("schemaVersion")
-    if isinstance(schema, bool) or schema != SCHEMA_VERSION:
-        raise NovelError(
-            "RULES_CORRUPT",
-            f"规则库文件损坏或版本不受支持（需要 schemaVersion={SCHEMA_VERSION}）：{path}",
-        )
-    raw_rules = payload.get("rules")
-    if not isinstance(raw_rules, list):
-        raise NovelError("RULES_CORRUPT", f"规则库文件损坏（rules 必须是数组）：{path}")
-    rules: list[Rule] = []
-    seen_ids: set[str] = set()
-    for item in raw_rules:
+        if msvcrt is not None:
+            if handle.seek(0, os.SEEK_END) == 0:
+                handle.write(b"\0")
+                handle.flush()
+            overlapped = _OVERLAPPED()
+            flags = 0 if shared else _LOCKFILE_EXCLUSIVE_LOCK
+            ok = _KERNEL32.LockFileEx(
+                msvcrt.get_osfhandle(handle.fileno()),
+                flags,
+                0,
+                1,
+                0,
+                ctypes.byref(overlapped),
+            )
+            if not ok:
+                error = ctypes.get_last_error()
+                raise OSError(error, "LockFileEx failed")
+        elif fcntl is not None:
+            fcntl.flock(
+                handle.fileno(),
+                fcntl.LOCK_SH if shared else fcntl.LOCK_EX,
+            )
+    except BaseException:
         try:
-            rule = rule_from_mapping(item)
-        except ValueError as exc:
-            raise NovelError("RULES_CORRUPT", f"规则库文件损坏：{exc}") from exc
+            handle.close()
+        except OSError:
+            pass
+        raise
+    return _ProcessLock(handle, overlapped)
+
+
+def _release_process_lock(lock: _ProcessLock) -> None:
+    try:
+        if msvcrt is not None:
+            try:
+                _KERNEL32.UnlockFileEx(
+                    msvcrt.get_osfhandle(lock.handle.fileno()),
+                    0,
+                    1,
+                    0,
+                    ctypes.byref(lock.overlapped),
+                )
+            except OSError:
+                pass
+        elif fcntl is not None:
+            try:
+                fcntl.flock(lock.handle.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+    finally:
+        try:
+            lock.handle.close()
+        except OSError:
+            pass
+
+
+class _DataDirLock:
+    def __init__(self, key: str) -> None:
+        self.key = key
+        self.condition = threading.Condition(threading.Lock())
+        self.readers = 0
+        self.reader_threads: dict[int, int] = {}
+        self.writer: int | None = None
+        self.write_depth = 0
+        self.waiting_writers = 0
+        self.process_lock: _ProcessLock | None = None
+
+    def _acquire_process(self, shared: bool) -> None:
+        try:
+            self.process_lock = _acquire_process_lock(
+                self.key, shared=shared
+            )
+        except OSError as exc:
+            raise NovelError("STORAGE_ERROR", "无法获取数据目录锁。") from exc
+
+    def _release_process(self) -> None:
+        lock = self.process_lock
+        self.process_lock = None
+        if lock is not None:
+            _release_process_lock(lock)
+
+    def acquire_read(self) -> None:
+        tid = threading.get_ident()
+        with self.condition:
+            if self.writer == tid:
+                self.reader_threads[tid] = (
+                    self.reader_threads.get(tid, 0) + 1
+                )
+                return
+            while self.writer is not None or self.waiting_writers > 0:
+                self.condition.wait()
+            if self.process_lock is None:
+                try:
+                    self._acquire_process(True)
+                except BaseException:
+                    self.condition.notify_all()
+                    raise
+            self.readers += 1
+            self.reader_threads[tid] = self.reader_threads.get(tid, 0) + 1
+
+    def release_read(self) -> None:
+        tid = threading.get_ident()
+        with self.condition:
+            depth = self.reader_threads.get(tid, 0)
+            if depth <= 0:
+                raise RuntimeError("data dir read lock not held")
+            if depth == 1:
+                del self.reader_threads[tid]
+            else:
+                self.reader_threads[tid] = depth - 1
+            if self.writer == tid:
+                return
+            self.readers -= 1
+            if self.readers == 0 and self.writer is None:
+                self._release_process()
+                self.condition.notify_all()
+
+    def acquire_write(self) -> None:
+        tid = threading.get_ident()
+        with self.condition:
+            if self.writer == tid:
+                self.write_depth += 1
+                return
+            if self.reader_threads.get(tid, 0) > 0:
+                raise RuntimeError(
+                    "cannot upgrade data dir read lock to write lock"
+                )
+            self.waiting_writers += 1
+            acquired = False
+            try:
+                while self.writer is not None or self.readers > 0:
+                    self.condition.wait()
+                self._acquire_process(False)
+                self.writer = tid
+                self.write_depth = 1
+                acquired = True
+            finally:
+                self.waiting_writers -= 1
+                if not acquired:
+                    self.condition.notify_all()
+
+    def release_write(self) -> None:
+        tid = threading.get_ident()
+        with self.condition:
+            if self.writer != tid or self.write_depth <= 0:
+                raise RuntimeError("data dir write lock not held")
+            self.write_depth -= 1
+            if self.write_depth == 0:
+                self.writer = None
+                self._release_process()
+                self.condition.notify_all()
+
+
+@contextlib.contextmanager
+def _data_dir_lock(
+    data_dir: str | Path, *, shared: bool = False
+) -> Iterator[None]:
+    key = _lock_key(data_dir)
+    with _LOCKS_GUARD:
+        lock = _THREAD_LOCKS.get(key)
+        if lock is None:
+            lock = _DataDirLock(key)
+            _THREAD_LOCKS[key] = lock
+    if shared:
+        lock.acquire_read()
+    else:
+        lock.acquire_write()
+    try:
+        yield
+    finally:
+        if shared:
+            lock.release_read()
+        else:
+            lock.release_write()
+
+
+def _read_rules_bytes(data_dir: str | Path) -> bytes | None:
+    try:
+        return rules_path(data_dir).read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise NovelError("RULES_CORRUPT", "无法读取规则库文件。") from exc
+
+
+def _builtin_rule_ids() -> set[str]:
+    return {rule.id for rule in BUILTIN_RULES}
+
+
+def _validate_user_rule_ids(rules: Sequence[Rule]) -> None:
+    reserved = _builtin_rule_ids()
+    seen_ids: set[str] = set()
+    for rule in rules:
+        if not isinstance(rule, Rule):
+            raise NovelError("RULES_CORRUPT", "规则库文件损坏（规则条目无效）。")
+        if not isinstance(rule.id, str) or not rule.id:
+            raise NovelError("RULES_CORRUPT", "规则库文件损坏（规则 id 非法）。")
+        if rule.id.startswith("builtin:") or rule.id in reserved:
+            raise NovelError(
+                "RULES_CORRUPT",
+                f"规则库文件损坏（规则 id 占用内置保留值：{rule.id}）。",
+            )
+        if rule.source != "user":
+            raise NovelError("RULES_CORRUPT", "规则库文件损坏（用户规则 source 非法）。")
         if rule.id in seen_ids:
             raise NovelError(
-                "RULES_CORRUPT", f"规则库文件损坏（规则 id 重复：{rule.id}）"
+                "RULES_CORRUPT", f"规则库文件损坏（规则 id 重复：{rule.id}）。"
             )
         seen_ids.add(rule.id)
-        rules.append(rule)
-    return rules
 
 
-def save_user_rules(data_dir: str | Path, rules: Sequence[Rule]) -> None:
+def load_user_rules(data_dir: str | Path = "data") -> list[Rule]:
+    with _data_dir_lock(data_dir, shared=True):
+        raw = _read_rules_bytes(data_dir)
+        if raw is None:
+            return []
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise NovelError(
+                "RULES_CORRUPT", "规则库文件损坏（无法解析 JSON）。"
+            ) from exc
+        if not isinstance(payload, Mapping):
+            raise NovelError("RULES_CORRUPT", "规则库文件损坏（顶层必须是对象）。")
+        schema = payload.get("schemaVersion")
+        if isinstance(schema, bool) or schema != SCHEMA_VERSION:
+            raise NovelError(
+                "RULES_CORRUPT",
+                f"规则库文件损坏或版本不受支持（需要 schemaVersion={SCHEMA_VERSION}）。",
+            )
+        raw_rules = payload.get("rules")
+        if not isinstance(raw_rules, list):
+            raise NovelError("RULES_CORRUPT", "规则库文件损坏（rules 必须是数组）。")
+        rules: list[Rule] = []
+        for item in raw_rules:
+            try:
+                rule = rule_from_mapping(item)
+            except ValueError as exc:
+                raise NovelError("RULES_CORRUPT", f"规则库文件损坏：{exc}") from exc
+            rules.append(rule)
+        _validate_user_rule_ids(rules)
+        return rules
+
+
+def _serialize_user_rules(rules: Sequence[Rule]) -> str:
+    _validate_user_rule_ids(rules)
     payload = {
         "schemaVersion": SCHEMA_VERSION,
         "rules": [rule.to_dict() for rule in rules],
     }
-    text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+
+
+def _write_user_rules_locked(data_dir: str | Path, rules: Sequence[Rule]) -> bytes:
+    text = _serialize_user_rules(rules)
     try:
         _write_text_atomic(rules_path(data_dir), text)
     except OSError as exc:
-        raise NovelError("STORAGE_ERROR", f"无法写入规则库文件：{exc}") from exc
+        raise NovelError("STORAGE_ERROR", "无法写入规则库文件。") from exc
+    return text.encode("utf-8")
+
+
+def save_user_rules(data_dir: str | Path, rules: Sequence[Rule]) -> None:
+    rule_list = list(rules)
+    with _data_dir_lock(data_dir):
+        _write_user_rules_locked(data_dir, rule_list)
 
 
 def list_rules(data_dir: str | Path = "data") -> list[dict[str, Any]]:
@@ -242,18 +558,55 @@ def list_rules(data_dir: str | Path = "data") -> list[dict[str, Any]]:
     ]
 
 
+def _clear_rule_usage(data_dir: str | Path, rule_id: str) -> None:
+    library = library_root(data_dir)
+    if not library.is_dir():
+        return
+    try:
+        entries = sorted(library.iterdir(), key=lambda item: item.name)
+    except OSError as exc:
+        raise NovelError("STORAGE_ERROR", "无法读取书库目录。") from exc
+    for entry in entries:
+        if entry.name.startswith(".") or not entry.is_dir():
+            continue
+        if BOOK_ID_RE.fullmatch(entry.name) is None:
+            continue
+        book_file = entry / _BOOK_FILE_NAME
+        try:
+            payload = json.loads(book_file.read_text(encoding="utf-8"))
+        except (FileNotFoundError, OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        used = payload.get("rulesUsed")
+        if not isinstance(used, list) or rule_id not in used:
+            continue
+        payload["rulesUsed"] = [item for item in used if item != rule_id]
+        try:
+            _write_text_atomic(
+                book_file,
+                json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+            )
+        except OSError as exc:
+            raise NovelError("STORAGE_ERROR", "无法更新书籍规则记录。") from exc
+
+
 def remove_rule(rule_id: str, data_dir: str | Path = "data") -> dict[str, Any]:
     if not isinstance(rule_id, str) or not rule_id:
         raise NovelError("RULE_NOT_FOUND", f"找不到规则：{rule_id!r}")
-    if any(rule.id == rule_id for rule in BUILTIN_RULES):
+    if rule_id.startswith("builtin:") or any(
+        rule.id == rule_id for rule in BUILTIN_RULES
+    ):
         raise NovelError("BUILTIN_RULE", f"内置规则不可移除：{rule_id}")
-    rules = load_user_rules(data_dir)
-    removed = next((rule for rule in rules if rule.id == rule_id), None)
-    if removed is None:
-        raise NovelError("RULE_NOT_FOUND", f"找不到用户规则：{rule_id}")
-    kept = [rule for rule in rules if rule.id != rule_id]
-    save_user_rules(data_dir, kept)
-    return removed.to_dict()
+    with _data_dir_lock(data_dir):
+        rules = load_user_rules(data_dir)
+        removed = next((rule for rule in rules if rule.id == rule_id), None)
+        if removed is None:
+            raise NovelError("RULE_NOT_FOUND", f"找不到用户规则：{rule_id}")
+        kept = [rule for rule in rules if rule.id != rule_id]
+        _clear_rule_usage(data_dir, rule_id)
+        _write_user_rules_locked(data_dir, kept)
+        return removed.to_dict()
 
 
 def _book_dir(data_dir: str | Path, book_id: str) -> Path:
@@ -264,7 +617,7 @@ def _book_dir(data_dir: str | Path, book_id: str) -> Path:
         resolved_library = library.resolve()
         resolved_target = target.resolve()
     except (OSError, RuntimeError) as exc:
-        raise NovelError("STORAGE_ERROR", f"无法解析书库路径：{exc}") from exc
+        raise NovelError("STORAGE_ERROR", "无法解析书库路径。") from exc
     if resolved_target.parent != resolved_library:
         raise NovelError("INVALID_BOOK_ID", f"非法的书籍 ID：{book_id!r}")
     return target
@@ -349,14 +702,30 @@ def _read_book_payload(book_dir: Path, expected_id: str) -> dict[str, Any]:
         payload = json.loads(book_file.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise NovelError("BOOK_CORRUPT", "书数据损坏（book.json 无法解析）。") from exc
-    return _validate_book_payload(payload, expected_id)
+    validated = _validate_book_payload(payload, expected_id)
+    if not (book_dir / _CHAPTERS_DIR_NAME).is_dir():
+        raise NovelError("BOOK_CORRUPT", "书数据损坏（缺少章节目录）。")
+    for chapter in validated["chapters"]:
+        if not _chapter_file_path(book_dir, chapter).is_file():
+            raise NovelError("BOOK_CORRUPT", "书数据损坏（章节文件缺失）。")
+    return validated
 
 
 def load_book(book_id: str, data_dir: str | Path = "data") -> dict[str, Any]:
-    book_dir = _book_dir(data_dir, book_id)
-    if not book_dir.is_dir():
-        raise NovelError("BOOK_NOT_FOUND", f"找不到书：{book_id}")
-    return _read_book_payload(book_dir, book_id)
+    with _data_dir_lock(data_dir, shared=True):
+        book_dir = _book_dir(data_dir, book_id)
+        if not book_dir.is_dir():
+            raise NovelError("BOOK_NOT_FOUND", f"找不到书：{book_id}")
+        return _read_book_payload(book_dir, book_id)
+
+
+def validate_book(book_id: str, data_dir: str | Path = "data") -> dict[str, Any]:
+    with _data_dir_lock(data_dir, shared=True):
+        book = load_book(book_id, data_dir)
+        book_dir = _book_dir(data_dir, book_id)
+        for chapter in book["chapters"]:
+            _chapter_lines(book_dir, chapter)
+        return book
 
 
 def book_meta(book_id: str, data_dir: str | Path = "data") -> dict[str, Any]:
@@ -364,26 +733,153 @@ def book_meta(book_id: str, data_dir: str | Path = "data") -> dict[str, Any]:
     return {key: value for key, value in book.items() if key != "chapters"}
 
 
-def list_books(data_dir: str | Path = "data") -> list[dict[str, Any]]:
-    library = library_root(data_dir)
-    if not library.is_dir():
-        return []
-    summaries: list[dict[str, Any]] = []
-    for entry in sorted(library.iterdir(), key=lambda item: item.name):
-        if not entry.is_dir() or not BOOK_ID_RE.fullmatch(entry.name):
-            continue
-        book = load_book(entry.name, data_dir)
-        summaries.append(
-            {
-                "id": book["id"],
-                "title": book["title"],
-                "author": book["author"],
-                "chapterCount": book["chapterCount"],
-                "charCount": book["charCount"],
-                "createdAt": book["createdAt"],
-            }
-        )
-    return summaries
+class BookList(list):
+    def __init__(
+        self,
+        items: Sequence[dict[str, Any]] = (),
+        errors: Sequence[Mapping[str, Any]] = (),
+    ) -> None:
+        super().__init__(items)
+        self.errors: list[dict[str, Any]] = [dict(error) for error in errors]
+
+
+def _artifact_parts(name: str) -> tuple[str, str] | None:
+    match = _ARTIFACT_RE.fullmatch(name)
+    if match is None:
+        return None
+    return match.group(1), match.group(2)
+
+
+def _guard_message(message: str, data_dir: str | Path) -> str:
+    candidates = {str(data_dir)}
+    try:
+        candidates.add(str(Path(data_dir).resolve()))
+    except OSError:
+        pass
+    if any(candidate and candidate in message for candidate in candidates):
+        return "书数据损坏或无法读取。"
+    return message
+
+
+def cleanup_library(data_dir: str | Path = "data") -> list[dict[str, Any]]:
+    with _data_dir_lock(data_dir):
+        novel = novel_root(data_dir)
+        errors: list[dict[str, Any]] = []
+        try:
+            stale_rules = sorted(novel.glob(f".{_RULES_FILE_NAME}.*.tmp"))
+        except OSError:
+            stale_rules = []
+        for stale in stale_rules:
+            try:
+                stale.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError:
+                errors.append(
+                    {
+                        "id": "",
+                        "code": "STORAGE_ERROR",
+                        "message": "无法清理规则库临时文件。",
+                    }
+                )
+        library = novel / _LIBRARY_DIR_NAME
+        if not library.is_dir():
+            return errors
+        try:
+            entries = sorted(library.iterdir(), key=lambda item: item.name)
+        except OSError:
+            errors.append(
+                {
+                    "id": "",
+                    "code": "STORAGE_ERROR",
+                    "message": "无法读取书库目录。",
+                }
+            )
+            return errors
+        for entry in entries:
+            parts = _artifact_parts(entry.name)
+            if parts is None:
+                continue
+            kind, book_id = parts
+            try:
+                if kind == "bak":
+                    target = library / book_id
+                    if target.exists() or target.is_symlink():
+                        _remove_path(entry)
+                    else:
+                        os.replace(entry, target)
+                else:
+                    _remove_path(entry)
+            except OSError:
+                errors.append(
+                    {
+                        "id": book_id,
+                        "code": "STORAGE_ERROR",
+                        "message": "无法清理书库残留数据。",
+                    }
+                )
+        return errors
+
+
+def list_books(data_dir: str | Path = "data") -> BookList:
+    with _data_dir_lock(data_dir):
+        library = library_root(data_dir)
+        if not library.is_dir():
+            return BookList()
+        errors: list[dict[str, Any]] = cleanup_library(data_dir)
+        summaries: list[dict[str, Any]] = []
+        try:
+            entries = sorted(library.iterdir(), key=lambda item: item.name)
+        except OSError:
+            errors.append(
+                {"id": "", "code": "STORAGE_ERROR", "message": "无法读取书库目录。"}
+            )
+            return BookList(summaries, errors)
+        for entry in entries:
+            if not entry.is_dir() or not BOOK_ID_RE.fullmatch(entry.name):
+                continue
+            try:
+                book = load_book(entry.name, data_dir)
+            except NovelError as exc:
+                errors.append(
+                    {
+                        "id": entry.name,
+                        "code": exc.code,
+                        "message": _guard_message(exc.message, data_dir),
+                    }
+                )
+                continue
+            except OSError:
+                errors.append(
+                    {
+                        "id": entry.name,
+                        "code": "STORAGE_ERROR",
+                        "message": "无法读取书数据。",
+                    }
+                )
+                continue
+            summaries.append(
+                {
+                    "id": book["id"],
+                    "title": book["title"],
+                    "author": book["author"],
+                    "chapterCount": book["chapterCount"],
+                    "charCount": book["charCount"],
+                    "createdAt": book["createdAt"],
+                }
+            )
+        return BookList(summaries, errors)
+
+
+def list_books_report(data_dir: str | Path = "data") -> dict[str, Any]:
+    books = list_books(data_dir)
+    return {
+        "books": [dict(item) for item in books],
+        "errors": [dict(item) for item in books.errors],
+    }
+
+
+list_books_with_errors = list_books_report
 
 
 def list_chapters(book_id: str, data_dir: str | Path = "data") -> list[dict[str, Any]]:
@@ -395,6 +891,39 @@ def chapters_payload(book_id: str, data_dir: str | Path = "data") -> dict[str, A
     book = load_book(book_id, data_dir)
     book_meta = {key: value for key, value in book.items() if key != "chapters"}
     return {"book": book_meta, "chapters": [dict(item) for item in book["chapters"]]}
+
+
+def chapters_page(
+    book_id: str,
+    data_dir: str | Path = "data",
+    *,
+    offset: int = 0,
+    limit: int = 200,
+) -> dict[str, Any]:
+    if not _is_int(offset) or offset < 0:
+        raise NovelError("INVALID_ARGUMENTS", "offset 必须为非负整数。")
+    if not _is_int(limit) or limit < 1:
+        raise NovelError("INVALID_ARGUMENTS", "limit 必须为正整数。")
+    payload = chapters_payload(book_id, data_dir)
+    book = payload["book"]
+    all_chapters = payload["chapters"]
+    total = len(all_chapters)
+    selected = (
+        [dict(item) for item in all_chapters[offset : offset + limit]]
+        if offset < total
+        else []
+    )
+    return {
+        "bookId": book["id"],
+        "title": book["title"],
+        "author": book["author"],
+        "chapterCount": book["chapterCount"],
+        "charCount": book["charCount"],
+        "offset": offset,
+        "limit": limit,
+        "hasMore": offset + len(selected) < total,
+        "chapters": selected,
+    }
 
 
 def _chapter_file_path(book_dir: Path, chapter: Mapping[str, Any]) -> Path:
@@ -421,24 +950,7 @@ def _split_chapter_lines(text: str) -> list[str]:
     return text.split("\n")
 
 
-def read(
-    book_id: str,
-    seq: int,
-    start_line: int | None = None,
-    end_line: int | None = None,
-    data_dir: str | Path = "data",
-) -> dict[str, Any]:
-    book = load_book(book_id, data_dir)
-    requested_seq: object = seq
-    if isinstance(requested_seq, str) and requested_seq.strip().isdigit():
-        requested_seq = int(requested_seq.strip())
-    chapter = next(
-        (item for item in book["chapters"] if item["seq"] == requested_seq),
-        None,
-    )
-    if chapter is None:
-        raise NovelError("CHAPTER_NOT_FOUND", f"找不到章节：{book_id} 第 {seq} 节")
-    book_dir = _book_dir(data_dir, book_id)
+def _chapter_lines(book_dir: Path, chapter: Mapping[str, Any]) -> list[str]:
     path = _chapter_file_path(book_dir, chapter)
     try:
         text = path.read_text(encoding="utf-8")
@@ -447,51 +959,107 @@ def read(
     except (OSError, UnicodeDecodeError) as exc:
         raise NovelError("BOOK_CORRUPT", "书数据损坏（章节文件无法读取）。") from exc
     lines = _split_chapter_lines(text)
-    total = len(lines)
-    start = 1 if start_line is None else start_line
-    end = total if end_line is None else end_line
-    if not _is_int(start) or not _is_int(end):
-        raise NovelError("INVALID_LINE_RANGE", "行号必须为整数。")
-    if not (1 <= start <= end <= total):
-        raise NovelError(
-            "INVALID_LINE_RANGE",
-            f"请求行范围非法：{start}..{end}（本章共 {total} 行，行号从 1 开始且为闭区间）。",
+    if not lines:
+        raise NovelError("BOOK_CORRUPT", "书数据损坏（章节文件为空）。")
+    expected_lines = chapter.get("lineCount")
+    expected_chars = chapter.get("charCount")
+    if len(lines) != expected_lines or sum(len(line) for line in lines) != expected_chars:
+        raise NovelError("BOOK_CORRUPT", "书数据损坏（章节文件与元数据不一致）。")
+    return lines
+
+
+def read(
+    book_id: str,
+    seq: int,
+    start_line: int | None = None,
+    end_line: int | None = None,
+    data_dir: str | Path = "data",
+) -> dict[str, Any]:
+    with _data_dir_lock(data_dir, shared=True):
+        book = load_book(book_id, data_dir)
+        if not _is_int(seq):
+            raise NovelError("INVALID_ARGUMENTS", "seq 必须为整数。")
+        chapter = next(
+            (item for item in book["chapters"] if item["seq"] == seq),
+            None,
         )
-    return {
-        "bookId": book_id,
-        "chapter": chapter["seq"],
-        "title": chapter["title"],
-        "kind": chapter["kind"],
-        "startLine": start,
-        "endLine": end,
-        "totalLines": total,
-        "lines": [
-            {"line": number, "text": lines[number - 1]}
-            for number in range(start, end + 1)
-        ],
-    }
+        if chapter is None:
+            raise NovelError(
+                "CHAPTER_NOT_FOUND", f"找不到章节：{book_id} 第 {seq} 节"
+            )
+        book_dir = _book_dir(data_dir, book_id)
+        lines = _chapter_lines(book_dir, chapter)
+        total = len(lines)
+        if start_line is not None and not _is_int(start_line):
+            raise NovelError("INVALID_LINE_RANGE", "行号必须为整数。")
+        if end_line is not None and not _is_int(end_line):
+            raise NovelError("INVALID_LINE_RANGE", "行号必须为整数。")
+        start = 1 if start_line is None else start_line
+        end = total if end_line is None else end_line
+        if not (1 <= start <= end <= total):
+            raise NovelError(
+                "INVALID_LINE_RANGE",
+                f"请求行范围非法：{start}..{end}（本章共 {total} 行，行号从 1 开始且为闭区间）。",
+            )
+        return {
+            "bookId": book_id,
+            "chapter": chapter["seq"],
+            "title": chapter["title"],
+            "kind": chapter["kind"],
+            "startLine": start,
+            "endLine": end,
+            "totalLines": total,
+            "lines": [
+                {"line": number, "text": lines[number - 1]}
+                for number in range(start, end + 1)
+            ],
+        }
+
+
+def _title_for_removal(book_dir: Path, fallback: str) -> str:
+    try:
+        payload = json.loads(
+            (book_dir / _BOOK_FILE_NAME).read_text(encoding="utf-8")
+        )
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return fallback
+    if isinstance(payload, Mapping) and isinstance(payload.get("title"), str):
+        cleaned = sanitize_metadata_text(payload["title"], MAX_TITLE_CHARS)
+        if cleaned:
+            return cleaned
+    return fallback
 
 
 def remove_book(book_id: str, data_dir: str | Path = "data") -> dict[str, Any]:
-    book_dir = _book_dir(data_dir, book_id)
-    book = load_book(book_id, data_dir)
-    library = library_root(data_dir)
-    try:
-        resolved_library = library.resolve()
-        resolved_dir = book_dir.resolve()
-    except (OSError, RuntimeError) as exc:
-        raise NovelError("STORAGE_ERROR", f"无法解析书库路径：{exc}") from exc
-    if resolved_dir.parent != resolved_library:
-        raise NovelError("INVALID_BOOK_ID", f"非法的书籍 ID：{book_id!r}")
-    tombstone = library / f".rm-{book_id}-{secrets.token_hex(4)}"
-    try:
-        os.replace(book_dir, tombstone)
-    except FileNotFoundError as exc:
-        raise NovelError("BOOK_NOT_FOUND", f"找不到书：{book_id}") from exc
-    except OSError as exc:
-        raise NovelError("STORAGE_ERROR", "无法移除书。") from exc
-    _remove_path(tombstone)
-    return {"id": book["id"], "title": book["title"]}
+    with _data_dir_lock(data_dir):
+        book_dir = _book_dir(data_dir, book_id)
+        library = library_root(data_dir)
+        cleanup_library(data_dir)
+        try:
+            resolved_library = library.resolve()
+            resolved_dir = book_dir.resolve()
+        except (OSError, RuntimeError) as exc:
+            raise NovelError("STORAGE_ERROR", "无法解析书库路径。") from exc
+        if resolved_dir.parent != resolved_library:
+            raise NovelError("INVALID_BOOK_ID", f"非法的书籍 ID：{book_id!r}")
+        if not book_dir.exists() or not book_dir.is_dir():
+            raise NovelError("BOOK_NOT_FOUND", f"找不到书：{book_id}")
+        title = _title_for_removal(book_dir, book_id)
+        tombstone = library / f".rm-{book_id}-{secrets.token_hex(4)}"
+        try:
+            os.replace(book_dir, tombstone)
+        except FileNotFoundError as exc:
+            raise NovelError("BOOK_NOT_FOUND", f"找不到书：{book_id}") from exc
+        except OSError as exc:
+            raise NovelError("STORAGE_ERROR", "无法移除书。") from exc
+        try:
+            _remove_path(tombstone)
+        except OSError as exc:
+            raise NovelError(
+                "STORAGE_ERROR",
+                "无法完成删除：书数据已移入待清理暂存区，将在下次清理时重试。",
+            ) from exc
+        return {"id": book_id, "title": title}
 
 
 def _build_book_payload(
@@ -594,10 +1162,10 @@ def _verify_book_dir(
 def _remove_path(path: Path) -> None:
     try:
         if path.is_dir() and not path.is_symlink():
-            shutil.rmtree(path, ignore_errors=True)
+            shutil.rmtree(path)
         else:
             path.unlink()
-    except OSError:
+    except FileNotFoundError:
         pass
 
 
@@ -605,18 +1173,27 @@ def _replace_book_dir(temp_dir: Path, target: Path, library: Path) -> None:
     backup: Path | None = None
     if target.exists() or target.is_symlink():
         backup = library / f".bak-{target.name}-{secrets.token_hex(4)}"
-        os.replace(target, backup)
+        try:
+            os.replace(target, backup)
+        except OSError as exc:
+            raise NovelError("STORAGE_ERROR", "写入书库失败：无法备份原书数据。") from exc
     try:
         os.replace(temp_dir, target)
-    except OSError:
+    except OSError as exc:
         if backup is not None:
             try:
                 os.replace(backup, target)
-            except OSError:
-                pass
-        raise
+            except OSError as restore_exc:
+                raise NovelError(
+                    "STORAGE_ERROR",
+                    "写入书库失败，且无法恢复原书备份；请稍后重试或恢复备份。",
+                ) from restore_exc
+        raise NovelError("STORAGE_ERROR", "写入书库失败。") from exc
     if backup is not None:
-        _remove_path(backup)
+        try:
+            _remove_path(backup)
+        except OSError:
+            pass
 
 
 def save_book(
@@ -624,54 +1201,81 @@ def save_book(
     sections: Sequence[Section],
     data_dir: str | Path = "data",
 ) -> None:
-    book_id = validate_book_id(book["id"])
-    library = library_root(data_dir)
-    try:
-        library.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        raise NovelError("STORAGE_ERROR", f"无法创建书库目录：{exc}") from exc
-    target = library / book_id
-    temp_dir: Path | None = None
-    try:
-        temp_dir = Path(
-            tempfile.mkdtemp(prefix=f".tmp-{book_id}-", dir=str(library))
-        )
-        _write_book_dir(temp_dir, book, sections)
-        _verify_book_dir(temp_dir, book, sections)
-        if target.exists() or target.is_symlink():
-            try:
-                resolved_library = library.resolve()
-                resolved_target = target.resolve()
-            except (OSError, RuntimeError) as exc:
-                raise NovelError("INVALID_BOOK_ID", f"非法的书籍 ID：{book_id!r}") from exc
-            if resolved_target.parent != resolved_library:
-                raise NovelError("INVALID_BOOK_ID", f"非法的书籍 ID：{book_id!r}")
-        _replace_book_dir(temp_dir, target, library)
-        temp_dir = None
-    except NovelError:
-        raise
-    except OSError as exc:
-        raise NovelError("STORAGE_ERROR", f"写入书库失败：{exc}") from exc
-    finally:
-        if temp_dir is not None:
-            shutil.rmtree(temp_dir, ignore_errors=True)
+    with _data_dir_lock(data_dir):
+        book_id = validate_book_id(book["id"])
+        library = library_root(data_dir)
+        try:
+            library.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise NovelError("STORAGE_ERROR", "无法创建书库目录。") from exc
+        cleanup_library(data_dir)
+        target = library / book_id
+        temp_dir: Path | None = None
+        try:
+            temp_dir = Path(
+                tempfile.mkdtemp(prefix=f".tmp-{book_id}-", dir=str(library))
+            )
+            _write_book_dir(temp_dir, book, sections)
+            _verify_book_dir(temp_dir, book, sections)
+            if target.exists() or target.is_symlink():
+                try:
+                    resolved_library = library.resolve()
+                    resolved_target = target.resolve()
+                except (OSError, RuntimeError) as exc:
+                    raise NovelError(
+                        "INVALID_BOOK_ID", f"非法的书籍 ID：{book_id!r}"
+                    ) from exc
+                if resolved_target.parent != resolved_library:
+                    raise NovelError("INVALID_BOOK_ID", f"非法的书籍 ID：{book_id!r}")
+            _replace_book_dir(temp_dir, target, library)
+            temp_dir = None
+        except NovelError:
+            raise
+        except OSError as exc:
+            raise NovelError("STORAGE_ERROR", "写入书库失败。") from exc
+        finally:
+            if temp_dir is not None:
+                try:
+                    _remove_path(temp_dir)
+                except OSError:
+                    pass
 
 
 def _restore_rules(
     data_dir: str | Path,
-    previous_rules: Sequence[Rule],
+    previous_bytes: bytes | None,
     *,
-    existed: bool,
-) -> None:
+    expected_bytes: bytes,
+) -> bool:
+    path = rules_path(data_dir)
     try:
-        if existed:
-            save_user_rules(data_dir, previous_rules)
+        current = path.read_bytes()
+    except FileNotFoundError:
+        current = None
+    except OSError as exc:
+        raise NovelError("STORAGE_ERROR", "无法读取规则库文件以回滚。") from exc
+    if current != expected_bytes:
+        return False
+    try:
+        if previous_bytes is None:
+            path.unlink(missing_ok=True)
         else:
-            path = rules_path(data_dir)
-            if path.exists():
-                path.unlink()
-    except (NovelError, OSError):
-        pass
+            _write_text_atomic(path, previous_bytes.decode("utf-8"))
+    except (OSError, UnicodeDecodeError) as exc:
+        raise NovelError("STORAGE_ERROR", "规则库文件回滚失败。") from exc
+    return True
+
+
+def _rollback_failure(original: BaseException) -> NovelError:
+    if isinstance(original, NovelError):
+        return NovelError(
+            original.code,
+            f"{original.message}（规则库回滚失败，请检查规则库文件。）",
+            prompt=original.prompt,
+        )
+    return NovelError(
+        "STORAGE_ERROR", "写入失败，且规则库回滚失败，请检查规则库文件。"
+    )
 
 
 def import_bytes(
@@ -690,75 +1294,99 @@ def import_bytes(
         raise NovelError("EMPTY_FILE", "源文件为空或只有空白，无法导入。")
 
     source_sha = hashlib.sha256(raw).hexdigest()
-    if title is None or not title.strip():
-        resolved_title = Path(clean_name).stem
+    fallback_title = sanitize_metadata_text(
+        Path(clean_name).stem, MAX_TITLE_CHARS
+    ) or "未命名"
+    if title is None:
+        resolved_title = fallback_title
     else:
-        resolved_title = title
-    resolved_author = "" if author is None else author
-
-    user_rules = load_user_rules(data_dir)
-    previous_rules = list(user_rules)
-    rules_file_existed = rules_path(data_dir).exists()
-    result = slice_text(text, matching_rules(user_rules))
-    learned_payload: dict[str, Any] | None = None
-    persisted_rule: Rule | None = None
-
-    if not result.ok:
-        if not samples:
-            raise NovelError(
-                "NEEDS_CHAPTER_FORMAT",
-                CHAPTER_FORMAT_MESSAGE,
-                prompt=CHAPTER_FORMAT_PROMPT,
-            )
-        sample_list = [sample for sample in samples if isinstance(sample, str)]
-        if not sample_list:
-            raise NovelError(
-                "SAMPLE_INVALID",
-                "章节标题样例无效：未提供文本样例。请粘贴包含序号的“第一章”标题行原文（如：第一章 初遇）。",
-            )
-        learned = learn_rule(sample_list, text, user_rules)
-        learned_payload = {
-            "id": learned.rule.id,
-            "pattern": learned.rule.pattern,
-            "source": "user",
-            "sample": learned.sample,
-        }
-        if learned.is_new:
-            save_user_rules(data_dir, list(user_rules) + [learned.rule])
-            persisted_rule = learned.rule
-            final_user_rules = list(user_rules) + [learned.rule]
-        else:
-            final_user_rules = list(user_rules)
-        result = slice_text(text, matching_rules(final_user_rules))
-        if not result.ok:
-            if persisted_rule is not None:
-                _restore_rules(
-                    data_dir, previous_rules, existed=rules_file_existed
-                )
-            raise NovelError(
-                "CHAPTER_FORMAT_FAILED",
-                "学习到用户规则后重新匹配全书仍未通过章节校验，未写入规则库或书库。",
-            )
-
-    book_id = compute_book_id(resolved_title, source_sha)
-    created_at = utc_now_iso()
-    book = _build_book_payload(
-        book_id=book_id,
-        title=resolved_title,
-        author=resolved_author,
-        source_name=clean_name,
-        source_sha256=source_sha,
-        encoding=used_encoding,
-        sections=result.sections,
-        rules_used=result.rules_used,
-        created_at=created_at,
+        resolved_title = sanitize_metadata_text(title, MAX_TITLE_CHARS)
+        if not resolved_title:
+            resolved_title = fallback_title
+    resolved_author = (
+        "" if author is None else sanitize_metadata_text(author, MAX_AUTHOR_CHARS)
     )
-    try:
-        save_book(book, result.sections, data_dir)
-    except Exception:
-        if persisted_rule is not None:
-            _restore_rules(data_dir, previous_rules, existed=rules_file_existed)
-        raise
+
+    with _data_dir_lock(data_dir):
+        previous_rules = load_user_rules(data_dir)
+        previous_rules_bytes = _read_rules_bytes(data_dir)
+        result = slice_text(text, matching_rules(previous_rules))
+        learned_payload: dict[str, Any] | None = None
+        persisted_rule: Rule | None = None
+        expected_rules_bytes: bytes | None = None
+
+        if not result.ok:
+            if not samples:
+                raise NovelError(
+                    "NEEDS_CHAPTER_FORMAT",
+                    CHAPTER_FORMAT_MESSAGE,
+                    prompt=CHAPTER_FORMAT_PROMPT,
+                )
+            sample_list = [sample for sample in samples if isinstance(sample, str)]
+            if not sample_list:
+                raise NovelError(
+                    "SAMPLE_INVALID",
+                    "章节标题样例无效：未提供文本样例。请粘贴包含序号的“第一章”标题行原文（如：第一章 初遇）。",
+                )
+            learned = learn_rule(sample_list, text, previous_rules)
+            learned_payload = {
+                "id": learned.rule.id,
+                "pattern": learned.rule.pattern,
+                "source": "user",
+                "sample": learned.sample,
+            }
+            if learned.is_new:
+                final_rules = list(previous_rules) + [learned.rule]
+                expected_rules_bytes = _write_user_rules_locked(data_dir, final_rules)
+                persisted_rule = learned.rule
+            else:
+                final_rules = list(previous_rules)
+            result = slice_text(text, matching_rules(final_rules))
+            if not result.ok:
+                failure = NovelError(
+                    "CHAPTER_FORMAT_FAILED",
+                    "学习到用户规则后重新匹配全书仍未通过章节校验，未写入规则库或书库。",
+                )
+                if (
+                    persisted_rule is not None
+                    and expected_rules_bytes is not None
+                ):
+                    try:
+                        _restore_rules(
+                            data_dir,
+                            previous_rules_bytes,
+                            expected_bytes=expected_rules_bytes,
+                        )
+                    except NovelError as rollback_exc:
+                        raise _rollback_failure(failure) from rollback_exc
+                raise failure
+
+        book_id = compute_book_id(resolved_title, source_sha)
+        created_at = utc_now_iso()
+        book = _build_book_payload(
+            book_id=book_id,
+            title=resolved_title,
+            author=resolved_author,
+            source_name=clean_name,
+            source_sha256=source_sha,
+            encoding=used_encoding,
+            sections=result.sections,
+            rules_used=result.rules_used,
+            created_at=created_at,
+        )
+        try:
+            save_book(book, result.sections, data_dir)
+        except Exception as original:
+            if persisted_rule is not None and expected_rules_bytes is not None:
+                try:
+                    _restore_rules(
+                        data_dir,
+                        previous_rules_bytes,
+                        expected_bytes=expected_rules_bytes,
+                    )
+                except NovelError as rollback_exc:
+                    raise _rollback_failure(original) from rollback_exc
+            raise
 
     summary = {
         "id": book["id"],
@@ -802,8 +1430,13 @@ def import_book(
 
 __all__ = [
     "BOOK_ID_RE",
+    "MAX_AUTHOR_CHARS",
+    "MAX_TITLE_CHARS",
     "SCHEMA_VERSION",
+    "BookList",
+    "chapters_page",
     "chapters_payload",
+    "cleanup_library",
     "compute_book_id",
     "decode_bytes",
     "decode_text",
@@ -811,6 +1444,8 @@ __all__ = [
     "import_bytes",
     "library_root",
     "list_books",
+    "list_books_report",
+    "list_books_with_errors",
     "list_chapters",
     "list_rules",
     "load_book",
@@ -820,8 +1455,10 @@ __all__ = [
     "remove_book",
     "remove_rule",
     "rules_path",
+    "sanitize_metadata_text",
     "sanitize_source_name",
     "save_book",
     "save_user_rules",
+    "validate_book",
     "validate_book_id",
 ]

@@ -3,7 +3,6 @@ import type { ConnectionState } from "@/features/thread/useThread";
 import {
   CONNECTION_LABEL,
   CONNECTION_TONE,
-  SESSION_MODE_LABEL,
   SESSION_PHASE_LABEL,
   TONE_TEXT_CLASS,
   composerDisabledState,
@@ -12,7 +11,6 @@ import {
   inspectorSessionStatus,
   isThreadStreaming,
   manualCompactDisabledReason,
-  sessionModeOf,
   sidebarHealthStatus,
   threadState,
   topbarStatus,
@@ -51,24 +49,19 @@ describe("sessionState matrix", () => {
       },
     });
     expect(topbarStatus(researching, true)).toEqual({
-      label: "查证中",
+      label: "后台运行",
       tone: "info",
       pulse: true,
     });
     expect(threadState(researching, "s1")).toBe("researching");
-    expect(inspectorSessionStatus(researching)).toBe("查证中");
-    const regularWithChildren = makeView({
-      mode: "regular",
+    expect(inspectorSessionStatus(researching)).toBe("后台运行");
+    const subagentsDisabled = makeView({
       status: "idle",
       subagents: researching.subagents,
     });
-    expect(topbarStatus(regularWithChildren, true)).toBeNull();
-    expect(threadState(regularWithChildren, "s1")).toBe("idle");
-    expect(inspectorSessionStatus(regularWithChildren)).toBe("空闲");
-    expect(sessionModeOf(makeView({ mode: "regular" }))).toBe("regular");
-    expect(sessionModeOf(makeView({ mode: "research" }))).toBe("research");
-    expect(sessionModeOf({ mode: undefined })).toBe("research");
-    expect(SESSION_MODE_LABEL).toEqual({ regular: "常规", research: "调研" });
+    expect(topbarStatus(subagentsDisabled, true, { subagentsEnabled: false })).toBeNull();
+    expect(threadState(subagentsDisabled, "s1", { subagentsEnabled: false })).toBe("idle");
+    expect(inspectorSessionStatus(subagentsDisabled, { subagentsEnabled: false })).toBe("空闲");
     expect(topbarStatus(makeView(), false)).toEqual({
       label: "模型未配置",
       tone: "warning",
@@ -92,6 +85,13 @@ describe("sessionState matrix", () => {
     ]).toEqual(["压缩中", "空闲"]);
     const approval = makeApproval();
     const tool = makePresentation({ status: "running" });
+    const runningSubagentView = makeView({
+      subagents: {
+        enabled: true,
+        capacity: null,
+        subagents: [{ childId: "c1", name: "agent", status: "running" }],
+      },
+    });
     for (const [state, expected] of [
       [{ view: makeView({ status: "running" }), liveText: "" }, true],
       [
@@ -108,11 +108,12 @@ describe("sessionState matrix", () => {
       [makeView({ status: "running" }), true],
       [makeView({ busy: true }), true],
       [makeView({ pendingApprovals: [approval] }), true],
-      [makeView(), false],
+      [runningSubagentView, true],
       [null, false],
     ] as const) {
       expect(hasSessionActivity(view)).toBe(expected);
     }
+    expect(hasSessionActivity(runningSubagentView, { subagentsEnabled: false })).toBe(false);
   });
   it("locks health, connection, tone, phase and notice tables", () => {
     expect(sidebarHealthStatus({ health: null, healthLoading: true, healthError: null })).toEqual({
@@ -154,7 +155,7 @@ describe("sessionState matrix", () => {
       "awaiting-approval": "等待审批",
       compacting: "压缩中",
       running: "生成中",
-      researching: "查证中",
+      researching: "后台运行",
       idle: "空闲",
     });
     expect(TONE_TEXT_CLASS).toEqual({

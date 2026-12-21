@@ -48,7 +48,7 @@ EXPECTED_CATALOG = {
     "INVALID_ARGS": (400, False), "JOB_DISPOSED": (409, False), "JOB_OWNER_NOT_LIVE": (409, False),
     "JOB_OWNER_REGISTRY_UNAVAILABLE": (409, False), "JOB_CONTROLLER_UNAVAILABLE": (409, False), "JOB_LIMIT_REACHED": (409, False),
     "JOB_ERROR": (409, False), "SESSION_NOT_FOUND": (404, False), "INVALID_SESSION": (400, False),
-    "BOOK_NOT_FOUND": (404, False),
+    "BOOK_NOT_FOUND": (404, False), "NOT_FOUND": (404, False), "METHOD_NOT_ALLOWED": (405, False),
     "SESSION_BUSY": (409, True), "SESSION_CORRUPT": (422, False), "SESSION_VERSION_UNSUPPORTED": (422, False),
     "HOST_NOT_ALLOWED": (421, False), "CROSS_SITE_BLOCKED": (403, False), "ORIGIN_NOT_ALLOWED": (403, False),
     "REQUEST_TOO_LARGE": (413, False), "SSE_OVERFLOW": (503, True), "UNKNOWN": (500, False), "AGENT_ERROR": (500, False),
@@ -345,3 +345,27 @@ def test_real_summary_failure_and_existing_error_codes(tmp_path: Path) -> None:
             assert payload["detail"] == payload["error"]["message"]
     finally:
         unconfigured.close()
+
+
+def test_request_validation_errors_use_the_unified_envelope(tmp_path: Path) -> None:
+    runtime, _adapter = make_runtime(tmp_path)
+    try:
+        with TestClient(create_app(runtime), base_url="http://127.0.0.1:8000") as client:
+            bad_session = client.post("/api/sessions", json={"title": 123})
+            assert bad_session.status_code == 400
+            session_body = bad_session.json()
+            assert session_body["error"]["code"] == "INVALID_REQUEST"
+            assert session_body["error"]["retryable"] is False
+            assert session_body["detail"] == session_body["error"]["message"]
+            assert isinstance(session_body["detail"], str) and session_body["detail"]
+
+            session_id = client.post("/api/sessions", json={}).json()["id"]
+            bad_message = client.post(
+                f"/api/sessions/{session_id}/messages", json={"text": 5}
+            )
+            assert bad_message.status_code == 400
+            message_body = bad_message.json()
+            assert message_body["error"]["code"] == "INVALID_REQUEST"
+            assert message_body["detail"] == message_body["error"]["message"]
+    finally:
+        runtime.close()

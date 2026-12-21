@@ -15,11 +15,15 @@ from ..harness.tools import (
 from ..novel.errors import NovelError
 from ..novel.search import DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT
 from ..novel.service import NovelLibrary
-from .novel_mode import NOVEL_MODE_RESEARCH, session_novel_mode
+from ..novel.store import MAX_AUTHOR_CHARS, MAX_TITLE_CHARS
+from .mode import NOVEL_MODE_RESEARCH, session_novel_mode
+from .policy import NOVEL_BOOK_METADATA_KEY
 
-NOVEL_BOOK_METADATA_KEY = "bookId"
 DEFAULT_CHAPTER_PAGE_LIMIT = 200
 MAX_CHAPTER_PAGE_LIMIT = 500
+_INVALID_ARGUMENT_CODES = frozenset(
+    {"INVALID_ARGUMENTS", "INVALID_BOOK_ID", "INVALID_LINE_RANGE"}
+)
 
 NOVEL_BASE_GUIDANCE = (
     "书友准则：\n"
@@ -173,7 +177,8 @@ def _typed(call: Callable[[], Any]) -> Any:
     try:
         return call()
     except NovelError as exc:
-        raise ToolRuntimeError(exc.message, exc.code, name="NovelError") from exc
+        code = INVALID_ARGS if exc.code in _INVALID_ARGUMENT_CODES else exc.code
+        raise ToolRuntimeError(exc.message, code, name="NovelError") from exc
 
 
 def _optional_book_id(args: Mapping[str, Any]) -> str | None:
@@ -225,6 +230,18 @@ def _page_args(
     return offset, limit
 
 
+def _optional_line_arg(args: Mapping[str, Any], name: str) -> int | None:
+    raw = args.get(name)
+    if raw is None:
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        raise ToolRuntimeError(
+            f"invalid {name}: expected an integer, got {raw!r}",
+            INVALID_ARGS,
+        )
+    return raw
+
+
 def _render_lines(lines: Sequence[str]) -> tuple[TextBlock, ...]:
     return (TextBlock("\n".join(lines)),)
 
@@ -232,12 +249,16 @@ def _render_lines(lines: Sequence[str]) -> tuple[TextBlock, ...]:
 def _render_books(_args: Mapping[str, Any], value: Any) -> tuple[TextBlock, ...]:
     bound = value["boundBookId"]
     books = value["books"]
+    errors = value.get("errors") or []
     lines: list[str] = []
     if bound:
         lines.append(f"当前会话绑定的小说：{bound}")
     if not books:
-        lines.append("书库为空：还没有导入小说。")
-        return _render_lines(lines)
+        lines.append(
+            "书库为空：还没有导入小说。"
+            if not errors
+            else "书库中没有可读的小说。"
+        )
     for book in books:
         author = f" · {book['author']}" if book["author"] else ""
         marker = "（当前绑定）" if book["id"] == bound else ""
@@ -245,22 +266,37 @@ def _render_books(_args: Mapping[str, Any], value: Any) -> tuple[TextBlock, ...]
             f"- {book['id']} 《{book['title']}》{author} — "
             f"{book['chapterCount']} 章 · {book['charCount']} 字{marker}"
         )
+    for error in errors:
+        lines.append(
+            f"- 无法读取 {error['id'] or '书库'}：{error['message']} "
+            f"({error['code']})"
+        )
     return _render_lines(lines)
 
 
 def _render_chapters(_args: Mapping[str, Any], value: Any) -> tuple[TextBlock, ...]:
     author = f" · {value['author']}" if value["author"] else ""
+    chapters = value["chapters"]
+    if chapters:
+        range_text = (
+            f"显示 {value['offset'] + 1}..{value['offset'] + len(chapters)}"
+        )
+    else:
+        range_text = "当前页没有章节"
     lines = [
         f"《{value['title']}》{author} — 共 {value['chapterCount']} 章 · "
-        f"{value['charCount']} 字（显示 {value['offset'] + 1}.."
-        f"{value['offset'] + len(value['chapters'])}）"
+        f"{value['charCount']} 字（{range_text}）"
     ]
-    for chapter in value["chapters"]:
+    for chapter in chapters:
         volume = f" [{chapter['volume']}]" if chapter["volume"] else ""
         lines.append(
             f"{chapter['seq']}. {chapter['title']} "
             f"({chapter['kind']}{volume}; {chapter['lineCount']} 行 / "
             f"{chapter['charCount']} 字)"
+        )
+    if not chapters and value["offset"] > 0:
+        lines.append(
+            f"offset={value['offset']} 已超出章节范围（共 {value['chapterCount']} 章）。"
         )
     if value["hasMore"]:
         next_offset = value["offset"] + len(value["chapters"])
@@ -313,6 +349,16 @@ def _call_view(
     return present
 
 
+def _single_line(value: object, limit: int) -> str:
+    if not isinstance(value, str):
+        return ""
+    cleaned = "".join(
+        " " if ord(char) < 32 or char in {"\x7f", "\u2028", "\u2029"} else char
+        for char in value
+    )
+    return " ".join(cleaned.split())[:limit]
+
+
 def _is_subagent_session(session: Any) -> bool:
     header = getattr(session, "header", None)
     if getattr(header, "origin", None) == "subagent":
@@ -341,9 +387,10 @@ def _novel_context(
             except NovelError as exc:
                 prefix = f"当前会话绑定的小说 {book_id} 当前不可用：{exc.message}"
             else:
-                author = book["author"] or "佚名"
+                title = _single_line(book["title"], MAX_TITLE_CHARS) or book["id"]
+                author = _single_line(book["author"], MAX_AUTHOR_CHARS) or "佚名"
                 prefix = (
-                    f"当前会话绑定的小说：《{book['title']}》（作者 {author}，"
+                    f"当前会话绑定的小说：《{title}》（作者 {author}，"
                     f"book_id={book['id']}），共 {book['chapterCount']} 章、"
                     f"{book['charCount']} 字。调用小说工具时省略 book_id 即默认使用这本书。"
                 )
@@ -371,7 +418,14 @@ def create_novel_domain(
     def list_books_execute(_args: Mapping[str, Any], context: Any) -> dict[str, Any]:
         bound = _bound_book_id(context) or ""
         books = _typed(library.list_books)
-        return {"boundBookId": bound, "books": books}
+        result: dict[str, Any] = {
+            "boundBookId": bound,
+            "books": list(books),
+        }
+        errors = list(getattr(books, "errors", ()) or ())
+        if errors:
+            result["errors"] = errors
+        return result
 
     def list_chapters_execute(
         args: Mapping[str, Any], context: Any
@@ -416,8 +470,8 @@ def create_novel_domain(
             raise ToolRuntimeError(
                 f"invalid seq: expected an integer, got {seq!r}", INVALID_ARGS
             )
-        start = args.get("start_line")
-        end = args.get("end_line")
+        start = _optional_line_arg(args, "start_line")
+        end = _optional_line_arg(args, "end_line")
         return _typed(lambda: library.read(book_id, seq, start, end))
 
     def search_text_execute(args: Mapping[str, Any], context: Any) -> dict[str, Any]:
@@ -427,8 +481,11 @@ def create_novel_domain(
             raise ToolRuntimeError(
                 "invalid query: expected a non-empty string", INVALID_ARGS
             )
-        offset = args.get("offset", 0)
-        limit = args.get("limit", DEFAULT_SEARCH_LIMIT)
+        offset, limit = _page_args(
+            args,
+            default_limit=DEFAULT_SEARCH_LIMIT,
+            max_limit=MAX_SEARCH_LIMIT,
+        )
         case_sensitive = args.get("case_sensitive", False)
         if not isinstance(case_sensitive, bool):
             raise ToolRuntimeError(
@@ -458,6 +515,19 @@ def create_novel_domain(
                 "properties": {
                     "boundBookId": {"type": "string"},
                     "books": {"type": "array", "items": dict(_BOOK_SCHEMA)},
+                    "errors": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "id": {"type": "string"},
+                                "code": {"type": "string"},
+                                "message": {"type": "string"},
+                            },
+                            "required": ["id", "code", "message"],
+                        },
+                    },
                 },
                 "required": ["boundBookId", "books"],
             },

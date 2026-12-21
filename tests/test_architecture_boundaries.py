@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+SRC = REPO / "src"
+LOCAL = SRC / "bookfriend" / "local"
+HARNESS = SRC / "bookfriend" / "harness"
+NOVEL = SRC / "bookfriend" / "novel"
+NOVEL_APP = SRC / "bookfriend" / "novel_app"
+
+
+def _module_imports(path: Path) -> list[tuple[int, str]]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    relative = path.relative_to(SRC).with_suffix("").parts
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found.extend((node.lineno, alias.name) for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base = list(relative[: -node.level])
+                if node.module:
+                    base.extend(node.module.split("."))
+                    found.append((node.lineno, ".".join(base)))
+                for alias in node.names:
+                    found.append((node.lineno, ".".join([*base, alias.name])))
+            elif node.module:
+                found.append((node.lineno, node.module))
+                found.extend(
+                    (node.lineno, f"{node.module}.{alias.name}")
+                    for alias in node.names
+                )
+    return found
+
+
+def _matches(name: str, module: str) -> bool:
+    return name == module or name.startswith(f"{module}.")
+
+
+def test_local_package_has_no_novel_or_feature_dependencies() -> None:
+    violations: list[str] = []
+    for path in sorted(LOCAL.rglob("*.py")):
+        for lineno, name in _module_imports(path):
+            if _matches(name, "bookfriend.novel"):
+                violations.append(f"{path.name}:{lineno}: {name}")
+            if _matches(name, "bookfriend.novel_app"):
+                violations.append(f"{path.name}:{lineno}: {name}")
+            if name.startswith("bookfriend.local.novel_") or (
+                path.parent == LOCAL and path.name.startswith("novel_")
+            ):
+                violations.append(f"{path.name}:{lineno}: {name}")
+    assert not violations, (
+        "generic local modules must not import novel or novel_app; move feature "
+        f"wiring into the composition/feature layer: {violations[:12]}"
+    )
+    for removed in ("novel_api.py", "novel_domain.py", "novel_mode.py"):
+        assert not (LOCAL / removed).exists(), removed
+
+
+def test_novel_app_is_not_imported_by_inner_layers() -> None:
+    violations: list[str] = []
+    for root in (LOCAL, HARNESS, NOVEL):
+        for path in sorted(root.rglob("*.py")):
+            for lineno, name in _module_imports(path):
+                if _matches(name, "bookfriend.novel_app"):
+                    violations.append(
+                        f"{path.relative_to(SRC)}:{lineno}: {name}"
+                    )
+    assert not violations, (
+        "novel_app must remain an outer composition layer and must not be "
+        f"imported by local/harness/novel: {violations[:12]}"
+    )
+    assert NOVEL_APP.is_dir()

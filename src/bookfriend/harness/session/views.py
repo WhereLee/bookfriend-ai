@@ -148,6 +148,7 @@ def interrupted_draft_from_events(
             buffer = []
             failed_partial = None
             committed = False
+            draft = None
         elif event.type == "step/start":
             buffer = []
             failed_partial = None

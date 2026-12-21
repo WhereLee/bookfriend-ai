@@ -30,11 +30,13 @@
 
 - 会话/事件/修复/恢复/读模型：`tests/test_session_events_repair.py`、`tests/test_local_sessions_recovery.py`、`tests/test_local_view_model.py`（`eventCount`/`streamSeq`/视图字段）
 - LLM 韧性/错误/attempt：`tests/test_llm_resilience.py`、`tests/test_local_errors_parity.py`
+- B1–B5 harness 修复：`tests/test_harness_fixes.py`（pre-step reject、subagent interrupt 队列、TokenMeter anchor、circuit probe、tool cancel/prune/ring/interruptedDraft）
 - 工具/审批/输出预算：`tests/test_tools_approval_budget.py`
 - Agent 生命周期：`tests/test_agent_lifecycle.py`
 - 压缩/上下文不变量：`tests/test_compaction_invariants.py`（上下文/压缩生效值与标准另见 `tests/test_standards_config.py`、`tests/test_local_view_model.py`）
 - 本地编排（jobs/subagent）：`tests/test_local_orchestration.py`
-- 本地装配与 HTTP/SSE/安全：`tests/test_local_http_sse.py`、`tests/test_local_security.py`、`tests/test_local_web_ui.py`
-- 标准/配置/边界：`tests/test_standards_config.py`、`tests/test_harness_boundaries.py`
+- 本地装配与 HTTP/SSE/安全：`tests/test_local_http_sse.py`、`tests/test_local_security.py`、`tests/test_local_web_ui.py`、`tests/test_local_features.py`
+- 书友数据/API/模式：`tests/test_novel_data_safety.py`、`tests/test_novel_service.py`、`tests/test_novel_api.py`、`tests/test_novel_modes.py`、`tests/test_novel_{import,rules,cli}.py`
+- 标准/配置/边界：`tests/test_standards_config.py`、`tests/test_harness_boundaries.py`、`tests/test_architecture_boundaries.py`
 
-当前共 19 个 `test_*.py` 测试文件 / 106 例（含书友 M1/M2 `test_novel_*`；tests 全部 `.py` 含 support/conftest 5,526 LOC；预算 5,800）。常用命令：`python -m pytest tests -q && ruff check src/bookfriend tests && python -m compileall -q src tests`
+当前共 24 个 `test_*.py` / 143 例（tests 全部 `.py` 含 support/conftest 7,775 非空 LOC；D2 预算 ≤145/≤24/≤7,800）。`test_harness_fixes.py` 含 B1–B5 回归（低风险轮新增 B1 改写+abort、B2 cancel/watcher、contextTokens 3 例；B3/B4 合并于 `test_token_meter_and_circuit_probe_regressions`）。常用命令：`python -m pytest tests -q && ruff check src/bookfriend tests && python -m compileall -q src tests`

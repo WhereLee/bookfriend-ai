@@ -279,6 +279,7 @@ def test_novel_architecture_boundaries() -> None:
 
     def imports(path: Path) -> list[tuple[int, str, str]]:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        parts = path.relative_to(REPO / "src").with_suffix("").parts
         found: list[tuple[int, str, str]] = []
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -286,7 +287,15 @@ def test_novel_architecture_boundaries() -> None:
                     found.append((node.lineno, "import", alias.name))
             elif isinstance(node, ast.ImportFrom):
                 if node.level:
-                    found.append((node.lineno, "relative", node.module or ""))
+                    base = list(parts[: -node.level])
+                    if node.module:
+                        targets = [".".join([*base, *node.module.split(".")])]
+                    else:
+                        targets = [
+                            ".".join([*base, alias.name]) for alias in node.names
+                        ]
+                    for target in targets:
+                        found.append((node.lineno, "relative", target))
                 else:
                     found.append((node.lineno, "from", node.module or ""))
                     for alias in node.names:
@@ -301,8 +310,6 @@ def test_novel_architecture_boundaries() -> None:
     violations: list[str] = []
     for path in novel_files:
         for lineno, kind, name in imports(path):
-            if kind == "relative":
-                continue
             top = name.split(".")[0]
             if top == "bookfriend":
                 if name != "bookfriend.novel" and not name.startswith(
@@ -318,21 +325,19 @@ def test_novel_architecture_boundaries() -> None:
     harness_violations: list[str] = []
     for path in sorted(harness_dir.rglob("*.py")):
         for lineno, kind, name in imports(path):
-            if kind != "relative" and (
-                name == "bookfriend.novel" or name.startswith("bookfriend.novel.")
-            ):
+            if name == "bookfriend.novel" or name.startswith("bookfriend.novel."):
                 harness_violations.append(f"{path.name}:{lineno}:{name}")
     assert not harness_violations, (
         f"harness must not import novel: {harness_violations[:12]}"
     )
 
-    adapter = REPO / "src" / "bookfriend" / "local" / "novel_api.py"
+    adapter = REPO / "src" / "bookfriend" / "novel_app" / "http.py"
     assert adapter.is_file()
     adapter_imports = imports(adapter)
     names = {
         name
         for _, kind, name in adapter_imports
-        if kind in {"import", "from", "from-name"}
+        if kind in {"import", "relative", "from", "from-name"}
     }
     assert "bookfriend.novel.service" in names or any(
         name.startswith("bookfriend.novel.service.") for name in names
@@ -341,3 +346,19 @@ def test_novel_architecture_boundaries() -> None:
         name == "bookfriend.novel.store" or name.startswith("bookfriend.novel.store.")
         for name in names
     ), names
+
+    local_violations: list[str] = []
+    for path in sorted((REPO / "src" / "bookfriend" / "local").rglob("*.py")):
+        for lineno, kind, name in imports(path):
+            resolved = name
+            if (
+                resolved == "bookfriend.novel"
+                or resolved.startswith("bookfriend.novel.")
+                or resolved == "bookfriend.novel_app"
+                or resolved.startswith("bookfriend.novel_app.")
+                or resolved.startswith("bookfriend.local.novel_")
+            ):
+                local_violations.append(f"{path.name}:{lineno}:{resolved}")
+    assert not local_violations, (
+        f"local must not import novel/novel_app: {local_violations[:12]}"
+    )

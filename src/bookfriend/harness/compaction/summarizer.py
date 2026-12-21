@@ -329,15 +329,16 @@ class LlmSummarizer:
             return make
 
         outcome = None
+        stream = FallbackExecutor().stream(
+            plan,
+            attempt_factory,
+            default_policy,
+            lambda _route, _policy: RetryState(),
+            cancel,
+            circuit=self.circuit_breaker,
+        )
         try:
-            for frame in FallbackExecutor().stream(
-                plan,
-                attempt_factory,
-                default_policy,
-                lambda _route, _policy: RetryState(),
-                cancel,
-                circuit=self.circuit_breaker,
-            ):
+            for frame in stream:
                 if cancel.cancelled:
                     break
                 if isinstance(frame, AttemptEnd):
@@ -348,6 +349,13 @@ class LlmSummarizer:
                     "compaction cancelled", code="cancelled"
                 ) from error
             raise CompactionError(str(error), code="summary") from error
+        finally:
+            close = getattr(stream, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:
+                    pass
         if cancel.cancelled or isinstance(outcome, AbortedOutcome):
             raise CompactionError("compaction cancelled", code="cancelled")
         if isinstance(outcome, FailureOutcome):

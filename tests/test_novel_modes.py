@@ -18,15 +18,14 @@ from bookfriend.harness.llm import (
     UsageChunk,
 )
 from bookfriend.harness.session import JsonlSessionPersistence, SessionHeader
-from bookfriend.local.novel_domain import (
+from bookfriend.novel_app.domain import (
     NOVEL_BASE_GUIDANCE,
     NOVEL_BRIEF_DELEGATION_GUIDANCE,
     NOVEL_ORCHESTRATION_GUIDANCE,
     NOVEL_REGULAR_GUIDANCE,
     NOVEL_RESEARCH_MODE_INTRO,
-    create_novel_domain,
 )
-from bookfriend.local.novel_mode import (
+from bookfriend.novel_app.mode import (
     DEFAULT_NOVEL_MODE,
     LEGACY_NOVEL_MODE,
     NOVEL_MODE_REGULAR,
@@ -35,9 +34,8 @@ from bookfriend.local.novel_mode import (
     session_novel_mode,
 )
 from bookfriend.local.server import create_app
-from bookfriend.novel.service import NovelLibrary
 
-from support.local import assistant_texts, make_runtime, wait_view
+from support.local import assistant_texts, make_novel_runtime, wait_view
 from support.scripted import text_script
 
 BASE = "http://127.0.0.1:8000"
@@ -98,9 +96,11 @@ def test_novel_mode_normalization_and_legacy_defaults() -> None:
 
 
 def test_session_api_mode_default_research_invalid_and_persistence(tmp_path: Path) -> None:
-    runtime, _adapter = make_runtime(tmp_path, [])
+    runtime, _adapter, feature = make_novel_runtime(tmp_path, [])
     try:
-        with TestClient(create_app(runtime), base_url=BASE) as client:
+        with TestClient(
+            create_app(runtime, features=(feature,)), base_url=BASE
+        ) as client:
             default = client.post("/api/sessions", json={"title": "default"})
             assert default.status_code == 201
             default_body = default.json()
@@ -134,33 +134,35 @@ def test_session_api_mode_default_research_invalid_and_persistence(tmp_path: Pat
     )
     legacy.close()
 
-    reopened, _adapter = make_runtime(tmp_path, [])
+    reopened, _adapter, feature = make_novel_runtime(tmp_path, [])
     try:
-        listed = {
-            item["title"]: item["mode"]
-            for item in reopened.list_sessions()
-        }
-        assert listed["default"] == "regular"
-        assert listed["research"] == "research"
-        assert listed["legacy"] == "research"
-        assert reopened.get_session("legacy-mode-session")["mode"] == "research"
+        with TestClient(create_app(reopened, features=(feature,)), base_url=BASE) as client:
+            listed = {
+                item["title"]: item["mode"]
+                for item in client.get("/api/sessions").json()["sessions"]
+            }
+            assert listed["default"] == "regular"
+            assert listed["research"] == "research"
+            assert listed["legacy"] == "research"
+            legacy_view = client.get("/api/sessions/legacy-mode-session").json()
+            assert legacy_view["mode"] == "research"
+            assert legacy_view["bookId"] is None
     finally:
         reopened.close()
 
 
 def test_prompt_and_tool_surface_follow_novel_mode(tmp_path: Path) -> None:
-    library = NovelLibrary(tmp_path / "data")
-    library.import_upload(SAMPLE_BOOK.encode("utf-8"), "sample.txt")
-    domain = create_novel_domain(library, orchestration_enabled=True)
-    runtime, adapter = make_runtime(
-        tmp_path / "run",
+    data_dir = tmp_path / "data"
+    runtime, adapter, feature = make_novel_runtime(
+        data_dir,
         [text_script("regular answer"), text_script("research answer"), text_script("legacy answer")],
-        domains=(domain,),
         jobs_enabled=True,
         subagents_enabled=True,
     )
+    library = feature.session_policy.library
+    library.import_upload(SAMPLE_BOOK.encode("utf-8"), "sample.txt")
     try:
-        persistence = JsonlSessionPersistence(tmp_path / "run" / "sessions")
+        persistence = JsonlSessionPersistence(data_dir / "sessions")
         handle = persistence.create(
             SessionHeader(
                 id="legacy-prompt-session",
@@ -170,7 +172,7 @@ def test_prompt_and_tool_surface_follow_novel_mode(tmp_path: Path) -> None:
         )
         handle.close()
 
-        regular_id = runtime.create_session(mode="regular")["id"]
+        regular_id = runtime.create_session(metadata={"mode": "regular"})["id"]
         runtime.submit(regular_id, "regular question")
         wait_view(
             runtime,
@@ -179,7 +181,7 @@ def test_prompt_and_tool_surface_follow_novel_mode(tmp_path: Path) -> None:
             and "regular answer" in assistant_texts(item),
         )
 
-        research_id = runtime.create_session(mode="research")["id"]
+        research_id = runtime.create_session(metadata={"mode": "research"})["id"]
         runtime.submit(research_id, "research question")
         wait_view(
             runtime,
@@ -244,11 +246,6 @@ def test_prompt_and_tool_surface_follow_novel_mode(tmp_path: Path) -> None:
 
 
 def test_regular_mode_streams_interleaved_prose_and_direct_tools(tmp_path: Path) -> None:
-    library = NovelLibrary(tmp_path / "data")
-    book = library.import_upload(
-        SAMPLE_BOOK.encode("utf-8"), "sample.txt", title="测试小说"
-    )["book"]
-    domain = create_novel_domain(library, orchestration_enabled=True)
     scripts = [
         _script_with_tool(
             "我先核对原文里郭靖的线索。",
@@ -264,16 +261,19 @@ def test_regular_mode_streams_interleaved_prose_and_direct_tools(tmp_path: Path)
         ),
         text_script("综合原文看，这是边说边查后的结论。"),
     ]
-    runtime, adapter = make_runtime(
-        tmp_path / "run",
+    runtime, adapter, feature = make_novel_runtime(
+        tmp_path / "data",
         scripts,
-        domains=(domain,),
         jobs_enabled=False,
         subagents_enabled=True,
     )
+    library = feature.session_policy.library
+    book = library.import_upload(
+        SAMPLE_BOOK.encode("utf-8"), "sample.txt", title="测试小说"
+    )["book"]
     try:
         session_id = runtime.create_session(
-            mode="regular", book_id=book["id"]
+            metadata={"mode": "regular", "bookId": book["id"]}
         )["id"]
         runtime.submit(session_id, "郭靖在书里是什么样的人？")
         view = wait_view(

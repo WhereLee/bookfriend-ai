@@ -57,6 +57,7 @@ from .store import (
     sanitize_source_name,
     save_book,
     save_user_rules,
+    validate_book,
     validate_book_id,
 )
 
@@ -117,5 +118,6 @@ __all__ = [
     "slice_text",
     "user_rule_id",
     "utc_now_iso",
+    "validate_book",
     "validate_book_id",
 ]

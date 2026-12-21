@@ -5,37 +5,21 @@ import { ReasoningBlock } from "@/components/markdown/ReasoningBlock";
 
 import type { LiveToolActivity } from "./threadReducer";
 
-function preparingTitle(name: string): string {
-  switch (name) {
-    case "subagent":
-      return "正在准备委派子代理";
-    case "search_text":
-      return "正在准备搜索原文";
-    case "read_chapter":
-      return "正在准备读取章节";
-    case "list_chapters":
-      return "正在准备查看目录";
-    case "list_books":
-      return "正在准备查看书架";
-    case "send_message":
-      return "正在准备发送消息";
-    case "wait_agent":
-      return "正在准备等待子代理";
-    case "interrupt_agent":
-      return "正在准备停止子代理";
-    default:
-      return name ? `正在准备调用 ${name}` : "正在准备调用";
-  }
+function preparingTitle(name: string, toolLabels?: Readonly<Record<string, string>>): string {
+  if (!name) return "正在准备调用";
+  return toolLabels?.[name] ?? "正在准备调用";
 }
 
 export function StreamingMessage({
   liveText,
   liveReasoning = "",
   liveTools = [],
+  toolLabels,
 }: {
   liveText: string;
   liveReasoning?: string;
   liveTools?: LiveToolActivity[];
+  toolLabels?: Readonly<Record<string, string>>;
 }) {
   const reasoning = liveReasoning.trim();
   const reasoningPhase = liveText ? "answer" : "thinking";
@@ -84,7 +68,7 @@ export function StreamingMessage({
                 className="text-info size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
               />
               <span className="text-fg min-w-0 flex-1 truncate">
-                <span className="font-medium">{preparingTitle(tool.name)}</span>
+                <span className="font-medium">{preparingTitle(tool.name, toolLabels)}</span>
                 {tool.detail ? <span className="text-fg-muted"> · {tool.detail}</span> : null}
               </span>
               {tool.name ? (

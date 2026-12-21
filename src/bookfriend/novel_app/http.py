@@ -3,45 +3,15 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from bookfriend.novel.errors import NovelError
 from bookfriend.novel.service import NovelLibrary
 
+from .errors import novel_error_response
+
 UPLOAD_PATH = "/api/novel/import"
 UPLOAD_BODY_LIMIT_BYTES = 32 * 1024 * 1024
-
-_ERROR_STATUS: dict[str, int] = {
-    "NEEDS_CHAPTER_FORMAT": 422,
-    "SAMPLE_INVALID": 422,
-    "CHAPTER_FORMAT_FAILED": 422,
-    "ENCODING_ERROR": 422,
-    "EMPTY_FILE": 422,
-    "INVALID_ARGUMENTS": 400,
-    "INVALID_BOOK_ID": 400,
-    "INVALID_LINE_RANGE": 400,
-    "BUILTIN_RULE": 400,
-    "BOOK_NOT_FOUND": 404,
-    "CHAPTER_NOT_FOUND": 404,
-    "RULE_NOT_FOUND": 404,
-    "STORAGE_ERROR": 500,
-    "BOOK_CORRUPT": 500,
-    "RULES_CORRUPT": 500,
-}
-_PUBLIC_MESSAGES: dict[str, str] = {
-    "STORAGE_ERROR": "本地存储操作失败，请稍后重试。",
-    "RULES_CORRUPT": "规则库文件损坏或无法读取。",
-}
-
-
-def _error_response(error: NovelError) -> JSONResponse:
-    status = _ERROR_STATUS.get(error.code, 400)
-    message = _PUBLIC_MESSAGES.get(error.code, error.message)
-    payload: dict[str, Any] = {"code": error.code, "message": message}
-    if error.code == "NEEDS_CHAPTER_FORMAT" and error.prompt is not None:
-        payload["prompt"] = error.prompt
-    return JSONResponse(status_code=status, content={"error": payload})
 
 
 def _optional_text(value: str | None) -> str | None:
@@ -85,7 +55,7 @@ def create_novel_router(library: NovelLibrary) -> APIRouter:
         sample: list[str] | None = Query(default=None),
     ) -> Any:
         if filename is None or not filename.strip():
-            return _error_response(
+            return novel_error_response(
                 NovelError("INVALID_ARGUMENTS", "缺少 filename 参数（不能为空）。")
             )
         raw = await request.body()
@@ -100,21 +70,26 @@ def create_novel_router(library: NovelLibrary) -> APIRouter:
                 samples=list(sample) if sample else None,
             )
         except NovelError as exc:
-            return _error_response(exc)
+            return novel_error_response(exc)
 
     @router.get("/api/novel/books")
     def list_books() -> Any:
         try:
-            return {"books": library.list_books()}
+            books = library.list_books()
+            payload: dict[str, Any] = {"books": list(books)}
+            errors = list(getattr(books, "errors", ()) or ())
+            if errors:
+                payload["errors"] = errors
+            return payload
         except NovelError as exc:
-            return _error_response(exc)
+            return novel_error_response(exc)
 
     @router.get("/api/novel/books/{book_id}/chapters")
     def list_chapters(book_id: str) -> Any:
         try:
             return library.chapters_payload(book_id)
         except NovelError as exc:
-            return _error_response(exc)
+            return novel_error_response(exc)
 
     @router.get("/api/novel/books/{book_id}/chapters/{seq}")
     def read_chapter(
@@ -134,28 +109,28 @@ def create_novel_router(library: NovelLibrary) -> APIRouter:
                 end_line=end,
             )
         except NovelError as exc:
-            return _error_response(exc)
+            return novel_error_response(exc)
 
     @router.get("/api/novel/rules")
     def list_rules() -> Any:
         try:
             return {"rules": library.list_rules()}
         except NovelError as exc:
-            return _error_response(exc)
+            return novel_error_response(exc)
 
     @router.delete("/api/novel/rules/{rule_id}")
     def delete_rule(rule_id: str) -> Any:
         try:
             return {"removed": library.remove_rule(rule_id)}
         except NovelError as exc:
-            return _error_response(exc)
+            return novel_error_response(exc)
 
     @router.delete("/api/novel/books/{book_id}")
     def delete_book(book_id: str) -> Any:
         try:
             return {"removed": library.remove_book(book_id)}
         except NovelError as exc:
-            return _error_response(exc)
+            return novel_error_response(exc)
 
     return router
 

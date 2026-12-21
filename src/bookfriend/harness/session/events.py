@@ -470,6 +470,14 @@ def validate_event_data(event_type: str, data: dict[str, Any]) -> None:
                 raise SessionValidationError(
                     f"unsupported inbox splice outcome: {outcome!r}"
                 )
+        if data.get("discardedClaimIds") is not None:
+            discarded_ids = _require_list(
+                data.get("discardedClaimIds"), "discardedClaimIds"
+            )
+            for index, message_id in enumerate(discarded_ids):
+                _require_str(
+                    message_id, f"discardedClaimIds[{index}]"
+                )
     elif event_type == "llm/retry":
         _require_str(data.get("retryId"), "retryId")
         _require_int(data.get("turn"), "turn")

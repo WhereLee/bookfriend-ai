@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/client";
 import { Thread } from "@/features/thread/Thread";
@@ -48,8 +49,8 @@ function threadProps(
   options: {
     sessionId?: string | null;
     state?: Partial<ThreadState>;
-    draftMode?: "regular" | "research";
-    onDraftModeChange?: (mode: "regular" | "research") => void;
+    welcomeExtra?: ReactNode;
+    toolLabels?: Record<string, string>;
   } = {},
 ) {
   return {
@@ -62,8 +63,8 @@ function threadProps(
     onSuggestion: vi.fn(),
     onStartNewChat: vi.fn(),
     scrollRequest: 0,
-    ...(options.draftMode ? { draftMode: options.draftMode } : {}),
-    ...(options.onDraftModeChange ? { onDraftModeChange: options.onDraftModeChange } : {}),
+    ...(options.welcomeExtra !== undefined ? { welcomeExtra: options.welcomeExtra } : {}),
+    ...(options.toolLabels !== undefined ? { toolLabels: options.toolLabels } : {}),
   };
 }
 describe("Thread", () => {
@@ -233,8 +234,12 @@ describe("Thread", () => {
   });
   it("renders transient preparing tool rows without waiting for assistant/message", () => {
     const base = makeView({ status: "running" });
-    const props = (state: Partial<ThreadState>) =>
-      threadProps({ sessionId: "session-1", state: { view: base, ...state } });
+    const props = (state: Partial<ThreadState>, toolLabels?: Record<string, string>) =>
+      threadProps({
+        sessionId: "session-1",
+        state: { view: base, ...state },
+        ...(toolLabels ? { toolLabels } : {}),
+      });
     const liveTools = [
       {
         index: 1,
@@ -254,34 +259,45 @@ describe("Thread", () => {
         argsComplete: true,
         phase: "ready" as const,
       },
+      {
+        index: 3,
+        callId: "call-3",
+        name: "custom_tool",
+        detail: "自定义",
+        argsChars: 10,
+        argsComplete: false,
+        phase: "preparing" as const,
+      },
     ];
-    const rendered = render(<Thread {...props({ liveTools })} />);
+    const toolLabels = {
+      subagent: "正在准备委派子代理",
+      search_text: "正在准备搜索原文",
+    };
+    const rendered = render(<Thread {...props({ liveTools }, toolLabels)} />);
     expect(rendered.getByTestId("streaming-message")).toHaveTextContent("正在准备调用");
     expect(rendered.getByTestId("preparing-tools")).toBeInTheDocument();
-    expect(rendered.getAllByTestId("preparing-tool")).toHaveLength(2);
+    expect(rendered.getAllByTestId("preparing-tool")).toHaveLength(3);
     expect(rendered.getByText(/正在准备委派子代理/)).toBeInTheDocument();
+    expect(rendered.getByText(/正在准备搜索原文/)).toBeInTheDocument();
+    const customRow = rendered.getByText(/自定义/).closest("li");
+    expect(customRow).toHaveTextContent("正在准备调用");
+    expect(customRow).not.toHaveTextContent("正在准备调用 custom_tool");
     expect(rendered.getByText(/查证早期培育线帮助/)).toBeInTheDocument();
     expect(rendered.getByText("参数已生成")).toBeInTheDocument();
     rendered.rerender(<Thread {...props({ liveTools: [] })} />);
     expect(rendered.queryByTestId("preparing-tools")).toBeNull();
   });
-  it("shows the draft regular/research mode selector and updates the hint", async () => {
-    const user = userEvent.setup();
-    const onDraftModeChange = vi.fn();
+  it("renders the welcome extra slot supplied by the feature and omits it otherwise", () => {
     const rendered = render(
-      <Thread {...threadProps({ draftMode: "regular", onDraftModeChange })} />,
+      <Thread
+        {...threadProps({
+          welcomeExtra: <div data-testid="welcome-extra">模式选项</div>,
+        })}
+      />,
     );
-    const group = rendered.getByRole("radiogroup", { name: "讨论模式" });
-    expect(group).toBeInTheDocument();
-    const regular = rendered.getByRole("radio", { name: /常规/ });
-    const research = rendered.getByRole("radio", { name: /调研/ });
-    expect(regular).toHaveAttribute("aria-checked", "true");
-    expect(research).toHaveAttribute("aria-checked", "false");
-    expect(rendered.getByText(/边说边查：/)).toBeInTheDocument();
-    await user.click(research);
-    expect(onDraftModeChange).toHaveBeenCalledWith("research");
-    rendered.rerender(<Thread {...threadProps({ draftMode: "research", onDraftModeChange })} />);
-    expect(rendered.getByRole("radio", { name: /调研/ })).toHaveAttribute("aria-checked", "true");
-    expect(rendered.getByText(/多路查证：/)).toBeInTheDocument();
+    expect(rendered.getByTestId("welcome")).toContainElement(rendered.getByTestId("welcome-extra"));
+    expect(rendered.queryByTestId("mode-selector")).toBeNull();
+    rendered.rerender(<Thread {...threadProps()} />);
+    expect(rendered.queryByTestId("welcome-extra")).toBeNull();
   });
 });

@@ -2,11 +2,11 @@ import type {
   ChatMessage,
   HealthPayload,
   PendingApproval,
-  SessionSummary,
   SessionView,
   ToolPresentation,
   UsageInfo,
 } from "@/api/types";
+import type { NovelBook, NovelSessionSummary, NovelSessionView } from "@/api/novel";
 export function makeUsage(overrides: Partial<UsageInfo> = {}): UsageInfo {
   return {
     inputTokens: 120,
@@ -71,7 +71,18 @@ export function makeHealth(overrides: Partial<HealthPayload> = {}): HealthPayloa
     ...overrides,
   };
 }
-export function makeView(overrides: Partial<SessionView> = {}): SessionView {
+export function makeNovelBook(overrides: Partial<NovelBook> = {}): NovelBook {
+  return {
+    id: "book-1",
+    title: "测试小说",
+    author: "测试作者",
+    chapterCount: 2,
+    charCount: 1_200,
+    createdAt: "2026-12-20T00:00:00Z",
+    ...overrides,
+  };
+}
+export function makeView(overrides: Partial<NovelSessionView> = {}): NovelSessionView {
   return {
     id: "session-1",
     title: "测试会话",
@@ -105,7 +116,9 @@ export function makeView(overrides: Partial<SessionView> = {}): SessionView {
     ...overrides,
   };
 }
-export function makeSessionSummary(overrides: Partial<SessionSummary> = {}): SessionSummary {
+export function makeSessionSummary(
+  overrides: Partial<NovelSessionSummary> = {},
+): NovelSessionSummary {
   return {
     id: "session-1",
     title: "测试会话",

@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from bookfriend.local.server import create_app
-from support.local import make_runtime
+from support.local import make_novel_runtime
 
 BASE = "http://127.0.0.1:8000"
 UT8_BOOK = "第一回 初遇\n甲行\n乙行\n第二回 重逢\n丙行\n"
@@ -14,8 +14,8 @@ CUSTOM_BOOK = "【第一话】初遇\n初遇正文\n【第二话】重逢\n重�
 
 
 def _client(tmp_path: Path, **overrides):
-    runtime, _adapter = make_runtime(tmp_path / "data", **overrides)
-    client = TestClient(create_app(runtime), base_url=BASE)
+    runtime, _adapter, feature = make_novel_runtime(tmp_path / "data", **overrides)
+    client = TestClient(create_app(runtime, features=(feature,)), base_url=BASE)
     return runtime, client
 
 
@@ -46,11 +46,16 @@ def _err(response, status: int, code: str | None = None, *, prompt_zh: bool = Fa
     assert isinstance(error, dict), data
     assert isinstance(error.get("code"), str) and error["code"], error
     assert isinstance(error.get("message"), str) and error["message"], error
+    assert isinstance(error.get("retryable"), bool), error
+    assert data.get("detail") == error["message"], data
+    assert set(data) == {"detail", "error"}, data
     if code is not None:
         assert error["code"] == code, error
     if prompt_zh:
         prompt = error.get("prompt", "")
         assert "第一章" in prompt and "标题" in prompt, error
+    else:
+        assert "prompt" not in error, error
     return data, error
 
 
@@ -452,8 +457,18 @@ def test_api_error_envelopes_are_utf8_json_and_not_found_paths(tmp_path: Path) -
             raw = response.content.decode("utf-8")
             assert any("\u4e00" <= char <= "\u9fff" for char in error["message"]), error
             assert str(tmp_path) not in raw and "Traceback" not in raw
-        assert client.get("/api/novel/no-such").status_code == 404
-        assert client.put("/api/novel/books").status_code == 405
+        _err(client.get("/api/novel/no-such"), 404, "NOT_FOUND")
+        _err(client.get("/api/novel"), 404, "NOT_FOUND")
+        bad_method = client.put("/api/novel/books")
+        _, method_error = _err(bad_method, 405, "METHOD_NOT_ALLOWED")
+        assert method_error["retryable"] is False
+        assert "GET" in bad_method.headers.get("allow", "")
+        assert client.get("/api/no-such").json() == {"detail": "Not Found"}
+        assert client.get("/api/novelx").json() == {"detail": "Not Found"}
+        default_405 = client.put("/api/sessions")
+        assert default_405.status_code == 405
+        assert default_405.json() == {"detail": "Method Not Allowed"}
+        assert "GET" in default_405.headers.get("allow", "")
         assert _json(client.get("/api/novel/books"))["books"][0]["id"] == book["id"]
         rules_file = tmp_path / "data" / "novel" / "rules.json"
         rules_file.write_text("{broken", encoding="utf-8")

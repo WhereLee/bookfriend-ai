@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
 
-import { COMPOSER, waitForIdle, watchPageErrors } from "./helpers";
+import { COMPOSER, expectNoSeriousAxe, waitForIdle, watchPageErrors } from "./helpers";
 
 const SAMPLE_BOOK = "射雕英雄传（模式测试）";
 const SAMPLE_FILE = new URL("./fixtures/shediao-mode.txt", import.meta.url);
@@ -78,9 +78,14 @@ test.describe("常规与调研模式", () => {
     await page.getByRole("radio", { name: /调研/ }).click();
     await expect(page.getByRole("radio", { name: /调研/ })).toHaveAttribute("aria-checked", "true");
     await expect(page.getByText(/多路查证：/)).toBeVisible();
+    await expectNoSeriousAxe(page);
     await page.locator(COMPOSER).fill("请派子代理调研");
     await page.locator(COMPOSER).press("Enter");
     await expect(page.getByTestId("research-activity")).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "打开运行状态" }).click();
+    const inspector = page.getByTestId("inspector-panel");
+    await inspector.getByRole("tab", { name: "子代理" }).click();
+    await expectNoSeriousAxe(page);
     const researchId = await sessionIdFromUrl(page);
     const researchView = await (await request.get(`/api/sessions/${researchId}`)).json();
     expect(researchView.mode).toBe("research");

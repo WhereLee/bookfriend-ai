@@ -247,6 +247,10 @@ def rule_from_mapping(data: Mapping[str, Any], *, source: str = "user") -> Rule:
     rule_id = data.get("id")
     if not isinstance(rule_id, str) or not rule_id:
         raise ValueError("rule id must be a non-empty string")
+    if rule_id.startswith("builtin:") or any(
+        rule.id == rule_id for rule in BUILTIN_RULES
+    ):
+        raise ValueError(f"rule {rule_id!r} uses a reserved builtin id")
     kind = data.get("kind")
     if kind not in RULE_KINDS:
         raise ValueError(f"rule {rule_id!r} has unsupported kind {kind!r}")

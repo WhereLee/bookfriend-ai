@@ -320,6 +320,7 @@ class _Activation:
     parent_cancel_remover: Callable[[], None] | None = None
     tool_cancel_remover: Callable[[], None] | None = None
     suppress_notify: bool = False
+    stop_requested: bool = False
 
     @property
     def run_info(self) -> SubagentRunInfo:
@@ -1043,9 +1044,30 @@ class SubagentRuntime:
                         return
                     if act.agent.status == "running":
                         continue
-                    if not act.agent.inbox.has_pending:
-                        self._settle(act)
+                    pending = act.agent.inbox.has_pending
+                    blocked = pending and _turn_blocked(act)
+                    ready = not pending or blocked or act.stop_requested
+                    if ready:
+                        act.closing = True
+                if ready:
+                    self._settle(act)
+                    return
+                resumed = act.agent.resume_pending()
+                with act.lock:
+                    if act.closing or act.closed:
                         return
+                    if act.agent.status == "running":
+                        continue
+                    ready = (
+                        not resumed
+                        or act.stop_requested
+                        or not act.agent.inbox.has_pending
+                    )
+                    if ready:
+                        act.closing = True
+                if ready:
+                    self._settle(act)
+                    return
         except BaseException as error:
             self._settle(act, failure=error)
 
@@ -1057,7 +1079,10 @@ class SubagentRuntime:
         failure: BaseException | None,
     ) -> SubagentResult:
         reason = _last_turn_end(events)
-        stop = _stop_reason(reason, cleared=act.cleared_input)
+        stop = _stop_reason(
+            reason,
+            cleared=act.cleared_input or act.stop_requested,
+        )
         diagnostic = _diagnostic_of(reason, failure) if stop == "error" else None
         structured: Any | None = None
         if act.structured is not None:
@@ -1244,10 +1269,18 @@ class SubagentRuntime:
         return act.result
 
     def _cancel_for_parent(self, act: _Activation) -> None:
+        closing = False
         with act.lock:
-            if act.closing or act.closed:
+            if act.closed:
                 return
             act.suppress_notify = True
+            act.stop_requested = True
+            if act.agent.inbox.has_pending:
+                act.agent.inbox.clear()
+                act.cleared_input = True
+            closing = act.closing
+        if closing:
+            return
         try:
             act.agent.cancel(AgentCancelCause("parent"))
         except Exception:
@@ -1277,12 +1310,17 @@ class SubagentRuntime:
             ]
         cancelled = 0
         for act in acts:
-            with act.lock:
-                if act.closing or act.closed:
-                    continue
-                if suppress_notify:
-                    act.suppress_notify = True
             try:
+                with act.lock:
+                    if act.closing or act.closed:
+                        continue
+                    if suppress_notify:
+                        act.suppress_notify = True
+                    if not keep_inbox:
+                        act.stop_requested = True
+                        if act.agent.inbox.has_pending:
+                            act.agent.inbox.clear()
+                            act.cleared_input = True
                 act.agent.cancel(target_cause, keep_inbox=keep_inbox)
                 cancelled += 1
             except Exception:
@@ -1298,7 +1336,9 @@ class SubagentRuntime:
                 already = True
             else:
                 act.closing = True
-                act.cleared_input = act.agent.inbox.has_pending
+                act.cleared_input = (
+                    act.cleared_input or act.agent.inbox.has_pending
+                )
         if not already:
             try:
                 act.agent.cancel(AgentCancelCause("parent"))
@@ -1339,33 +1379,54 @@ class SubagentRuntime:
         self._assert_tree_member(root, target_id)
         message = _agent_message(sender.id, self._agent_name(sender), content)
         lock = self._child_lock(target_id)
-        with lock:
-            act = self._resident.get(target_id)
-            if act is None:
-                with self._lock:
-                    settling = self._settling.get(target_id)
-                if settling is not None and not settling.wait(SETTLE_WAIT_SECONDS):
-                    raise SubagentError(
-                        "subagent activation is closing; retry after it settles, "
-                        "the message was not accepted",
-                        "ACTIVATION_CLOSING",
-                    )
+        deadline = time.monotonic() + SETTLE_WAIT_SECONDS
+        while True:
+            wait_for: threading.Event | None = None
+            done = False
+            with lock:
                 act = self._resident.get(target_id)
-            if act is not None:
-                self._deliver(act, message, delivery, sender)
-            else:
-                target_agent = self._agents.get(target_id)
-                if target_agent is not None:
-                    if target_agent.disposed:
-                        raise SubagentError(
-                            "subagent activation is being disposed; the message "
-                            "was not accepted",
-                            "ACTIVATION_CLOSING",
-                        )
-                    self._deliver_agent(target_agent, message, delivery)
+                if act is not None:
+                    with act.lock:
+                        closing = act.closing or act.closed
+                    if not closing:
+                        try:
+                            self._deliver(act, message, delivery, sender)
+                            done = True
+                        except SubagentError as error:
+                            if error.code != "ACTIVATION_CLOSING":
+                                raise
+                            wait_for = act.event
+                    else:
+                        wait_for = act.event
                 else:
-                    act = self._restore(root, target_id)
-                    self._deliver(act, message, delivery, sender)
+                    with self._lock:
+                        settling = self._settling.get(target_id)
+                    if settling is not None:
+                        wait_for = settling
+                    else:
+                        target_agent = self._agents.get(target_id)
+                        if target_agent is not None:
+                            if target_agent.disposed:
+                                raise SubagentError(
+                                    "subagent activation is being disposed; the message "
+                                    "was not accepted",
+                                    "ACTIVATION_CLOSING",
+                                )
+                            self._deliver_agent(target_agent, message, delivery)
+                        else:
+                            act = self._restore(root, target_id)
+                            self._deliver(act, message, delivery, sender)
+                        done = True
+            if done:
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or wait_for is None or not wait_for.wait(remaining):
+                raise SubagentError(
+                    "subagent activation is closing; retry after it settles, "
+                    "the message was not accepted",
+                    "ACTIVATION_CLOSING",
+                )
+        with lock:
             with self._lock:
                 sender_act = self._resident.get(sender.id)
             if sender_act is not None:
@@ -1790,6 +1851,13 @@ class SubagentRuntime:
             remaining = list(self._announced_sessions)
         for session_id in remaining:
             self._announce_session_end(session_id)
+
+
+def _turn_blocked(act: _Activation) -> bool:
+    session = act.session_handle.session
+    events = tuple(session.events)[act.epoch_start_seq :]
+    reason = _last_turn_end(events)
+    return bool(reason and reason.get("kind") == "blocked")
 
 
 def _closing_omission_stands(events: Sequence[SessionEvent]) -> bool:

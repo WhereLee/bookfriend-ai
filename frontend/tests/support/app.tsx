@@ -4,10 +4,12 @@ import { act, render, renderHook, screen, waitFor } from "@testing-library/react
 import { expect, vi } from "vitest";
 import { App } from "@/App";
 import { api, ApiError } from "@/api/client";
-import type { SessionSummary, SessionView } from "@/api/types";
+import * as novelApi from "@/api/novel";
+import type { SessionView } from "@/api/types";
 import { ToastProvider } from "@/components/ui/Toast";
+import type { NovelSessionSummary } from "@/api/novel";
 import { useThread, type ThreadController } from "@/features/thread/useThread";
-import { makeHealth, makeSessionSummary, makeView } from "./factories";
+import { makeHealth, makeNovelBook, makeSessionSummary, makeView } from "./factories";
 const originalEventSource = (globalThis as { EventSource?: typeof EventSource }).EventSource;
 const originalMatchMedia = window.matchMedia;
 export class MockEventSource {
@@ -45,14 +47,18 @@ export class MockEventSource {
     return found;
   }
 }
+export const TEST_BOOK_ID = "book-1";
+export const testBook = makeNovelBook({ id: TEST_BOOK_ID });
 export const summaryA = makeSessionSummary({
   id: "A",
   title: "会话 A",
+  bookId: TEST_BOOK_ID,
   updatedAt: Date.now() - 1000,
 });
 export const summaryB = makeSessionSummary({
   id: "B",
   title: "会话 B",
+  bookId: TEST_BOOK_ID,
   updatedAt: Date.now() - 2000,
 });
 export const viewA = makeView({ id: "A", title: "会话 A" });
@@ -73,7 +79,11 @@ export function captureFallbackTimers() {
   const cleared: number[] = [];
   let next = 900_000;
   vi.spyOn(window, "setTimeout").mockImplementation((handler, delay, ...args) => {
-    if (delay !== 3000) {
+    // React Query schedules its own staleTime=3000 timers; capture only the
+    // first-message fallback timer owned by the app shell.
+    const fromFallback =
+      delay === 3000 && (new Error("timer").stack ?? "").includes("NovelApp.tsx");
+    if (!fromFallback) {
       return realSet(handler, delay, ...args) as unknown as ReturnType<typeof window.setTimeout>;
     }
     const id = next++;
@@ -159,10 +169,17 @@ export function setMatchMediaMode(mode: "desktop" | "mobile") {
 }
 export function mockAppApi(
   views: Record<string, SessionView> = { A: viewA, B: viewB },
-  sessions: SessionSummary[] = [summaryA, summaryB],
+  sessions: NovelSessionSummary[] = [summaryA, summaryB],
 ) {
   vi.spyOn(api, "health").mockResolvedValue(makeHealth());
-  vi.spyOn(api, "listSessions").mockResolvedValue(sessions);
+  vi.spyOn(api, "listSessions").mockResolvedValue(
+    sessions.map((session) => ({
+      ...session,
+      bookId: session.bookId === undefined ? TEST_BOOK_ID : session.bookId,
+    })),
+  );
+  vi.spyOn(novelApi, "listNovelBooks").mockResolvedValue([testBook]);
+  window.history.replaceState(null, "", `/?book=${encodeURIComponent(TEST_BOOK_ID)}`);
   vi.spyOn(api, "getSession").mockImplementation((sessionId) => {
     const view = views[sessionId];
     return view

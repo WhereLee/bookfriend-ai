@@ -12,6 +12,7 @@ import type {
 import { draftKey } from "@/lib/storage";
 import {
   MockEventSource,
+  TEST_BOOK_ID,
   awaitThreadLive,
   captureFallbackTimers,
   deferred,
@@ -21,12 +22,14 @@ import {
   setMatchMediaMode,
   setupAppTestEnv,
   sidebarEl,
+  summaryA,
+  summaryB,
   teardownAppTestEnv,
   viewA,
   viewB,
   waitForComposerEnabled,
 } from "../support/app";
-import { makeApproval, makeView } from "../support/factories";
+import { makeApproval, makeSessionSummary, makeView } from "../support/factories";
 beforeEach(setupAppTestEnv);
 afterEach(teardownAppTestEnv);
 describe("F3 approval failure and APPROVAL_NOT_PENDING", () => {
@@ -83,10 +86,14 @@ describe("F3 approval failure and APPROVAL_NOT_PENDING", () => {
   });
 });
 describe("first-message 3s fallback and navigation cleanup", () => {
-  async function openPendingNewChat(user: ReturnType<typeof userEvent.setup>, text: string) {
+  async function openPendingNewChat(
+    user: ReturnType<typeof userEvent.setup>,
+    text: string,
+    extraSessions: ReturnType<typeof makeSessionSummary>[] = [],
+  ) {
     const created = makeView({ id: "C", title: "新会话" });
     vi.spyOn(api, "createSession").mockResolvedValue(created);
-    mockAppApi({ A: viewA, B: viewB, C: created });
+    mockAppApi({ A: viewA, B: viewB, C: created }, [summaryA, summaryB, ...extraSessions]);
     MockEventSource.autoOpen = true;
     renderApp();
     await screen.findByRole("heading", { name: "会话 A" });
@@ -109,14 +116,14 @@ describe("first-message 3s fallback and navigation cleanup", () => {
     const timer = [...timers.pending.entries()][0];
     expect(timer).toBeDefined();
     expect(sendSpy).not.toHaveBeenCalled();
-    expect(localStorage.getItem(draftKey("new"))).toBe("回退消息");
+    expect(localStorage.getItem(draftKey("novel-new:book-1"))).toBe("回退消息");
     expect(localStorage.getItem(draftKey("C"))).toBeNull();
     act(() => timer?.[1]());
     await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("C", "回退消息"));
     await act(async () => {
       sendDeferred.resolve({ accepted: true, sessionId: "C" });
     });
-    await waitFor(() => expect(localStorage.getItem(draftKey("new"))).toBeNull());
+    await waitFor(() => expect(localStorage.getItem(draftKey("novel-new:book-1"))).toBeNull());
     expect(localStorage.getItem(draftKey("C"))).toBeNull();
     await waitFor(() => expect(screen.getByLabelText("输入消息")).toHaveValue(""));
     expect(sendSpy).toHaveBeenCalledTimes(1);
@@ -138,8 +145,87 @@ describe("first-message 3s fallback and navigation cleanup", () => {
     expect(timers.cleared).toContain(timerId);
     expect(sendSpy).not.toHaveBeenCalled();
     await waitFor(() => expect(localStorage.getItem(draftKey("C"))).toBe("切走消息"));
-    expect(localStorage.getItem(draftKey("new"))).toBeNull();
+    expect(localStorage.getItem(draftKey("novel-new:book-1"))).toBeNull();
     expect(localStorage.getItem(draftKey("A"))).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText("输入消息")).toHaveValue(""));
+  });
+  it("keeps the pending fallback when clicking the already-active session row", async () => {
+    const user = userEvent.setup();
+    const timers = captureFallbackTimers();
+    const sendDeferred = deferred<SendMessageResult>();
+    const sendSpy = vi.spyOn(api, "sendMessage").mockImplementation(() => sendDeferred.promise);
+    await openPendingNewChat(user, "当前会话消息", [
+      makeSessionSummary({ id: "C", title: "新会话", bookId: TEST_BOOK_ID }),
+    ]);
+    await waitFor(() => expect(timers.pending.size).toBe(1));
+    await user.click(within(sidebarEl()).getByText("新会话"));
+    await screen.findByRole("heading", { name: "新会话" });
+    const timer = [...timers.pending.entries()][0];
+    expect(timer).toBeDefined();
+    const timerId = timer?.[0];
+    await waitFor(() => expect(timers.pending.size).toBe(1));
+    expect(timers.pending.has(timerId as number)).toBe(true);
+    expect(timers.cleared).not.toContain(timerId);
+    act(() => timer?.[1]());
+    await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("C", "当前会话消息"));
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      sendDeferred.resolve({ accepted: true, sessionId: "C" });
+    });
+    await waitFor(() => expect(localStorage.getItem(draftKey("novel-new:book-1"))).toBeNull());
+    expect(localStorage.getItem(draftKey("C"))).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText("输入消息")).toHaveValue(""));
+    expect(screen.getByText("正在建立实时连接…")).toBeInTheDocument();
+  });
+  it("keeps a new-chat draft edited while the first message send is still in flight", async () => {
+    const user = userEvent.setup();
+    const sendDeferred = deferred<SendMessageResult>();
+    const sendSpy = vi.spyOn(api, "sendMessage").mockImplementation(() => sendDeferred.promise);
+    await openPendingNewChat(user, "第一条消息");
+    await waitFor(() =>
+      expect(
+        MockEventSource.instances.some((item) => item.url.includes("/sessions/C/events")),
+      ).toBe(true),
+    );
+    act(() => {
+      MockEventSource.lastFor("C").open();
+    });
+    await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("C", "第一条消息"));
+    const listSessions = vi.spyOn(api, "listSessions");
+    await waitFor(() => expect(listSessions.mock.calls.length).toBeGreaterThanOrEqual(2));
+    const callsBefore = listSessions.mock.calls.length;
+    fireEvent.click(document.querySelector(".new-chat") as HTMLElement);
+    const input = screen.getByLabelText("输入消息");
+    await waitFor(() => expect(input).toHaveValue("第一条消息"));
+    await user.clear(input);
+    await user.type(input, "新的草稿内容");
+    expect(localStorage.getItem(draftKey("novel-new:book-1"))).toBe("新的草稿内容");
+    await act(async () => {
+      sendDeferred.resolve({ accepted: true, sessionId: "C" });
+    });
+    await waitFor(() => expect(listSessions.mock.calls.length).toBe(callsBefore + 1));
+    expect(screen.getByLabelText("输入消息")).toHaveValue("新的草稿内容");
+    expect(localStorage.getItem(draftKey("novel-new:book-1"))).toBe("新的草稿内容");
+    expect(localStorage.getItem(draftKey("C"))).toBeNull();
+    // The same guard must still clear the draft after a normal active-session send.
+    const aSourcesBefore = MockEventSource.instances.filter((item) =>
+      item.url.includes("/sessions/A/events"),
+    ).length;
+    await user.click(within(sidebarEl()).getByText("会话 A"));
+    await screen.findByRole("heading", { name: "会话 A" });
+    await waitFor(() =>
+      expect(
+        MockEventSource.instances.filter((item) => item.url.includes("/sessions/A/events")).length,
+      ).toBeGreaterThan(aSourcesBefore),
+    );
+    act(() => {
+      MockEventSource.lastFor("A").open();
+    });
+    await waitForComposerEnabled();
+    await user.type(screen.getByLabelText("输入消息"), "现有会话消息");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("A", "现有会话消息"));
+    await waitFor(() => expect(localStorage.getItem(draftKey("A"))).toBeNull());
     await waitFor(() => expect(screen.getByLabelText("输入消息")).toHaveValue(""));
   });
 });
@@ -284,17 +370,17 @@ describe("F3 send/draft targets and first-message handshake", () => {
       ).toBe(true),
     );
     expect(sendSpy).not.toHaveBeenCalled();
-    expect(localStorage.getItem(draftKey("new"))).toBe("第一条消息");
+    expect(localStorage.getItem(draftKey("novel-new:book-1"))).toBe("第一条消息");
     act(() => {
       MockEventSource.lastFor("C").open();
     });
     await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("C", "第一条消息"));
     expect(sendSpy).toHaveBeenCalledTimes(1);
-    expect(localStorage.getItem(draftKey("new"))).toBe("第一条消息");
+    expect(localStorage.getItem(draftKey("novel-new:book-1"))).toBe("第一条消息");
     await act(async () => {
       sendDeferred.resolve({ accepted: true, sessionId: "C" });
     });
-    await waitFor(() => expect(localStorage.getItem(draftKey("new"))).toBeNull());
+    await waitFor(() => expect(localStorage.getItem(draftKey("novel-new:book-1"))).toBeNull());
     expect(localStorage.getItem(draftKey("C"))).toBeNull();
     await waitFor(() => expect(screen.getByLabelText("输入消息")).toHaveValue(""));
   });
@@ -325,5 +411,18 @@ describe("F3 mobile Ctrl+K and unique search id", () => {
       expect(document.activeElement).toBe(search);
     });
     expect(dialog.querySelectorAll("#session-search")).toHaveLength(1);
+  });
+});
+
+describe("book-first workspace session modes", () => {
+  it("does not offer draft-only mode switches on an existing empty session", async () => {
+    mockAppApi();
+    MockEventSource.autoOpen = true;
+    renderApp();
+    await screen.findByRole("heading", { name: "会话 A" });
+    const welcome = await screen.findByTestId("welcome");
+    expect(screen.queryByTestId("mode-selector")).not.toBeInTheDocument();
+    expect(welcome).toHaveTextContent("调研模式");
+    expect(welcome).not.toHaveTextContent("边聊边翻原文");
   });
 });

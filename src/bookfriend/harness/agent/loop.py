@@ -50,13 +50,14 @@ from ..llm.types import (
 from ..compaction.types import CompactionError
 from ..context.runtime import RuntimeContextProjection, render_context_sections
 from ..meter.estimate import estimate_block, estimate_messages, estimate_tools
-from ..session import Session, SurfaceOp, ToolCallRecovery, now_ms
+from ..session import EventInput, Session, SurfaceOp, ToolCallRecovery, now_ms
 from ..session.payloads import (
     approval_asked_data,
     approval_decided_data,
     assistant_attempt_data,
     assistant_message_data,
     assistant_stream_data,
+    inbox_spliced_data,
     llm_retry_data,
     llm_retry_started_data,
     request_context_data,
@@ -221,6 +222,7 @@ class Agent:
         self._phase: Phase = IdlePhase(_last_turn(session))
         self._activity: threading.Thread | None = None
         self._maintenance_done: threading.Event | None = None
+        self._blocked_turn = False
         self._disposed = False
         self._cancel_cause: AgentCancelCause | None = None
         self._committed: set[str] = set()
@@ -432,9 +434,9 @@ class Agent:
             )
 
     def _wake_driver(self, wake_after_abort: bool = False) -> None:
-        if self._disposed:
-            return
         with self._lock:
+            if self._disposed:
+                return
             phase = self._phase
             if not isinstance(phase, IdlePhase):
                 if (
@@ -474,10 +476,12 @@ class Agent:
         finally:
             wake = False
             transition = None
+            blocked = self._blocked_turn
             with self._lock:
                 if isinstance(self._phase, RunningPhase):
-                    wake = self._phase.wake_requested or (
-                        clean and self.inbox.has_pending
+                    wake = not blocked and (
+                        self._phase.wake_requested
+                        or (clean and self.inbox.has_pending)
                     )
                     transition = self._set_phase(
                         IdlePhase(self._phase.turn), notify=False
@@ -496,6 +500,7 @@ class Agent:
         if not isinstance(phase, RunningPhase):
             raise AgentError(f'agent "{self.id}": turn without driver reservation')
         token = phase.token
+        self._blocked_turn = False
         turn = phase.turn + 1
         self.session.append("turn/start", turn_start_data(turn))
         phase.turn = turn
@@ -529,6 +534,9 @@ class Agent:
                 step = phase.step + 1
                 prepared = self._pre_step(target, turn, step, token)
                 if prepared is None:
+                    if token.cancelled:
+                        raise AgentCancelled(self._current_cause())
+                    self._blocked_turn = True
                     turn_ends = {"kind": "blocked"}
                     return False
                 messages, assembly, tool_step = prepared
@@ -611,9 +619,14 @@ class Agent:
         if self.loop.pre_step_hook is not None:
             decision = self.loop.pre_step_hook(claimed, turn, step, self.session)
             if decision.kind == "reject":
+                if claimed:
+                    self._return_claims(force=True)
                 return None
             if decision.messages is not None:
                 messages = tuple(decision.messages)
+                if not messages and claimed:
+                    self._return_claims(force=True)
+                    return None
         tool_step = ToolStep.capture(self.registry, self.options.tool_filter)
         assembly = self.loop.prompt_assembler.assemble(
             session=self.session,
@@ -662,14 +675,50 @@ class Agent:
             for event in self.session.events
             if event.type == "user/message"
         }
+        inputs: list[EventInput] = []
+        added: list[dict] = []
         for message in messages:
             message_id = message.get("id")
             if isinstance(message_id, str) and message_id in persisted:
                 self._release_committed(message_id)
                 continue
-            self.session.append("user/message", message)
+            inputs.append(
+                EventInput(
+                    type="user/message",
+                    data=message,
+                    surface_op=SurfaceOp("append"),
+                )
+            )
+            added.append(message)
             if isinstance(message_id, str):
                 persisted.add(message_id)
+        added_ids = {
+            message_id
+            for message in added
+            if isinstance((message_id := message.get("id")), str)
+        }
+        superseded_claims = tuple(
+            message_id
+            for message_id in self.inbox.pending_claim_ids()
+            if message_id not in added_ids
+        )
+        if superseded_claims:
+            inputs.append(
+                EventInput(
+                    type="agent/inbox/spliced",
+                    data=inbox_spliced_data(
+                        "next-turn",
+                        0,
+                        (),
+                        discarded_claim_ids=superseded_claims,
+                    ),
+                )
+            )
+        if inputs:
+            self.session.append_events(inputs)
+        for message in added:
+            message_id = message.get("id")
+            if isinstance(message_id, str):
                 self._release_committed(message_id)
             source = message.get("source")
             if (
@@ -680,7 +729,7 @@ class Agent:
                 projection = self._runtime_projections.get(channel)
                 if projection is not None:
                     projection.commit()
-        self.inbox.commit_claims()
+        self.inbox.commit_claims(persist=not superseded_claims)
 
     def _release_committed(self, message_id: str) -> None:
         with self._lock:
@@ -1242,9 +1291,9 @@ class Agent:
         with self._lock:
             return self._cancel_cause or AgentCancelCause("user")
 
-    def _return_claims(self) -> None:
+    def _return_claims(self, *, force: bool = False) -> None:
         try:
-            self.inbox.return_claims()
+            self.inbox.return_claims(force=force)
         except Exception as error:
             if self.loop.error_listener is not None:
                 run_callback(

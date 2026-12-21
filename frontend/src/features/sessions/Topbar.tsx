@@ -1,6 +1,6 @@
 import { Menu as MenuIcon, MoreHorizontal, PanelRight, Square } from "lucide-react";
 
-import type { HealthPayload, SessionMode, SessionView } from "@/api/types";
+import type { HealthPayload, SessionView } from "@/api/types";
 import { Button } from "@/components/ui/Button";
 import {
   Menu,
@@ -14,11 +14,9 @@ import { Spinner } from "@/components/ui/Spinner";
 import type { ConnectionState } from "@/features/thread/useThread";
 import { cn } from "@/lib/cn";
 import {
-  SESSION_MODE_LABEL,
   TONE_TEXT_CLASS,
   connectionNotice,
   sessionFlags,
-  sessionModeOf,
   threadState,
   topbarStatus,
 } from "@/lib/sessionState";
@@ -27,7 +25,9 @@ export interface TopbarProps {
   sessionId: string | null;
   view: SessionView | null;
   sessionTitle?: string;
-  mode?: SessionMode;
+  modeLabel?: string | null;
+  subagentsEnabled?: boolean;
+  readOnly?: boolean;
   health: HealthPayload | null;
   healthError: string | null;
   connection: ConnectionState;
@@ -48,7 +48,9 @@ export function Topbar({
   sessionId,
   view,
   sessionTitle,
-  mode,
+  modeLabel,
+  subagentsEnabled = true,
+  readOnly = false,
   health,
   healthError,
   connection,
@@ -65,12 +67,12 @@ export function Topbar({
   onNewChat,
 }: TopbarProps) {
   const modelConfigured = healthError ? null : health ? health.modelConfigured : null;
-  const status = topbarStatus(view, modelConfigured);
-  const displayMode = mode ?? (view ? sessionModeOf(view) : undefined);
+  const stateOptions = { subagentsEnabled };
+  const status = topbarStatus(view, modelConfigured, stateOptions);
   const title = view?.title || sessionTitle || (sessionId ? "会话" : "新对话");
-  const flags = sessionFlags(view, sessionId);
+  const flags = sessionFlags(view, sessionId, stateOptions);
   const connectionDetail = connectionNotice(connection);
-  const state = threadState(view, sessionId);
+  const state = threadState(view, sessionId, stateOptions);
 
   return (
     <header
@@ -98,10 +100,8 @@ export function Topbar({
             >
               {title}
             </h1>
-            {displayMode ? (
-              <span className="text-fg-subtle shrink-0 text-xs">
-                {SESSION_MODE_LABEL[displayMode]}
-              </span>
+            {modeLabel ? (
+              <span className="text-fg-subtle shrink-0 text-xs">{modeLabel}</span>
             ) : null}
           </div>
           {status || connectionDetail || flags.queuedInputCount > 0 ? (
@@ -128,7 +128,7 @@ export function Topbar({
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
-        {flags.canStop ? (
+        {flags.canStop && !readOnly ? (
           <Button
             variant="ghost"
             size="sm"
@@ -139,7 +139,7 @@ export function Topbar({
               flags.busy && !flags.running
                 ? "停止压缩"
                 : flags.researching && !flags.running
-                  ? "停止查证"
+                  ? "停止后台运行"
                   : "停止生成"
             }
           >

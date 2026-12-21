@@ -8,7 +8,6 @@ import type {
   ResolveApprovalResult,
   ResumeResult,
   SendMessageResult,
-  SessionMode,
   SessionSummary,
   SessionView,
   SessionsPayload,
@@ -19,6 +18,7 @@ export interface ApiErrorOptions {
   code: string;
   status: number;
   retryable: boolean;
+  prompt?: string;
   cause?: unknown;
 }
 
@@ -26,6 +26,7 @@ export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
   readonly retryable: boolean;
+  readonly prompt?: string;
 
   constructor(message: string, options: ApiErrorOptions) {
     super(message, { cause: options.cause });
@@ -33,6 +34,7 @@ export class ApiError extends Error {
     this.code = options.code;
     this.status = options.status;
     this.retryable = options.retryable;
+    this.prompt = options.prompt;
   }
 }
 
@@ -83,20 +85,24 @@ function errorFromEnvelope(status: number, body: unknown, fallbackText: string):
     code: typeof nested?.code === "string" && nested.code ? nested.code : `HTTP_${status}`,
     status,
     retryable: nested?.retryable === true,
+    prompt: typeof nested?.prompt === "string" ? nested.prompt : undefined,
   });
 }
 
 export interface ApiRequestOptions extends Omit<RequestInit, "body"> {
   body?: unknown;
+  rawBody?: BodyInit;
   signal?: AbortSignal;
 }
 
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  const { body, headers, signal, ...rest } = options;
+  const { body, rawBody, headers, signal, ...rest } = options;
   const requestHeaders = new Headers(headers);
   if (!requestHeaders.has("Accept")) requestHeaders.set("Accept", "application/json");
   let requestBody: BodyInit | undefined;
-  if (body !== undefined) {
+  if (rawBody !== undefined) {
+    requestBody = rawBody;
+  } else if (body !== undefined) {
     requestHeaders.set("Content-Type", "application/json");
     requestBody = JSON.stringify(body);
   }
@@ -172,14 +178,13 @@ export const api = {
 
   createSession: (
     title = "",
-    options?: { bookId?: string; mode?: SessionMode; signal?: AbortSignal },
+    options?: { metadata?: Record<string, unknown>; signal?: AbortSignal },
   ) =>
     apiRequest<SessionView>("/api/sessions", {
       method: "POST",
       body: {
         title,
-        ...(options?.bookId ? { bookId: options.bookId } : {}),
-        ...(options?.mode ? { mode: options.mode } : {}),
+        ...(options?.metadata ? { metadata: options.metadata } : {}),
       },
       signal: options?.signal,
     }),

@@ -114,47 +114,62 @@ class FallbackExecutor:
             state = state_for_route(route, policy)
             route_content = False
             last_outcome: SuccessOutcome | AbortedOutcome | FailureOutcome | None = None
+            circuit_recorded = False
             def bound_factory(state: RetryState, route: Route = route):
                 return attempt_factory(route)(state)
 
-            frames = retry.stream(
-                bound_factory,
-                policy,
-                state,
-                cancel,
-                on_scheduled=on_scheduled,
-                on_started=on_started,
-                random=random,
-                clock=clock,
-                provider=route.provider,
-                model=route.model,
-            )
             try:
-                for frame in frames:
-                    if isinstance(frame, AttemptChunk) and chunk_has_content(frame.chunk):
-                        route_content = True
-                    if isinstance(frame, AttemptEnd):
-                        last_outcome = frame.outcome
-                        if circuit is not None:
-                            if isinstance(frame.outcome, SuccessOutcome):
-                                circuit.record_success(route.provider)
-                            elif isinstance(frame.outcome, AbortedOutcome):
-                                circuit.release(route.provider)
-                    yield frame
+                frames = retry.stream(
+                    bound_factory,
+                    policy,
+                    state,
+                    cancel,
+                    on_scheduled=on_scheduled,
+                    on_started=on_started,
+                    random=random,
+                    clock=clock,
+                    provider=route.provider,
+                    model=route.model,
+                )
+                try:
+                    for frame in frames:
+                        if (
+                            isinstance(frame, AttemptChunk)
+                            and chunk_has_content(frame.chunk)
+                        ):
+                            route_content = True
+                        if isinstance(frame, AttemptEnd):
+                            last_outcome = frame.outcome
+                            if circuit is not None:
+                                if isinstance(frame.outcome, SuccessOutcome):
+                                    circuit.record_success(route.provider)
+                                    circuit_recorded = True
+                                elif isinstance(frame.outcome, AbortedOutcome):
+                                    circuit.release(route.provider)
+                                    circuit_recorded = True
+                        yield frame
+                finally:
+                    close = getattr(frames, "close", None)
+                    if callable(close):
+                        try:
+                            close()
+                        except Exception:
+                            pass
+                if cancel.cancelled:
+                    return
+                if (
+                    circuit is not None
+                    and not circuit_recorded
+                    and isinstance(last_outcome, FailureOutcome)
+                ):
+                    if last_outcome.failure.code in CIRCUIT_FAILURE_CODES:
+                        circuit.record_failure(route.provider)
+                    else:
+                        circuit.record_neutral(route.provider)
+                    circuit_recorded = True
             finally:
-                close = getattr(frames, "close", None)
-                if callable(close):
-                    try:
-                        close()
-                    except Exception:
-                        pass
-            if cancel.cancelled:
-                return
-            if circuit is not None and isinstance(last_outcome, FailureOutcome):
-                if last_outcome.failure.code in CIRCUIT_FAILURE_CODES:
-                    circuit.record_failure(route.provider)
-                else:
-                    circuit.record_neutral(route.provider)
+                if circuit is not None and not circuit_recorded:
+                    circuit.release(route.provider)
             if isinstance(last_outcome, SuccessOutcome | AbortedOutcome):
                 return
             if last_outcome is None:

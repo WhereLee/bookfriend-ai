@@ -31,16 +31,34 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Configuration error: {exc}", file=sys.stderr)
         return 2
 
+    from .local.config import DEFAULT_SHUTDOWN_GRACE_S
+    from .local.server import LocalServer
+
     import uvicorn
 
-    uvicorn.run(
-        "bookfriend.local.server:create_app",
+    if args.reload:
+        uvicorn.run(
+            "bookfriend.composition:create_app",
+            factory=True,
+            host=settings.host,
+            port=settings.port,
+            reload=True,
+            timeout_graceful_shutdown=DEFAULT_SHUTDOWN_GRACE_S,
+        )
+        return 0
+    config = uvicorn.Config(
+        "bookfriend.composition:create_app",
         factory=True,
         host=settings.host,
         port=settings.port,
-        reload=args.reload,
+        timeout_graceful_shutdown=DEFAULT_SHUTDOWN_GRACE_S,
     )
-    return 0
+    server = LocalServer(config)
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    return 0 if server.started else 3
 
 
 if __name__ == "__main__":

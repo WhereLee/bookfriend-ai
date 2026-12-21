@@ -38,7 +38,14 @@ def test_crash_repair_exposes_pending_inputs_and_http_resume(tmp_path: Path) -> 
     handle.close()
     runtime, adapter = make_runtime(tmp_path, [text_script("recovered answer")])
     try:
+        listed = {item["id"]: item for item in runtime.list_sessions()}
+        assert listed["crashed"]["needsResume"] is True
         with TestClient(create_app(runtime), base_url=BASE) as client:
+            listed_http = {
+                item["id"]: item
+                for item in client.get("/api/sessions").json()["sessions"]
+            }
+            assert listed_http["crashed"]["needsResume"] is True
             view = client.get("/api/sessions/crashed").json()
             assert view["status"] == "idle" and view["needsResume"] is True
             assert [item["text"] for item in view["pendingInputs"]] == ["recovered question"]
@@ -153,6 +160,8 @@ def test_graceful_close_keeps_queued_input_for_resume(tmp_path: Path) -> None:
     runtime.close()
     second, adapter = make_runtime(tmp_path, [text_script("resumed second")])
     try:
+        listed = {item["id"]: item for item in second.list_sessions()}
+        assert listed[session_id]["needsResume"] is True
         view = second.get_session(session_id)
         assert view["status"] == "idle" and view["needsResume"] is True
         assert [item["text"] for item in view["pendingInputs"]] == ["second"]
@@ -168,6 +177,16 @@ def test_graceful_close_keeps_queued_input_for_resume(tmp_path: Path) -> None:
         assert adapter.calls[-1].messages[-1].content[0].text == "second"
     finally:
         second.close()
+    third, _adapter = make_runtime(tmp_path)
+    try:
+        def fail_open(*_args, **_kwargs):
+            raise AssertionError("list_sessions read session events")
+        third.persistence.open = fail_open
+        listed = {item["id"]: item for item in third.list_sessions()}
+        assert listed[session_id]["title"] == "first"
+        assert listed[session_id]["needsResume"] is False and listed[session_id]["eventCount"] > 0
+    finally:
+        third.close()
 
 
 def test_corrupt_unsupported_and_missing_sessions_are_isolated(tmp_path: Path) -> None:

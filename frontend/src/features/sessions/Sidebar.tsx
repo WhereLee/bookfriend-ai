@@ -20,13 +20,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import { Spinner } from "@/components/ui/Spinner";
 import { cn } from "@/lib/cn";
 import { formatSessionTime, groupSessionsByDay } from "@/lib/format";
-import {
-  SESSION_MODE_LABEL,
-  SESSION_PHASE_LABEL,
-  sessionModeOf,
-  sessionSummaryStatus,
-  sidebarHealthStatus,
-} from "@/lib/sessionState";
+import { SESSION_PHASE_LABEL, sessionSummaryStatus, sidebarHealthStatus } from "@/lib/sessionState";
 
 export interface SidebarProps {
   sessions: SessionSummary[];
@@ -44,7 +38,9 @@ export interface SidebarProps {
   onCopySessionId: (session: SessionSummary) => void;
   onOpenInspector: () => void;
   onRefreshSessions: () => void;
+  sessionModeLabel?: (session: SessionSummary) => string | null;
   brandTitle?: string;
+  backToShelfLabel?: string;
   onBackToShelf?: () => void;
 }
 
@@ -81,6 +77,7 @@ function HealthStatus({
 function SessionRow({
   session,
   active,
+  modeLabel,
   onSelect,
   onDelete,
   onCopyId,
@@ -88,6 +85,7 @@ function SessionRow({
 }: {
   session: SessionSummary;
   active: boolean;
+  modeLabel: string | null;
   onSelect: (sessionId: string) => void;
   onDelete: (session: SessionSummary) => void;
   onCopyId: (session: SessionSummary) => void;
@@ -112,7 +110,7 @@ function SessionRow({
           {session.title || "新对话"}
         </span>
         <span className="session-meta text-fg-subtle mt-1 flex min-w-0 items-center gap-1.5 text-xs">
-          <span className="shrink-0">{SESSION_MODE_LABEL[sessionModeOf(session)]}</span>
+          {modeLabel ? <span className="shrink-0">{modeLabel}</span> : null}
           {status.running ? (
             <span className="text-info inline-flex shrink-0 items-center gap-1">
               <span className="status-dot" data-pulse="true" aria-hidden="true" />
@@ -175,7 +173,9 @@ export function SidebarContent({
   onCopySessionId,
   onOpenInspector,
   onRefreshSessions,
+  sessionModeLabel,
   brandTitle,
+  backToShelfLabel,
   onBackToShelf,
   onClose,
   onNavigate,
@@ -229,11 +229,11 @@ export function SidebarContent({
           新对话
         </Button>
         {onBackToShelf ? (
-          <div data-novel-shelf-entry className="w-full">
+          <div data-shelf-entry className="w-full">
             <Button
               variant="secondary"
               size="md"
-              aria-label="返回书架"
+              aria-label={backToShelfLabel ?? "返回"}
               onClick={() => {
                 onNavigate?.();
                 onBackToShelf();
@@ -241,7 +241,7 @@ export function SidebarContent({
               className="w-full justify-start"
             >
               <BookOpen aria-hidden="true" className="size-4" />
-              <span>返回书架</span>
+              <span>{backToShelfLabel ?? "返回"}</span>
             </Button>
           </div>
         ) : null}
@@ -327,6 +327,7 @@ export function SidebarContent({
                     key={session.id}
                     session={session}
                     active={session.id === activeSessionId}
+                    modeLabel={sessionModeLabel?.(session) ?? null}
                     onSelect={onSelectSession}
                     onDelete={onDeleteSession}
                     onCopyId={onCopySessionId}

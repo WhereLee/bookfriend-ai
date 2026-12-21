@@ -11,9 +11,15 @@ import httpx
 import uvicorn
 
 from bookfriend.harness.llm import LlmRuntime, RetryPolicy, Route, RoutePlan
-from bookfriend.local.config import LocalSettings, ModelEndpoint
+from bookfriend.local.config import (
+    DEFAULT_SHUTDOWN_GRACE_S,
+    LocalSettings,
+    ModelEndpoint,
+)
+from bookfriend.local.features import LocalFeature
 from bookfriend.local.runtime import LocalRuntime
 from bookfriend.local.server import create_app
+from bookfriend.novel_app.feature import build_novel_feature
 from .scripted import RouterAdapter, ScriptedAdapter
 
 
@@ -38,7 +44,8 @@ def local_settings(tmp_path: Path, **overrides: Any) -> LocalSettings:
 
 def make_runtime(
     tmp_path: Path, scripts: Sequence[object] = (), *, router: bool = False,
-    adapter: Any = None, domains: Sequence[Any] = (), **overrides: Any,
+    adapter: Any = None, domains: Sequence[Any] = (),
+    session_policy: Any = None, **overrides: Any,
 ) -> tuple[LocalRuntime, Any]:
     if adapter is None:
         adapter = RouterAdapter() if router else ScriptedAdapter(
@@ -49,8 +56,31 @@ def make_runtime(
     runtime = LocalRuntime(
         local_settings(tmp_path, **overrides), llm=llm,
         route_plan=RoutePlan(routes=(Route("p", "m"),)), domains=tuple(domains),
+        session_policy=session_policy,
     )
     return runtime, adapter
+
+
+def make_novel_runtime(
+    tmp_path: Path, scripts: Sequence[object] = (), *, router: bool = False,
+    adapter: Any = None, extra_domains: Sequence[Any] = (), **overrides: Any,
+) -> tuple[LocalRuntime, Any, LocalFeature]:
+    if adapter is None:
+        adapter = RouterAdapter() if router else ScriptedAdapter(
+            scripts, policy=RetryPolicy(max_retries=0, timeout_max_retries=0)
+        )
+    settings = local_settings(tmp_path, **overrides)
+    feature = build_novel_feature(settings)
+    llm = LlmRuntime()
+    llm.register_adapter(["p"], adapter)
+    runtime = LocalRuntime(
+        settings,
+        llm=llm,
+        route_plan=RoutePlan(routes=(Route("p", "m"),)),
+        domains=(*feature.domains, *extra_domains),
+        session_policy=feature.session_policy,
+    )
+    return runtime, adapter, feature
 
 
 def new_runtime(tmp_path: Path, **overrides: Any) -> LocalRuntime:
@@ -100,10 +130,19 @@ def free_port() -> int:
 
 
 @contextmanager
-def serve(runtime: LocalRuntime) -> Iterator[str]:
+def serve(
+    runtime: LocalRuntime,
+    *,
+    features: Sequence[LocalFeature] = (),
+) -> Iterator[str]:
     port = free_port()
     config = uvicorn.Config(
-        create_app(runtime), host="127.0.0.1", port=port, log_level="warning", access_log=False
+        create_app(runtime, features=features),
+        host="127.0.0.1",
+        port=port,
+        log_level="warning",
+        access_log=False,
+        timeout_graceful_shutdown=DEFAULT_SHUTDOWN_GRACE_S,
     )
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)

@@ -39,6 +39,9 @@ class NovelLibrary:
     def book_meta(self, book_id: str) -> dict[str, Any]:
         return store.book_meta(book_id, self.data_dir)
 
+    def validate_book(self, book_id: str) -> dict[str, Any]:
+        return store.validate_book(book_id, self.data_dir)
+
     def chapters_payload(self, book_id: str) -> dict[str, Any]:
         return store.chapters_payload(book_id, self.data_dir)
 

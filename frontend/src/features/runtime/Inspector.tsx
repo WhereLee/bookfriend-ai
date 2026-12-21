@@ -1,13 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { RefreshCw, Square, X } from "lucide-react";
 
-import type {
-  HealthPayload,
-  JobSummary,
-  SessionMode,
-  SessionView,
-  SubagentSummary,
-} from "@/api/types";
+import type { HealthPayload, JobSummary, SessionView, SubagentSummary } from "@/api/types";
 import { ConfirmDialog } from "@/components/ui/AlertDialog";
 import { Button } from "@/components/ui/Button";
 import { CopyButton } from "@/components/ui/CopyButton";
@@ -35,7 +29,6 @@ import {
   CONNECTION_TONE,
   TONE_TEXT_CLASS,
   inspectorSessionStatus,
-  sessionModeOf,
   type Tone,
 } from "@/lib/sessionState";
 
@@ -43,7 +36,8 @@ export type InspectorTab = "overview" | "subagents" | "jobs";
 
 export interface InspectorPanelProps {
   view: SessionView | null;
-  mode?: SessionMode;
+  showSubagents?: boolean;
+  subagentsEnabled?: boolean;
   health: HealthPayload | null;
   healthLoading: boolean;
   healthError: string | null;
@@ -123,9 +117,17 @@ function OverviewTab({
   onRetryHealth,
   connection,
   sessionId,
+  subagentsEnabled = true,
 }: Pick<
   InspectorPanelProps,
-  "view" | "health" | "healthLoading" | "healthError" | "onRetryHealth" | "connection" | "sessionId"
+  | "view"
+  | "health"
+  | "healthLoading"
+  | "healthError"
+  | "onRetryHealth"
+  | "connection"
+  | "sessionId"
+  | "subagentsEnabled"
 >) {
   const circuit = view?.circuit ?? health?.circuit ?? null;
   const instructions = view?.instructions ?? health?.instructions ?? null;
@@ -221,7 +223,7 @@ function OverviewTab({
                 </DefRow>
                 <DefRow label="创建时间">{formatDateTime(view.createdAt)}</DefRow>
                 <DefRow label="最近更新">{formatDateTime(view.updatedAt)}</DefRow>
-                <DefRow label="状态">{inspectorSessionStatus(view)}</DefRow>
+                <DefRow label="状态">{inspectorSessionStatus(view, { subagentsEnabled })}</DefRow>
               </>
             ) : (
               <DefRow label="会话">
@@ -622,7 +624,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
   const { view, health, activeTab, onTabChange, onClose } = props;
   const subagentCount = view?.subagents.subagents.length ?? 0;
   const jobCount = view?.jobs.jobs.length ?? 0;
-  const showSubagents = (props.mode ?? sessionModeOf(view)) !== "regular";
+  const subagentsEnabled = props.subagentsEnabled ?? true;
+  const showSubagents = (props.showSubagents ?? true) && subagentsEnabled;
   const effectiveTab = !showSubagents && activeTab === "subagents" ? "overview" : activeTab;
 
   return (
@@ -679,6 +682,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
             onRetryHealth={props.onRetryHealth}
             connection={props.connection}
             sessionId={props.sessionId}
+            subagentsEnabled={subagentsEnabled}
           />
         </TabsContent>
         {showSubagents ? (

@@ -42,6 +42,8 @@ ERROR_CATALOG: dict[str, ErrorSpec] = {
     "SESSION_CORRUPT": ErrorSpec(422),
     "SESSION_VERSION_UNSUPPORTED": ErrorSpec(422),
     "BOOK_NOT_FOUND": ErrorSpec(404),
+    "NOT_FOUND": ErrorSpec(404),
+    "METHOD_NOT_ALLOWED": ErrorSpec(405),
     "HOST_NOT_ALLOWED": ErrorSpec(421),
     "CROSS_SITE_BLOCKED": ErrorSpec(403),
     "ORIGIN_NOT_ALLOWED": ErrorSpec(403),

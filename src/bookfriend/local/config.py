@@ -50,22 +50,11 @@ DEFAULT_MAX_BODY_BYTES = 8 * 1024 * 1024
 DEFAULT_SSE_QUEUE_MAX_EVENTS = 1024
 DEFAULT_SSE_HEARTBEAT_S = 10.0
 DEFAULT_SSE_POLL_S = 0.05
+DEFAULT_SHUTDOWN_GRACE_S = 5.0
 DEFAULT_SUBAGENT_MAX_ACTIVE = 8
 DEFAULT_SUBAGENT_MAX_DEPTH = 1
 DEFAULT_SUBAGENT_MAX_ACTIVE_TOTAL = 64
 SUBAGENT_RESULT_PREVIEW_CHARS = 400
-REGULAR_HIDDEN_TOOL_NAMES = frozenset(
-    {
-        "subagent",
-        "send_message",
-        "list_agents",
-        "interrupt_agent",
-        "wait_agent",
-        "job_output",
-        "job_list",
-        "job_kill",
-    }
-)
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 _ROOT = Path(__file__).resolve().parents[3]
@@ -784,13 +773,13 @@ def _fallback_from_env(env: Mapping[str, str]) -> ModelEndpoint | None:
 
 __all__ = [
     "DEFAULT_MAX_BODY_BYTES",
+    "DEFAULT_SHUTDOWN_GRACE_S",
     "DEFAULT_SSE_HEARTBEAT_S",
     "DEFAULT_SSE_POLL_S",
     "DEFAULT_SSE_QUEUE_MAX_EVENTS",
     "DEFAULT_SYSTEM_PROMPT",
     "EffectiveModelProfile",
     "LOOPBACK_HOSTS",
-    "REGULAR_HIDDEN_TOOL_NAMES",
     "SUBAGENT_RESULT_PREVIEW_CHARS",
     "LocalSettings",
     "ModelEndpoint",

@@ -12,6 +12,20 @@ const localPython =
     : resolve("../.venv/bin/python");
 const python = process.env.PYTHON ?? (existsSync(localPython) ? localPython : "python");
 const dataDir = process.env.E2E_DATA_DIR ?? join(tmpdir(), "bookfriend-e2e-data");
+const requestedBrowser = (
+  process.env.PLAYWRIGHT_BROWSER ?? (process.env.PLAYWRIGHT_CHANNEL ? "chromium" : "chrome")
+).toLowerCase();
+const browserUse =
+  requestedBrowser === "firefox" || requestedBrowser === "webkit"
+    ? { browserName: requestedBrowser as "firefox" | "webkit" }
+    : {
+        channel:
+          requestedBrowser === "chrome" ? "chrome" : (process.env.PLAYWRIGHT_CHANNEL ?? "chromium"),
+      };
+const clipboardPermissions =
+  requestedBrowser === "firefox" || requestedBrowser === "webkit"
+    ? []
+    : (["clipboard-read", "clipboard-write"] as const);
 
 export default defineConfig({
   testDir: "./e2e",
@@ -28,11 +42,11 @@ export default defineConfig({
   outputDir: "test-results",
   use: {
     baseURL,
-    channel: process.env.PLAYWRIGHT_CHANNEL ?? "chrome",
+    ...browserUse,
     headless: true,
     colorScheme: "dark",
     locale: "zh-CN",
-    permissions: ["clipboard-read", "clipboard-write"],
+    permissions: [...clipboardPermissions],
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     video: "off",

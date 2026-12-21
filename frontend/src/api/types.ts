@@ -1,5 +1,4 @@
 export type SessionStatus = "idle" | "running";
-export type SessionMode = "regular" | "research";
 
 export type MessageRole = "user" | "assistant" | "tool" | "system" | "developer" | string;
 
@@ -235,8 +234,6 @@ export interface SubagentsInfo {
 export interface SessionSummary {
   id: string;
   title: string;
-  bookId?: string | null;
-  mode: SessionMode;
   createdAt: number;
   updatedAt: number;
   eventCount: number;
@@ -247,8 +244,6 @@ export interface SessionSummary {
 export interface SessionView {
   id: string;
   title: string;
-  bookId?: string | null;
-  mode: SessionMode;
   createdAt: number;
   updatedAt: number;
   status: SessionStatus;
@@ -486,5 +481,6 @@ export interface ApiErrorEnvelope {
     code?: string;
     message?: string;
     retryable?: boolean;
+    prompt?: string;
   };
 }

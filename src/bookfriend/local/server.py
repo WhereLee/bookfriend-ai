@@ -3,17 +3,25 @@ from __future__ import annotations
 import asyncio
 import json
 import queue
+import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, AsyncIterator, Mapping
+from typing import Any, AsyncIterator, Mapping, Sequence
 from urllib.parse import urlsplit
 
+import uvicorn
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import (
+    http_exception_handler as _default_http_exception_handler,
+)
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from ..harness.domain import DomainPack
 from ..harness.session.types import (
     CorruptSessionError,
     SessionAlreadyOwnedError,
@@ -21,8 +29,6 @@ from ..harness.session.types import (
     SessionValidationError,
     UnsupportedSessionVersionError,
 )
-from ..novel.errors import NovelError
-from ..novel.service import NovelLibrary
 from .config import LocalSettings, LOOPBACK_HOSTS
 from .errors import (
     LocalError,
@@ -31,22 +37,22 @@ from .errors import (
     http_error_envelope,
     sse_error_payload,
 )
-from .novel_api import (
-    UPLOAD_BODY_LIMIT_BYTES,
-    UPLOAD_PATH,
-    create_novel_router,
-)
-from .novel_domain import create_novel_domain
-from .novel_mode import DEFAULT_NOVEL_MODE, normalize_novel_mode
+from .features import LocalFeature, SessionPolicy
 from .runtime import LocalRuntime, view_derived_fields
 
 WEB_DIR = Path(__file__).with_name("web")
+_NOVEL_API_PREFIX = "/api/novel"
+_NOVEL_ROUTE_ERRORS: dict[int, tuple[str, str]] = {
+    404: ("NOT_FOUND", "接口不存在。"),
+    405: ("METHOD_NOT_ALLOWED", "接口不支持该请求方法。"),
+}
 
 
 class CreateSessionRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     title: str = ""
-    bookId: str | None = None
-    mode: str | None = None
+    metadata: dict[str, Any] | None = None
 
 
 class SendMessageRequest(BaseModel):
@@ -73,6 +79,83 @@ def _json_error(code: str, message: str) -> JSONResponse:
         status_code=error_spec(code).http_status,
         content=http_error_envelope(code, message),
     )
+
+
+def _json_values_differ(left: Any, right: Any) -> bool:
+    try:
+        return json.dumps(
+            left,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ) != json.dumps(
+            right,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+    except (TypeError, ValueError):
+        return True
+
+
+def request_shutdown(app: Any) -> None:
+    seen: set[int] = set()
+    current = app
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        state = getattr(current, "state", None)
+        event = getattr(state, "shutdown_event", None)
+        if isinstance(event, threading.Event):
+            event.set()
+            return
+        current = getattr(current, "app", None)
+
+
+class LocalServer(uvicorn.Server):
+    async def shutdown(self, sockets: Any = None) -> None:
+        request_shutdown(
+            getattr(self.config, "loaded_app", None)
+            or self.config.app
+        )
+        await super().shutdown(sockets=sockets)
+
+
+def _install_shutdown_signals(shutdown: threading.Event) -> Any:
+    if threading.current_thread() is not threading.main_thread():
+        return lambda: None
+    import signal
+
+    previous: dict[int, Any] = {}
+
+    def handler(signum: int, frame: Any) -> None:
+        shutdown.set()
+        prior = previous.get(signum)
+        if callable(prior):
+            prior(signum, frame)
+
+    for name in ("SIGINT", "SIGTERM"):
+        signum = getattr(signal, name, None)
+        if signum is None:
+            continue
+        try:
+            current = signal.getsignal(signum)
+            if not callable(current):
+                continue
+            signal.signal(signum, handler)
+            previous[signum] = current
+        except (OSError, ValueError):
+            continue
+
+    def restore() -> None:
+        for signum, current in previous.items():
+            try:
+                signal.signal(signum, current)
+            except (OSError, ValueError):
+                continue
+
+    return restore
 
 
 def _header(scope: dict[str, Any], name: str) -> str | None:
@@ -103,10 +186,11 @@ def _hostname(value: str) -> str:
 def _port(value: str, scheme: str) -> int | None:
     try:
         parsed = urlsplit(value)
+        parsed_port = parsed.port
     except ValueError:
         return None
-    if parsed.port is not None:
-        return parsed.port
+    if parsed_port is not None:
+        return parsed_port
     if scheme == "https":
         return 443
     if scheme == "http":
@@ -114,12 +198,41 @@ def _port(value: str, scheme: str) -> int | None:
     return None
 
 
+def _valid_host_header(value: str) -> bool:
+    host = value.strip()
+    if (
+        not host
+        or host != value
+        or any(char in host for char in "@/\\?#")
+        or any(char.isspace() for char in host)
+    ):
+        return False
+    if host.startswith("["):
+        end = host.find("]")
+        if end <= 0:
+            return False
+        rest = host[end + 1 :]
+        if not rest:
+            return True
+        return (
+            rest.startswith(":")
+            and rest[1:].isdigit()
+            and 0 <= int(rest[1:]) <= 65535
+        )
+    if host.count(":") > 1:
+        return False
+    if ":" in host:
+        name, port = host.rsplit(":", 1)
+        return bool(name) and port.isdigit() and 0 <= int(port) <= 65535
+    return True
+
+
 def _is_cross_site_document_navigation(scope: dict[str, Any]) -> bool:
     method = str(scope.get("method", "GET")).upper()
     if method not in {"GET", "HEAD"}:
         return False
     path = str(scope.get("path", "/"))
-    if path == "/api" or path.startswith("/api/"):
+    if path != "/":
         return False
     mode = (_header(scope, "sec-fetch-mode") or "").strip().lower()
     dest = (_header(scope, "sec-fetch-dest") or "").strip().lower()
@@ -172,7 +285,11 @@ class _SecurityMiddleware:
             await self.app(scope, receive, send)
             return
         host_header = _header(scope, "host")
-        if not host_header or _hostname(host_header) not in self.allowed_hosts:
+        if (
+            not host_header
+            or not _valid_host_header(host_header)
+            or _hostname(host_header) not in self.allowed_hosts
+        ):
             await self._reject(
                 send,
                 "HOST_NOT_ALLOWED",
@@ -202,6 +319,11 @@ class _SecurityMiddleware:
                 or parsed.scheme not in {"http", "https"}
                 or parsed.hostname is None
                 or parsed.hostname.lower() not in self.allowed_hosts
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
             ):
                 await self._reject(
                     send,
@@ -257,43 +379,198 @@ class _SecurityMiddleware:
         await self.app(scope, replay_receive, send)
 
 
+def _route_keys(router: Any) -> list[tuple[str, str]]:
+    keys: list[tuple[str, str]] = []
+    for route in getattr(router, "routes", ()):
+        path = getattr(route, "path", None)
+        if not isinstance(path, str) or not path:
+            raise ValueError("feature router contains a route without a path")
+        methods = getattr(route, "methods", None)
+        if methods:
+            for method in methods:
+                keys.append((str(method).upper(), path))
+        else:
+            keys.append(("*", path))
+    return keys
+
+
+def _prepare_features(
+    features: Sequence[LocalFeature],
+) -> tuple[
+    list[LocalFeature],
+    list[DomainPack],
+    list[Any],
+    dict[str, int],
+    SessionPolicy | None,
+]:
+    feature_list: list[LocalFeature] = []
+    domains: list[DomainPack] = []
+    routers: list[Any] = []
+    overrides: dict[str, int] = {}
+    policy: SessionPolicy | None = None
+    names: set[str] = set()
+    domain_ids: set[str] = set()
+    route_keys: set[tuple[str, str]] = set()
+    for feature in features or ():
+        if not isinstance(feature, LocalFeature):
+            raise ValueError("features must contain LocalFeature values")
+        if not isinstance(feature.name, str) or not feature.name.strip():
+            raise ValueError("feature name must be a non-empty string")
+        if feature.name in names:
+            raise ValueError(f"duplicate feature name: {feature.name}")
+        names.add(feature.name)
+        feature_list.append(feature)
+        for domain in feature.domains:
+            if not isinstance(domain, DomainPack):
+                raise ValueError(
+                    f"feature {feature.name!r} domains must be DomainPack values"
+                )
+            if not isinstance(domain.id, str) or not domain.id:
+                raise ValueError(
+                    f"feature {feature.name!r} has an invalid domain id"
+                )
+            if domain.id in domain_ids:
+                raise ValueError(f"duplicate domain id: {domain.id}")
+            domain_ids.add(domain.id)
+            domains.append(domain)
+        for router in feature.routers:
+            if router is None or not hasattr(router, "routes"):
+                raise ValueError(
+                    f"feature {feature.name!r} routers must be APIRouter values"
+                )
+            for key in _route_keys(router):
+                if key in route_keys:
+                    raise ValueError(
+                        f"duplicate feature route: {key[0]} {key[1]}"
+                    )
+                route_keys.add(key)
+            routers.append(router)
+        if feature.session_policy is not None:
+            if policy is not None:
+                raise ValueError("multiple session policies are not supported")
+            policy = feature.session_policy
+        if not isinstance(feature.body_limit_overrides, Mapping):
+            raise ValueError(
+                f"feature {feature.name!r} body_limit_overrides must be a mapping"
+            )
+        for path, limit in feature.body_limit_overrides.items():
+            if not isinstance(path, str) or not path:
+                raise ValueError(
+                    f"feature {feature.name!r} has an invalid body limit path"
+                )
+            if (
+                isinstance(limit, bool)
+                or not isinstance(limit, int)
+                or limit <= 0
+            ):
+                raise ValueError(
+                    f"feature {feature.name!r} has an invalid body limit for {path}"
+                )
+            if path in overrides:
+                raise ValueError(f"duplicate body limit override for {path}")
+            overrides[path] = limit
+    return feature_list, domains, routers, overrides, policy
+
+
 def create_app(
     runtime: LocalRuntime | None = None,
     settings: LocalSettings | None = None,
+    features: Sequence[LocalFeature] = (),
 ) -> FastAPI:
-    settings = settings or (runtime.settings if runtime else LocalSettings.from_env())
-    library = NovelLibrary(settings.data_dir)
-    runtime = runtime or LocalRuntime(
-        settings,
-        domains=(
-            create_novel_domain(
-                library,
-                orchestration_enabled=settings.subagents_enabled,
-            ),
-        ),
+    _feature_list, domains, routers, overrides, policy = _prepare_features(
+        features
     )
+    owned_runtime = runtime is None
+    if runtime is not None:
+        if not isinstance(runtime, LocalRuntime):
+            raise ValueError("runtime must be a LocalRuntime instance")
+        if settings is not None and settings != runtime.settings:
+            raise ValueError("settings must match runtime.settings")
+        effective_settings = runtime.settings
+        for domain in domains:
+            bound = runtime._domains.get(domain.id)
+            if bound is not domain:
+                raise ValueError(
+                    f"runtime does not have feature domain {domain.id!r} bound"
+                )
+        if policy is not None and runtime._session_policy is not policy:
+            raise ValueError(
+                "runtime session policy does not match feature policy"
+            )
+    else:
+        effective_settings = settings or LocalSettings.from_env()
+        runtime = LocalRuntime(
+            effective_settings,
+            domains=tuple(domains),
+            session_policy=policy,
+        )
+    shutdown = threading.Event()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        yield
-        runtime.close()
+        restore_signals = _install_shutdown_signals(shutdown)
+        try:
+            yield
+        finally:
+            restore_signals()
+            shutdown.set()
+            runtime.close()
 
     app = FastAPI(
         title="Local Harness",
         version="0.3.0",
         lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
     )
     app.state.runtime = runtime
+    app.state.shutdown_event = shutdown
     app.add_middleware(
         _SecurityMiddleware,
-        settings=settings,
-        body_limit_overrides={UPLOAD_PATH: UPLOAD_BODY_LIMIT_BYTES},
+        settings=effective_settings,
+        body_limit_overrides=overrides,
     )
-    app.include_router(create_novel_router(library))
 
     @app.exception_handler(LocalError)
     async def local_error_handler(_request: Request, exc: LocalError) -> JSONResponse:
         return _json_error(exc.code, str(exc))
+
+    @app.exception_handler(RequestValidationError)
+    async def request_validation_handler(
+        _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        errors = exc.errors()
+        first = errors[0] if errors else {}
+        location = ".".join(str(part) for part in first.get("loc", ()))
+        reason = first.get("msg") or "invalid request"
+        message = f"{location}: {reason}" if location else str(reason)
+        return _json_error("INVALID_REQUEST", message)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def route_error_handler(
+        request: Request, exc: StarletteHTTPException
+    ) -> Response:
+        path = request.url.path
+        novel_error = _NOVEL_ROUTE_ERRORS.get(exc.status_code)
+        if novel_error is not None and (
+            path == _NOVEL_API_PREFIX
+            or path.startswith(f"{_NOVEL_API_PREFIX}/")
+        ):
+            code, message = novel_error
+            return JSONResponse(
+                status_code=exc.status_code,
+                content={
+                    "detail": message,
+                    "error": {
+                        "code": code,
+                        "message": message,
+                        "retryable": False,
+                    },
+                },
+                headers=exc.headers,
+            )
+        return await _default_http_exception_handler(request, exc)
 
     @app.exception_handler(SessionNotFoundError)
     async def not_found_handler(
@@ -328,7 +605,11 @@ def create_app(
     @app.get("/api/health")
     def health() -> dict:
         profile = runtime.effective_profile
-        route = profile.routes[0] if profile is not None else settings.primary
+        route = (
+            profile.routes[0]
+            if profile is not None
+            else effective_settings.primary
+        )
         routes = []
         for endpoint in profile.routes if profile is not None else ():
             routes.append(
@@ -341,7 +622,7 @@ def create_app(
                 }
             )
         derived = view_derived_fields(
-            settings,
+            effective_settings,
             profile,
             model_configured=runtime.model_configured,
             fallback_to_primary=True,
@@ -361,8 +642,8 @@ def create_app(
             "compactRetainTokens": derived["compactRetainTokens"],
             "compactSummaryMaxTokens": derived["compactSummaryMaxTokens"],
             "headroomTokens": derived["headroomTokens"],
-            "maxParallelTools": settings.max_parallel_tools,
-            "maxBodyBytes": settings.max_body_bytes,
+            "maxParallelTools": effective_settings.max_parallel_tools,
+            "maxBodyBytes": effective_settings.max_body_bytes,
             "instructions": runtime.instructions_info(),
             "circuit": runtime.circuit_metrics(),
             "approval": {
@@ -379,24 +660,18 @@ def create_app(
     @app.post("/api/sessions", status_code=201)
     def create_session(body: CreateSessionRequest | None = None) -> dict:
         title = body.title if body is not None else ""
-        book_id: str | None = None
-        if body is not None and body.bookId is not None:
-            raw = body.bookId.strip()
-            if raw:
-                try:
-                    library.book_meta(raw)
-                except NovelError as exc:
-                    if exc.code == "BOOK_NOT_FOUND":
-                        raise LocalError(exc.message, code="BOOK_NOT_FOUND") from exc
-                    raise LocalValidationError(exc.message) from exc
-                book_id = raw
-        mode = DEFAULT_NOVEL_MODE
-        if body is not None and body.mode is not None and body.mode.strip():
-            normalized_mode = normalize_novel_mode(body.mode)
-            if normalized_mode is None:
-                raise LocalValidationError("mode must be regular or research")
-            mode = normalized_mode
-        return runtime.create_session(title, book_id=book_id, mode=mode)
+        metadata: dict[str, Any] = {}
+        if body is not None:
+            if body.metadata is not None:
+                metadata = dict(body.metadata)
+            extras = body.model_extra or {}
+            for key, value in extras.items():
+                if key in metadata and _json_values_differ(metadata[key], value):
+                    raise LocalValidationError(
+                        f"conflicting values for metadata field: {key}"
+                    )
+                metadata.setdefault(key, value)
+        return runtime.create_session(title, metadata=metadata)
 
     @app.get("/api/sessions/{session_id}")
     def get_session(session_id: str) -> dict:
@@ -471,6 +746,9 @@ def create_app(
                 yield _sse({"type": "snapshot", **snapshot})
                 last_ping = time.monotonic()
                 while True:
+                    if shutdown.is_set():
+                        yield _sse({"type": "closed"})
+                        break
                     if subscriber.overflow:
                         yield _sse(
                             sse_error_payload(
@@ -488,11 +766,11 @@ def create_app(
                     except queue.Empty:
                         if (
                             time.monotonic() - last_ping
-                            >= settings.sse_heartbeat_s
+                            >= effective_settings.sse_heartbeat_s
                         ):
                             yield ": ping\n\n"
                             last_ping = time.monotonic()
-                        await asyncio.sleep(settings.sse_poll_s)
+                        await asyncio.sleep(effective_settings.sse_poll_s)
                         continue
                     if (
                         payload.get("type") != "closed"
@@ -538,7 +816,31 @@ def create_app(
                 "message": "web frontend not installed",
             }
 
+    existing_keys: set[tuple[str, str]] = set()
+    for route in app.routes:
+        path = getattr(route, "path", None)
+        if not isinstance(path, str) or not path:
+            continue
+        methods = getattr(route, "methods", None)
+        if methods:
+            for method in methods:
+                existing_keys.add((str(method).upper(), path))
+        else:
+            existing_keys.add(("*", path))
+    for router in routers:
+        for key in _route_keys(router):
+            if key in existing_keys:
+                if owned_runtime:
+                    runtime.close()
+                raise ValueError(
+                    f"feature route conflicts with application route: "
+                    f"{key[0]} {key[1]}"
+                )
+            existing_keys.add(key)
+    for router in routers:
+        app.include_router(router)
+
     return app
 
 
-__all__ = ["create_app"]
+__all__ = ["LocalServer", "create_app", "request_shutdown"]

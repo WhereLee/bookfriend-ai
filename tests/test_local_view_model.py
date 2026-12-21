@@ -14,7 +14,7 @@ from support.scripted import text_script
 
 BASE = "http://127.0.0.1:8000"
 VIEW_KEYS = {
-    "id", "title", "mode", "status", "messages", "presentations", "usage", "contextTokens",
+    "id", "title", "status", "messages", "presentations", "usage", "contextTokens",
     "contextWindow", "compactEnabled", "compactThresholdTokens", "compactRetainTokens",
     "compactSummaryMaxTokens", "headroomTokens", "modelConfigured", "needsResume",
     "pendingInputs", "pendingApprovals", "liveText", "interruptedDraft", "jobs",

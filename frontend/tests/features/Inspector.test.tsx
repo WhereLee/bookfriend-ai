@@ -102,13 +102,23 @@ describe("Inspector and SubagentDialog", () => {
     const rendered = render(
       <StatefulInspector
         {...inspectorProps({
-          view: makeView({ mode: "regular" }),
-          mode: "regular",
+          view: makeView(),
+          showSubagents: false,
+          subagentsEnabled: false,
         })}
       />,
     );
     expect(rendered.queryByRole("tab", { name: /子代理/ })).toBeNull();
     expect(rendered.getByRole("tab", { name: /任务/ })).toBeInTheDocument();
+    rendered.rerender(
+      <StatefulInspector
+        {...inspectorProps({
+          view: makeView(),
+          subagentsEnabled: false,
+        })}
+      />,
+    );
+    expect(rendered.queryByRole("tab", { name: /子代理/ })).toBeNull();
   });
   it("shows health errors with retry; SubagentDialog loads/refreshes/closes and retries errors", async () => {
     const user = userEvent.setup();
