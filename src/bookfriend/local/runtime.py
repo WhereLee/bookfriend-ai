@@ -90,6 +90,7 @@ from .config import (
     EffectiveModelProfile,
     LocalSettings,
     ModelEndpoint,
+    SUBAGENT_RESULT_PREVIEW_CHARS,
     UNTRUSTED_CONTENT_SECTION,
 )
 from .errors import (
@@ -384,6 +385,7 @@ class LocalRuntime:
         self._data_version = 0
         self._list_cache_version = -1
         self._list_cache: list[dict[str, Any]] = []
+        self._subagent_summary_cache: dict[str, dict[str, Any]] = {}
         self.approval_broker = LocalApprovalBroker(self._publish)
         self._approval = approval or self.approval_broker
         self._pre_execute = pre_execute
@@ -551,6 +553,8 @@ class LocalRuntime:
         parent_id = getattr(session.header, "parent_session", None)
         if not isinstance(parent_id, str) or not parent_id:
             return
+        with self._lock:
+            self._subagent_summary_cache.pop(session.id, None)
 
         def listener(
             events: list[Any],
@@ -578,6 +582,15 @@ class LocalRuntime:
         child_id: str,
         events: list[Any],
     ) -> None:
+        summary_types = {
+            "subagent/start",
+            "subagent/end",
+            "assistant/message",
+            "turn/end",
+        }
+        if any(event.type in summary_types for event in events):
+            with self._lock:
+                self._subagent_summary_cache.pop(child_id, None)
         milestones = {
             "subagent/start",
             "subagent/end",
@@ -944,34 +957,15 @@ class LocalRuntime:
             )
         return entries
 
-    def _subagent_summary(
-        self, parent_id: str, entry: dict[str, Any]
+    def _summarize_child_events(
+        self, events: Sequence[Any]
     ) -> dict[str, Any]:
-        child_id = entry["childId"]
-        info: dict[str, Any] = {
-            **entry,
-            "parentSessionId": parent_id,
-            "status": "missing",
-            "startedAt": None,
-            "endedAt": None,
-            "stopReason": None,
-            "diagnostic": None,
-            "interrupted": False,
-            "resultText": "",
-        }
-        try:
-            handle = self.persistence.open(child_id, access="read")
-        except Exception:
-            return info
-        try:
-            events = list(handle.session.events)
-        finally:
-            handle.close()
         status = "unknown"
         started_at = None
         ended_at = None
         stop_reason = None
         diagnostic = None
+        interrupted = False
         last_text = ""
         for event in events:
             data = event.data
@@ -1000,16 +994,88 @@ class LocalRuntime:
             elif event.type == "turn/end":
                 reason = data.get("reason")
                 if isinstance(reason, dict) and reason.get("kind") == "interrupted":
-                    info["interrupted"] = True
-        info.update(
-            status=status,
-            startedAt=started_at,
-            endedAt=ended_at,
-            stopReason=stop_reason,
-            diagnostic=diagnostic,
-            resultText=last_text,
+                    interrupted = True
+        return {
+            "status": status,
+            "startedAt": started_at,
+            "endedAt": ended_at,
+            "stopReason": stop_reason,
+            "diagnostic": diagnostic,
+            "interrupted": interrupted,
+            "resultText": last_text,
+        }
+
+    def _missing_child_summary(self) -> dict[str, Any]:
+        return {
+            "status": "missing",
+            "startedAt": None,
+            "endedAt": None,
+            "stopReason": None,
+            "diagnostic": None,
+            "interrupted": False,
+            "resultText": "",
+        }
+
+    def _subagent_result_preview(self, text: str) -> str:
+        limit = SUBAGENT_RESULT_PREVIEW_CHARS
+        if len(text) <= limit:
+            return text
+        return text[: limit - 1].rstrip() + "…"
+
+    def _summary_payload(
+        self,
+        parent_id: str,
+        entry: dict[str, Any],
+        fields: dict[str, Any],
+        *,
+        full_result: bool,
+    ) -> dict[str, Any]:
+        result_text = fields["resultText"]
+        return {
+            **entry,
+            "parentSessionId": parent_id,
+            "status": fields["status"],
+            "startedAt": fields["startedAt"],
+            "endedAt": fields["endedAt"],
+            "stopReason": fields["stopReason"],
+            "diagnostic": fields["diagnostic"],
+            "interrupted": fields["interrupted"],
+            "resultText": (
+                result_text
+                if full_result
+                else self._subagent_result_preview(result_text)
+            ),
+        }
+
+    def _subagent_summary(
+        self,
+        parent_id: str,
+        entry: dict[str, Any],
+        *,
+        full_result: bool = False,
+    ) -> dict[str, Any]:
+        child_id = entry["childId"]
+        with self._lock:
+            fields = self._subagent_summary_cache.get(child_id)
+        if fields is None:
+            try:
+                handle = self.persistence.open(child_id, access="read")
+            except Exception:
+                return self._summary_payload(
+                    parent_id,
+                    entry,
+                    self._missing_child_summary(),
+                    full_result=full_result,
+                )
+            try:
+                fields = self._summarize_child_events(handle.session.events)
+            finally:
+                handle.close()
+            with self._lock:
+                self._subagent_summary_cache[child_id] = fields
+        return self._summary_payload(
+            parent_id, entry, fields, full_result=full_result
         )
-        return info
 
     def subagents_info(
         self,
@@ -1119,7 +1185,12 @@ class LocalRuntime:
             ) from exc
         try:
             session = handle.session
-            summary = self._subagent_summary(parent_id, entry)
+            summary = self._summary_payload(
+                parent_id,
+                entry,
+                self._summarize_child_events(session.events),
+                full_result=True,
+            )
             return {
                 "childId": child_id,
                 "parentSessionId": parent_id,
@@ -1501,6 +1572,7 @@ class LocalRuntime:
             self._states.clear()
             subscriber_buses = list(self._subscribers.values())
             self._subscribers.clear()
+            self._subagent_summary_cache.clear()
             self._data_version += 1
             self._list_cache_version = -1
         for subscribers in subscriber_buses:

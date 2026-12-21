@@ -53,6 +53,7 @@ DEFAULT_SSE_POLL_S = 0.05
 DEFAULT_SUBAGENT_MAX_ACTIVE = 8
 DEFAULT_SUBAGENT_MAX_DEPTH = 1
 DEFAULT_SUBAGENT_MAX_ACTIVE_TOTAL = 64
+SUBAGENT_RESULT_PREVIEW_CHARS = 400
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 _ROOT = Path(__file__).resolve().parents[3]
@@ -777,6 +778,7 @@ __all__ = [
     "DEFAULT_SYSTEM_PROMPT",
     "EffectiveModelProfile",
     "LOOPBACK_HOSTS",
+    "SUBAGENT_RESULT_PREVIEW_CHARS",
     "LocalSettings",
     "ModelEndpoint",
     "load_env",

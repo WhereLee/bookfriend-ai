@@ -252,3 +252,10 @@ E2E 本地默认使用系统 Chrome；如使用 Playwright Chromium/CI 等价方
   - 边界：单次结果，模型输出有随机性；未等待完整子代理调查，不评价最终答案质量。
 - **方案 B 完整一轮试跑（真实 MiMo，隔离副本）**：试跑 1（5 个子代理）`7.51s` 首个工具 live 帧、`51.94s` 首个 `assistant/message`（参数 318/296/353/300/350，共 1617），540s 时仍有 2 路运行；试跑 2（4 个子代理）`46.9s` 首个 `assistant/message`（347/357/328/371，共 1403），600s 时仍有 2 路运行（各 30+ 次工具调用）。两次都无工具调用前计划句。判断：保留 B；完整一轮瓶颈在子代理调查深度，后续单独优化。
 - **方案 B 完整质量 A/B 对比（真实 MiMo，同一问题，隔离副本，A=`9b06f57` vs B=`62c23d0`）**：问题为“江南七怪和洪七公分别给郭靖带来什么帮助、哪方更关键”。A：571.86s、`subagent` 参数 524/529、父会话 14 次调用/usage 475553、最终 3682 字、46 处行号引用覆盖 19 章；B：866.33s、参数 367/368、父会话 7 次调用/usage 143739、最终 4312 字、47 处引用覆盖 14 章；两版子代理均 2 路完成、0 工具错误，结论一致（武功成长看洪七公、成人成侠看七怪，总体倾向七怪，均标注马钰内功）。质量上未见 B 下降：B 结论先行、对比表与纠偏更好；A 独立 `read_chapter` 抽查更多、章节覆盖更广；整体持平，保留 B。单题单次非盲评；B 总耗时更长来自洪七公子代理（729.7s，输出 24124 tokens、推理 17849 tokens，单轮调用间隔 79/85/171s），A 的两个子代理为 373.3s/414.7s（推理 6581/5942 tokens），父会话本身 B 更快更省。
+
+
+### A.5 方案 C：子代理摘要缓存与快照瘦身验证（2026-12-22）
+
+- 实现：`LocalRuntime` 增加子代理摘要缓存（按 child 失效，`tool/call`/`tool/result` 等非摘要事件不失效）；列表快照 `resultText` 截断为 `SUBAGENT_RESULT_PREVIEW_CHARS=400` 预览，详情接口返回完整 `run.resultText`；`get_subagent` 复用已打开 child session 事件；前端 `subagent_event` 仅摘要相关事件触发父快照刷新。
+- 自动测试：`tests/test_local_orchestration.py::test_subagent_summary_cache_preview_and_full_detail`（预览长度/省略号、详情完整、缓存命中 0 次 child open、摘要事件失效后 1 次 open）；`frontend/tests/lib/stream.test.ts` 覆盖 `subagentSummaryChanged` 的摘要/非摘要事件分类；后端全量与前端 lint/typecheck/format/E2E 回归通过。
+- 实测数据：基于真实质量对比持久化数据（父会话 + 2 个子代理、子会话约 1MB/2200 事件），子代理结果文本由 `12754` 字符降为预览合计 `800` 字符；预热后连续 `get_session` 耗时 `0.05–0.15ms`，对子代理 JSONL 打开次数 `0`；完整结果通过 `GET /api/sessions/{id}/subagents/{child_id}` 仍完整可取。

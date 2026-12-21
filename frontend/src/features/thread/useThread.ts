@@ -6,7 +6,7 @@ import type { ApprovalDecision, ServerStreamMessage, SessionView } from "@/api/t
 import { useToast } from "@/components/ui/Toast";
 import { EVENT_REFRESH_MS, SSE_RECONNECT_BASE_MS, SSE_RECONNECT_MAX_MS } from "@/lib/constants";
 
-import { eventEffects, parseStreamMessage } from "./stream";
+import { eventEffects, parseStreamMessage, subagentSummaryChanged } from "./stream";
 import {
   initialThreadState,
   threadReducer,
@@ -292,7 +292,7 @@ export function useThread(sessionId: string | null): ThreadController {
               queryKey: ["subagent", activeSession, message.childId],
             });
           }
-          scheduleRefresh(40);
+          if (subagentSummaryChanged(message.eventTypes)) scheduleRefresh(40);
           return;
         }
         case "error": {

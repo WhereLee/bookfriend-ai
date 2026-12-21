@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventEffects, parseStreamMessage } from "@/features/thread/stream";
+import { eventEffects, parseStreamMessage, subagentSummaryChanged } from "@/features/thread/stream";
 describe("stream protocol", () => {
   it("parses known frames and rejects malformed or unknown payloads", () => {
     expect(parseStreamMessage('{"type":"status","status":"running"}')).toEqual({
@@ -22,5 +22,14 @@ describe("stream protocol", () => {
     expect(eventEffects("tool/result")).toEqual({ refresh: true, clearLive: false });
     expect(eventEffects("assistant/stream")).toEqual({ refresh: false, clearLive: false });
     expect(eventEffects("step/start")).toEqual({ refresh: false, clearLive: false });
+  });
+  it("only refreshes the parent snapshot for summary-affecting subagent events", () => {
+    expect(subagentSummaryChanged(["session"])).toBe(true);
+    expect(subagentSummaryChanged(["subagent/start"])).toBe(true);
+    expect(subagentSummaryChanged(["assistant/message"])).toBe(true);
+    expect(subagentSummaryChanged(["turn/end", "tool/result"])).toBe(true);
+    expect(subagentSummaryChanged(["tool/call", "tool/result"])).toBe(false);
+    expect(subagentSummaryChanged(["turn/start"])).toBe(false);
+    expect(subagentSummaryChanged(undefined)).toBe(false);
   });
 });

@@ -389,3 +389,79 @@ def test_brief_delegation_prompt_and_subagent_tool_are_enabled(tmp_path: Path) -
         assert "Keep description short" in runtime_tool.description
     finally:
         runtime.close()
+
+
+def test_subagent_summary_cache_preview_and_full_detail(tmp_path: Path) -> None:
+    from bookfriend.local.config import SUBAGENT_RESULT_PREVIEW_CHARS
+
+    runtime, adapter = make_runtime(
+        tmp_path, router=True, jobs_enabled=False, subagents_enabled=True
+    )
+    try:
+        parent_id = runtime.create_session()["id"]
+        long_result = "长结论" * 200
+        adapter.add(
+            parent_id,
+            tool_script(
+                "call-sub",
+                "subagent",
+                json.dumps({"description": "long result", "prompt": "find"}),
+            ),
+            text_script("started"),
+            text_script("parent final"),
+            text_script("notice handled"),
+        )
+        adapter.add_any(text_script(long_result))
+        runtime.submit(parent_id, "delegate")
+        view = wait_view(
+            runtime,
+            parent_id,
+            lambda item: bool(item["subagents"]["subagents"])
+            and item["subagents"]["subagents"][0]["status"] == "completed"
+            and bool(item["subagents"]["subagents"][0]["resultText"]),
+            timeout=8.0,
+        )
+        child = view["subagents"]["subagents"][0]
+        child_id = child["childId"]
+        assert len(child["resultText"]) == SUBAGENT_RESULT_PREVIEW_CHARS
+        assert child["resultText"].endswith("…")
+
+        detail = runtime.get_subagent(parent_id, child_id)
+        assert detail["run"]["resultText"] == long_result
+
+        original_open = runtime.persistence.open
+        child_opens: list[str] = []
+
+        def counting_open(session_id: str, *, access: str = "read"):
+            if session_id == child_id:
+                child_opens.append(session_id)
+            return original_open(session_id, access=access)
+
+        runtime.persistence.open = counting_open
+        try:
+            runtime.subagents_info(parent_id)
+            runtime.subagents_info(parent_id)
+            runtime.get_session(parent_id)
+            assert child_opens == []
+
+            runtime._on_child_events(
+                parent_id,
+                child_id,
+                [SimpleNamespace(type="tool/call")],
+            )
+            runtime.subagents_info(parent_id)
+            assert child_opens == []
+
+            runtime._on_child_events(
+                parent_id,
+                child_id,
+                [SimpleNamespace(type="assistant/message")],
+            )
+            runtime.subagents_info(parent_id)
+            assert len(child_opens) == 1
+            runtime.subagents_info(parent_id)
+            assert len(child_opens) == 1
+        finally:
+            runtime.persistence.open = original_open
+    finally:
+        runtime.close()
