@@ -23,6 +23,7 @@ function controllerFor(state: Partial<ThreadState> = {}): ThreadController {
       view: null,
       liveText: "",
       liveReasoning: "",
+      liveTools: [],
       loading: false,
       loadError: null,
       streamSeq: -1,
@@ -220,5 +221,39 @@ describe("Thread", () => {
     fireEvent.click(toggle());
     expect(toggle()).toHaveAttribute("aria-expanded", "false");
     expect(rendered.queryByText("先思考，继续")).toBeNull();
+  });
+  it("renders transient preparing tool rows without waiting for assistant/message", () => {
+    const base = makeView({ status: "running" });
+    const props = (state: Partial<ThreadState>) =>
+      threadProps({ sessionId: "session-1", state: { view: base, ...state } });
+    const liveTools = [
+      {
+        index: 1,
+        callId: "call-1",
+        name: "subagent",
+        detail: "查证早期培育线帮助",
+        argsChars: 20,
+        argsComplete: false,
+        phase: "preparing" as const,
+      },
+      {
+        index: 2,
+        callId: "call-2",
+        name: "search_text",
+        detail: "郭靖 帮助",
+        argsChars: 30,
+        argsComplete: true,
+        phase: "ready" as const,
+      },
+    ];
+    const rendered = render(<Thread {...props({ liveTools })} />);
+    expect(rendered.getByTestId("streaming-message")).toHaveTextContent("正在准备调用");
+    expect(rendered.getByTestId("preparing-tools")).toBeInTheDocument();
+    expect(rendered.getAllByTestId("preparing-tool")).toHaveLength(2);
+    expect(rendered.getByText(/正在准备委派子代理/)).toBeInTheDocument();
+    expect(rendered.getByText(/查证早期培育线帮助/)).toBeInTheDocument();
+    expect(rendered.getByText("参数已生成")).toBeInTheDocument();
+    rendered.rerender(<Thread {...props({ liveTools: [] })} />);
+    expect(rendered.queryByTestId("preparing-tools")).toBeNull();
   });
 });

@@ -38,10 +38,10 @@ pnpm lint         # ESLint 9 flat config + react-hooks + jsx-a11y，0 warning �
 pnpm typecheck    # tsc --noEmit（strict + noUncheckedIndexedAccess）
 pnpm format:check # Prettier + tailwindcss 插件
 pnpm test         # Vitest + jsdom + Testing Library（50 个测试 / 13 个文件，约 10–12s）
-pnpm e2e          # Playwright 真实浏览器 E2E（6 条 / 5 spec；fixture server 用脚本化 LLM，不访问外网）
+pnpm e2e          # Playwright 真实浏览器 E2E（9 条 / 6 spec；含书友 novel.spec；fixture server 用脚本化 LLM，不访问外网）
 ```
 
-> **E2E 状态（P4 加固）**：`playwright.config.ts`、`frontend/e2e/`（5 个 spec / 6 条用例）与 `fixture_server.py` 已恢复并加固；`pnpm e2e` 使用真实 FastAPI + `LocalRuntime` + SSE + 脚本化 `FixtureAdapter`（默认系统 Chrome，CI 用 `PLAYWRIGHT_CHANNEL=chromium` 与 Playwright Chromium），不访问外网/不调用真实付费 API。固定 `E2E_DATA_DIR`（默认 `%TEMP%\bookfriend-e2e-data`）+ global teardown（启动清旧/正常退出清/硬杀最多留单固定空目录，下次清）；axe 稳定态 **10 扫描**（含浅色 3 态、390×844 3 态）、skip link/landmark（best-practice 三规则 welcome 0）与界面基调/审批/中断/草稿重试由 E2E 回归；真实模型历史与 2026-12-20 有界验证（含故障自动回退）见验证文档 §3；P5 思考过程实时展开/折叠由 Vitest + 2 次真实 MiMo 浏览器验证（验证文档 §2.5；fixture 无 reasoning，未进 E2E）。**自动测试不调用真实付费 API**。
+> **E2E 状态（M2 后）**：`playwright.config.ts`、`frontend/e2e/`（6 个 spec / 9 条用例；M2 新增 `novel.spec.ts` 3 条）与 `fixture_server.py`；`pnpm e2e` 使用真实 FastAPI + `LocalRuntime` + SSE + 脚本化 `FixtureAdapter`（默认系统 Chrome，CI 用 `PLAYWRIGHT_CHANNEL=chromium` 与 Playwright Chromium），不访问外网/不调用真实付费 API；fixture 已自动挂载 `/api/novel`，临时数据目录用后清理。固定 `E2E_DATA_DIR` + global teardown；旧 axe 稳定态 10 扫描、skip link/landmark 与界面基调/审批/中断/草稿重试由旧 E2E 回归（M2 未重跑旧 6 条）；`novel.spec.ts` 覆盖上传/序/切章/刷新恢复/axe、移动端 390×844 抽屉/切章/无横向溢出、自定义样例失败重试/学习/全局复用/移除后再需样例。**自动测试不调用真实付费 API**。
 
 ## 工程结构
 
@@ -80,6 +80,13 @@ frontend/
 - `threadReducer` 是纯函数；`stream.ts` 是不依赖 React 的协议解析/事件效果分类，便于单测和回放。
 - `components/ui` 不感知业务；业务组件通过 props 接收数据和回调。`Inspector` 只读 props，不发起请求。
 - 只有 `SubagentDialog` 在组件内用 `useQuery(["subagent", …])` 拉取打开时的只读快照（它按需、模态且与主线程状态解耦）。
+
+## 书友（M2，小说上传/书架/阅读/规则）
+
+- **入口/模式**：聊天侧栏“新对话”下“书友”按钮（`aria-label="书友：小说阅读"`、`[data-novel-entry]`）；移动端顶栏“打开书友”图标。`App` 用 `?view=novel` + 全屏 overlay 打开；聊天壳 `inert` 保持挂载（SSE/草稿不中断）；关闭回聊天保留 hash/状态；书友打开时 Ctrl/Cmd+K 不触发聊天搜索；焦点进入工作区/关闭后回入口。
+- **工作区**：桌面左栏 280px（书友/返回对话/上传小说/规则库/书架/按卷目录/主题）+ 阅读器；窄屏左栏入“书架与目录”抽屉、阅读区全宽；正文保留行空白、连续空行合并、纯文本段落（无 HTML 注入），无固定截断；选择 `{bookId, seq}` 存 `local-harness:novel:selection`，`?view=novel` 用于刷新恢复。
+- **上传/格式兜底**：两步弹窗（`.txt` ≤32 MiB、书名/作者/编码；`NEEDS_CHAPTER_FORMAT` → “需要第一章标题写法”输入样例；失败内联可重试/上一步，busy 禁关；成功 toast、选中新书第一章、规则写全局库）。规则库分“已学习/内置”，仅用户规则可移除（确认弹窗）。
+- **已知边界**：书架移除菜单未做（`DELETE /api/novel/books/{id}` 已有 API 测试）；无阅读进度/书签/字号/搜索/检索；整文件上传无进度百分比；章节识别边界沿用 M1；全章一次渲染；无 novel Vitest 文件（E2E + 定向 API + lint/typecheck 覆盖）；旧 50 Vitest 全量与旧 6 E2E 未重跑（旧 13 相关例通过）。设计见 [M2-前端接入设计](../docs/M2-前端接入设计.md)，验证见验证文档 §2.7。
 
 ## 数据流与状态模型
 
@@ -192,7 +199,7 @@ frontend/
 
 ### 当前单元/组件测试栈（T3-P2）
 
-- 位置与规模：`frontend/tests/`（13 个测试文件 / **50 个用例**；**2,098 测试 LOC**；`tests/setup.ts` + `tests/support/` 共 **518 行**，按 T3 §1.3 支撑不计入测试 LOC；批准上限 ≤50 例/13 文件/≤2,100 测试 LOC/support ≤520）；不保留 `src/**/*.test.tsx` 或旧 `src/test/`。
+- 位置与规模：`frontend/tests/`（13 个测试文件 / **50 个用例**；**2,098 测试 LOC**；`tests/setup.ts` + `tests/support/` 共 **518 行**；M2 未新增；批准上限 ≤50 例/13 文件/≤2,100 测试 LOC/support ≤520）；E2E 9 条/6 spec/598 LOC/support 385（M2 新增 `novel.spec.ts` 3 条/197 LOC）；不保留 `src/**/*.test.tsx` 或旧 `src/test/`。
 - 运行：`pnpm test`（`vitest run`，jsdom + Testing Library + jest-dom）；P4 时 49 例 10 连跑 10/10（wall 10.65–11.78s）；P5 后 50 例 **3 连跑 3/3**（wall 10.85–11.54s；≤12s 目标；无 flake）；CI 在 Typecheck 后执行 `pnpm test`，Build 与 `git diff --exit-code -- ../src/bookfriend/local/web` 新鲜度检查保留；另有 Chromium `e2e` job。
 - 覆盖映射（对旧 164 例精选/合并/重写，不逐条复制）：F1 状态/禁用原因/tone/连接/压缩/健康 → `sessionState` + 组件 wiring；F2 共享消息投影、隐藏 tool-result、孤儿工具、ToolViews 各卡片/安全 URL/无 raw HTML → `helpers` + `ToolViews` + `Markdown`；F3 审批失败保留/`APPROVAL_NOT_PENDING`、会话级刷新与 busy、发送/草稿目标、首条握手、**3s 回退与导航清理**、桌面/移动 Ctrl+K 唯一搜索 → `AppFlows` + `Topbar` + `Composer` + `sessionState`；R2-A/B/D：`streamSeq`/`viewSeq` 双水位刷新守卫、seq 去重、迟到帧、snapshot 重置、本地无 seq 审批、持久化标题唯一与空 running 占位 → `threadReducer` + `Thread`；长历史窗口/中断草稿显示纯函数 + **205 条窗口/“显示更早消息”DOM** → `helpers` + `Thread`；P5 **实时思考过程**：`liveReasoning` 累积/clearLive/status/refresh、Thread 思考期展开→手动收起→回答开始自动折叠→回答期开合 → `threadReducer` + `Thread`。
 - 不复刻/未纳入：旧组件状态穷举与快照式断言、部分适配器内部分支、旧 `src/test/` factories、旧独立 `a11y.spec.ts` 细项；跳转链接/地标已并入 `shell.spec.ts`/`quality.spec.ts` 断言，不再单列 spec。
@@ -202,7 +209,7 @@ frontend/
 
 ### E2E 现状（P4 加固）
 
-- `playwright.config.ts` + `e2e/fixture_server.py` + 5 个 spec（`chat.spec.ts` 2 条、`interrupt.spec.ts` 1 条、`approval.spec.ts` 1 条、`shell.spec.ts` 1 条、`quality.spec.ts` 1 条），共 **6 条 / 401 spec LOC**；support **385 行**：`fixture_server.py` 298 + `helpers.ts` 77 + `global-teardown.ts` 10（config 51 另计）。fixture 使用真实 `LocalRuntime`/SSE/审批 broker + 脚本化 `FixtureAdapter`，不依赖外网/密钥/随机模型；首次匹配“请模拟发送失败”的 `POST /messages` 由 ASGI 包装返回 500，以确定性覆盖草稿保留与重试。
+- `playwright.config.ts` + `e2e/fixture_server.py` + 6 个 spec（旧 5：`chat` 2、`interrupt` 1、`approval` 1、`shell` 1、`quality` 1；M2 新 `novel.spec.ts` 3），共 **9 条 / 6 spec / 598 spec LOC**；support **385 行**（`fixture_server.py` 298 + `helpers.ts` 77 + `global-teardown.ts` 10；config 51 另计；M2 预算 ≤9/6/800/450）。fixture 使用真实 `LocalRuntime`/SSE/审批 broker + 脚本化 `FixtureAdapter`，已挂载 `/api/novel`（临时数据目录用后清）；首次匹配“请模拟发送失败”的 `POST /messages` 由 ASGI 包装返回 500。
 - 配置：单 worker、`retries` 本地 0 / CI 1、45s 超时、html+list 报告、失败 trace/screenshot、`E2E_PORT` 默认 8231、`reuseExistingServer: false`、固定 `E2E_DATA_DIR`（默认 `%TEMP%\bookfriend-e2e-data`；fixture 启动前清旧、正常退出清、`globalTeardown` 兜底；硬杀最多留单个固定空目录，下次运行启动清、不按轮累积；非 `bookfriend-e2e-` 前缀自定义目录保持旧语义；隔离成立、不入仓库/`.env`/`data`，非产品/安全；可安全手动删除 `%TEMP%\bookfriend-e2e-*`；CI Linux 未单独演练）；默认 `channel=chrome`，CI 设 `PLAYWRIGHT_CHANNEL=chromium` 并使用 `pnpm exec playwright install --with-deps chromium`。
 - 覆盖：首条消息/Markdown/代码复制/刷新恢复；发送失败草稿保留→重试与运行错误 toast→继续；慢流停止→中断→继续；审批允许一次/拒绝（结果卡片、`APPROVAL_REJECTED`、模型续答）；深链/非法 hash、Ctrl+K、长标题、移动端抽屉/审批/Inspector/无横向溢出、浅色主题持久化；skip link（首 Tab→Enter 聚焦 main）、desktop/移动抽屉 `nav[aria-label="会话列表"]` 与 main 断言、`bypass`/`landmark-one-main`/`page-has-heading-one` welcome 0；axe 稳定态 **10 扫描**（dark 欢迎/对话/审批/Inspector + light 欢迎/对话/审批 + 390×844 dark 审批/抽屉/对话）serious/critical=0 与界面基调反回归。手开移动抽屉焦点按 V3 现状断言为 Radix 关闭按钮，Ctrl+K 才聚焦搜索。
 - 验证：`pnpm e2e` **10 连跑 6/6 通过**（每轮 6/6；测试 20.5–22.2s、wall 21.77–23.60s，≤25s 目标；无 flake、无残留端口/进程）；`PLAYWRIGHT_CHANNEL=chromium` 跑通 6/6 一次（19.7s，wall 20.99s）；teardown 演练：正常/失败 spec 后 temp 0，硬杀最多单个固定空目录、下次清；CI `e2e` job 使用 Chromium + `--with-deps` + 始终上传 report/test-results（`if: always()`；P4 run `50517507560` e2e job success 且 artifact `playwright-report` 216,560 B 上传/下载成功，同轮 frontend freshness 失败已修；修复后 run `50519661352` @ `3fb39c4` 三 job 全绿、artifact 216,731 B 上传/下载成功；记录见验证文档 §2.4/§4；固定目录不适用并发运行）。自动测试不调用付费 API。
@@ -211,7 +218,7 @@ frontend/
 
 - Vite `base` 在生产为 `/static/`，开发为 `/`；`build.outDir = ../src/bookfriend/local/web`，`emptyOutDir: true`，生成 `index.html`、`favicon.svg`、`assets/index-<hash>.js` 与 `assets/index-<hash>.css`。**构建产物提交进仓库**（Python 测试直接托管它们，安装后无需 Node；E2E 直接复用提交产物）。
 - `index.html` 中 favicon 经 `%BASE_URL%` 解析为 `/static/favicon.svg`；FastAPI 的 `/static` 挂载指向 `web/` 根，根路由 `/` 返回 `index.html`。
-- 实测构建体积（2026-12-20 P5 后）：JS `index-CpQWFp-7.js` 850.90 KB（gzip 258.91 KB）、CSS `index-Dcm0gmKF.css` 46.33 KB（gzip 9.96 KB）；相对 P4 构建 CSS +30 B、JS +713 B（reasoning 按钮/aria/流式折叠逻辑），favicon 不变。应用是本地单页工作台，React 19 + Radix + react-markdown/highlight.js 形成单个依赖较重的块；本地回环加载无网络延迟，暂不做路由级拆包。`vite.config.ts` 将 chunk 警告阈值设为 1 MB 并据此记录预算；若超过需拆分 Markdown/highlight 或改为按需加载，而不是静默忽略。**Tailwind 扫描边界**：`src/styles/index.css` 用 `@source not` 排除 tests/e2e 与 `frontend/README.md`；P4 曾因 README 中 “transition” 生成 `.transition` 导致 CSS 哈希漂移/CI freshness 失败，排除后 P4/P5 干净构建均 4/4 一致；其它 frontend 顶层配置仍会被扫描，新增文档/配置词若引入 utility 需更新 `@source not` 并重新构建提交。
+- 实测构建体积（2026-12-20 M2 后）：JS `index-D7eDezgB.js` 886.87 KB（gzip 269.06 KB）、CSS `index-D0evK4px.css` 48.24 KB（gzip 10.22 KB）、index.html 1,287 B、favicon 326 B；repo web 与当前源码临时 build 逐字节一致（`1C1041FE28F2`/`6D8C1AF26F58`/`E041645D0F69`）。应用是本地单页工作台，React 19 + Radix + react-markdown/highlight.js 形成单个依赖较重的块；本地回环加载无网络延迟，暂不做路由级拆包。`vite.config.ts` 将 chunk 警告阈值设为 1 MB 并据此记录预算；若超过需拆分 Markdown/highlight 或改为按需加载，而不是静默忽略。**Tailwind 扫描边界**：`src/styles/index.css` 用 `@source not` 排除 tests/e2e 与 `frontend/README.md`；P4 曾因 README 中 “transition” 生成 `.transition` 导致 CSS 哈希漂移/CI freshness 失败，排除后 P4/P5 干净构建均 4/4 一致；其它 frontend 顶层配置仍会被扫描，新增文档/配置词若引入 utility 需更新 `@source not` 并重新构建提交。
 - `npm`/`pnpm` 锁文件为 `frontend/pnpm-lock.yaml`；CI 使用 `pnpm install --frozen-lockfile`，构建后 `git diff --exit-code -- ../src/bookfriend/local/web` 检查产物是否与源码同步。
 - Python wheel 通过 `pyproject.toml` 的 `package-data = ["web/*", "web/assets/*"]` 打包静态资源；轮子实测包含 `index.html`、`favicon.svg`、JS 与 CSS。
 - 后端 `create_app` 在 `web/` 缺失时返回安装提示 JSON（开发态无构建产物时不会崩溃）。

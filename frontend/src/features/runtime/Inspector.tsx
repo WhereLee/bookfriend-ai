@@ -481,7 +481,7 @@ function SubagentCard({ child, onOpen }: { child: SubagentSummary; onOpen: () =>
         {child.endedAt ? <span>结束 {formatSessionTime(child.endedAt)}</span> : null}
         {child.stopReason ? <span>stop {child.stopReason}</span> : null}
       </div>
-      {child.interrupted ? (
+      {child.interrupted && status !== "running" ? (
         <div className="text-warning mt-1.5 text-xs leading-5">
           子代理曾中断；记录保留，可重新委派。
         </div>

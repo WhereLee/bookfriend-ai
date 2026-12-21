@@ -1,7 +1,23 @@
 import type { ChatMessage, ContentBlock, ReasoningBlock, ToolCallBlock } from "@/api/types";
 
+const CONTEXT_SOURCE_KINDS = new Set([
+  "runtime-context",
+  "compact-checkpoint",
+  "system-prompt",
+  "agent-instructions",
+  "time-context",
+  "session-reference",
+  "subagent-settled",
+  "agent-message",
+]);
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function isContextSourceMessage(message: ChatMessage | null | undefined): boolean {
+  const kind = message?.source?.kind;
+  return typeof kind === "string" && CONTEXT_SOURCE_KINDS.has(kind);
 }
 
 export function contentBlocks(message: ChatMessage | null | undefined): ContentBlock[] {

@@ -4,7 +4,7 @@
 
 这份记录回答三个问题：**当前自动测试覆盖了什么、真实模型/浏览器历史验收观察到什么、还有哪些明确边界**。它不是“零缺陷”或“生产可用”承诺；范围是本地单用户 harness。
 
-## 1. 当前自动测试基线（P5 后）
+## 1. 当前自动测试基线（P6 M2 后）
 
 ```bash
 python -m pytest tests -q
@@ -16,13 +16,14 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && p
 
 | 套件 | 当前规模 | 本轮实测 | 说明 |
 |---|---|---|---|
-| Python | **65 例 / 14 测试文件**（测试+support+conftest 3,236 LOC；预算 3,250） | **65 passed**，2 个第三方 `websockets` DeprecationWarning，**13.2–14.6s**；`ruff` All checks passed；`compileall` exit 0 | 覆盖标准/配置、事件/修复/恢复、压缩、Agent 生命周期、LLM 韧性、工具/审批/预算、HTTP/SSE、安全、编排、视图 `eventCount`/`streamSeq`、构建产物与边界；P4 增加 job settlement extra 保留探针（0 新测试） |
-| 前端 Vitest | **50 例 / 13 文件**；2,098 测试 LOC；support 518 行（预算 ≤50 例/13 文件/≤2,100/≤520） | **3 连跑 3/3**，每次 50 passed / 13 files；wall **10.85–11.54s**（≤12s 目标；无 flake）；P4 时 49 例 10 连跑 10/10 保留；lint/typecheck/format exit 0；build 1.93s | jsdom + Testing Library + jest-dom；流协议/reducer/API/Markdown 安全/工具卡/审批/Composer/Sidebar/Topbar/Inspector/Thread/AppFlows；P4 新增 3s 回退/导航清理、205 条窗口 DOM/“显示更早”；P5 新增实时思考过程展开→回答开始/完成折叠、手动开合 |
-| E2E | **6 例 / 5 spec**；spec 401 LOC；support 385 行（fixture 298 + helpers 77 + global-teardown 10；config 51 另计；预算 spec ≤450/support ≤400） | P4 **10 连跑 10/10**；P5 Chrome **2 次 6/6**（21.7s/22.8s，wall 23.16/24.14s；≤25s 目标）；无 flake、无残留端口/进程；稳定态 axe **10 扫描** serious/critical=0（含浅色 3 态、390×844 3 态）+ best-practice 三规则 welcome 0。另 P4 `PLAYWRIGHT_CHANNEL=chromium` **6/6 一次**（19.7s，wall 20.99s） | Playwright 1.66.1 + `@axe-core/playwright` 4.14.1；fixture 为真实 FastAPI + `LocalRuntime` + SSE + 审批 broker + 脚本化 LLM，不访问外网/不调用付费 API；固定运行数据目录 + global teardown（见下） |
-| 构建/同步 | web 4 文件：`index.html`（1,287 B）、`favicon.svg`（326 B）、`index-CpQWFp-7.js`（850,903 B）、`index-Dcm0gmKF.css`（46,328 B） | P5 两次独立/无缓存 + tester clean `pnpm build` 4/4 SHA256 一致；`index.html` `8226BF3D…`、CSS `3738B040…`、JS `8F0C5EBE…`、favicon `6D214033…`；tests/e2e/global-teardown 不进入产物；相对 P4 产物 CSS +30 B、JS +713 B（reasoning button/aria/流式逻辑）；favicon 不变 | JS gzip 258.91 KB；CSS gzip 9.96 KB；CI 用 `git diff --exit-code` 校验产物新鲜度 |
+| Python | **106 例 / 19 个 `test_*.py`**（tests 全部 `.py` 含 support/conftest 5,526 LOC；预算 5,800；旧 90 + M2 16；余 0 例/0 文件/274 LOC） | 新 16 例（`test_novel_service.py` 8 + `test_novel_api.py` 8）**16 passed / 2.76s**（Lead 复跑 2.84s）；backend 全量 **106 passed**；`ruff` All checks passed；`compileall` exit 0。M2 未重跑旧全量（旧 90 由 backend 全量覆盖）；见 §2.7 | 覆盖标准/配置、事件/修复/恢复、压缩、Agent 生命周期、LLM 韧性、工具/审批/预算、HTTP/SSE、安全、编排、视图、构建产物与边界；M1 `test_novel_{rules,import,cli}.py` 25 例；M2 `test_novel_{service,api}.py` 16 例（`NovelLibrary`、HTTP API、32MiB 上传/9MiB 成功/普通端点 413、删除隔离、架构守卫），见 §2.6/§2.7 |
+| 前端 Vitest | **50 例 / 13 文件**；2,098 测试 LOC；support 518 行（预算 ≤50 例/13 文件/≤2,100/≤520） | M2 **未新增 Vitest**（按“只定向”收窄）；旧定向 `AppFlows`/`Sidebar`/`Topbar` **13 passed**；`pnpm typecheck`/`lint`/`build` exit 0；原 3 连跑 50/50 为 P5 记录 | jsdom + Testing Library + jest-dom；流协议/reducer/API/Markdown 安全/工具卡/审批/Composer/Sidebar/Topbar/Inspector/Thread/AppFlows；P4 新增 3s 回退/导航清理、205 条窗口 DOM/“显示更早”；P5 新增实时思考过程展开→回答开始/完成折叠、手动开合；M2 书友覆盖由 E2E + 定向接口测试承担（无 novel Vitest 文件，见 §2.7） |
+| E2E | **9 例 / 6 spec**；spec 598 LOC；support 385 行（fixture 298 + helpers 77 + global-teardown 10；config 51 另计；M2 预算 spec ≤800/support ≤450） | 新 `novel.spec.ts` **3 passed / 17.0s**（wall 18.57s；内置 2.4s/移动 1.5s/自定义 9.6s）；旧 6 条未重跑（哈希未变；P5 记录 2 次 6/6）；test1/test2 0 console/page error，test3 仅 3 条预期 422 资源日志 | Playwright 1.66.1 + `@axe-core/playwright` 4.14.1；fixture 为真实 FastAPI + `LocalRuntime` + SSE + 审批 broker + 脚本化 LLM + 新增 `/api/novel`，不访问外网/不调用付费 API；固定运行数据目录 + global teardown；新 novel 3 例见 §2.7 |
+| 构建/同步 | web 4 文件：`index.html`（1,287 B）、`favicon.svg`（326 B）、`index-D7eDezgB.js`（886,868 B）、`index-D0evK4px.css`（48,241 B） | M2 重建后 repo web 与源码临时 build 逐字节一致（`index-D7eDezgB.js` `1C1041FE28F2`、CSS `6D8C1AF26F58`、index `E041645D0F69`、favicon `6D214033…`）；旧 P5 资产已替换；tests/e2e/teardown 不进入产物 | JS gzip 269.06 KB；CSS gzip 10.22 KB；CI 用 `git diff --exit-code` 校验产物新鲜度 |
 
 说明：
 
+- **P6 M2（书友前端接入）**改前端并重建 web；旧 50 Vitest 全量/旧 6 E2E 未重跑（只定向旧 13 Vitest + 新 3 E2E）；旧 90 Python 由 backend 全量 106 覆盖（§2.7）。
 - **旧套件已淘汰**：历史全量套件（当时记录 684 Python + 67 Vitest + 13 Playwright E2E）不再保留在当前树；旧 oracle 归档（含被移除的测试）仅用于交叉回看，过滤 6 个依赖已移除 projection API 的模块后 **646 passed / 39.67s**（本轮确认，仅归档参考，**不是当前门禁**；被过滤的 6 模块共 38 例不在此 646 内）。
 - **E2E 支持计与临时目录（P4 加固）**：`spec 401 LOC ≤ 450`，support 385 ≤ 400（fixture 298 + helpers 77 + global-teardown 10；config 51 另计）。config 固定 `E2E_DATA_DIR`（默认 `%TEMP%\bookfriend-e2e-data`）：fixture 启动前清旧目录、正常退出清理；`globalTeardown` 兜底移除；非 `bookfriend-e2e-` 前缀的自定义目录保持旧语义。演练：正常/失败 spec 后 temp **0**；硬杀（`taskkill /T /F`）时 JS globalTeardown 不执行，最多残留单个固定空目录 `bookfriend-e2e-data`，下次运行启动即清、不按轮累积；不写仓库/`.env`/`data`，隔离成立、非产品/安全；可安全手动删除 `%TEMP%\bookfriend-e2e-*`；CI Linux 清理未单独演练。
 - **兼容性验证范围**：本地 10 连跑使用系统 Chrome；另安装 Playwright 1.66.1 对应的 Chromium（`chromium-1260`）并以 `PLAYWRIGHT_CHANNEL=chromium` 跑通 6/6（P4 一次 19.7s）。CI 配置同一通道并用 `--with-deps chromium`；远端 CI 在 P4 前已 3 次通过（见 §4）；P4 首跑 frontend freshness 失败及修复记录见 §2.4/§4。首次 `playwright install chromium` 需联网下载约 317 MB 浏览器；`channel=chromium` 使用完整 Chromium 可执行文件，CI 的 `install --with-deps chromium` 会按官方流程安装完整组件。
@@ -50,7 +51,7 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && p
 
 ### 2.3 其他回归（本轮确认）
 
-- Python 65：事件/修复/恢复、压缩不变量、Agent 生命周期、LLM 韧性/错误映射、工具审批/预算、本地 HTTP/SSE（真实 uvicorn/审批/重连/水位）、安全（loopback/跨站/静态资源/顶层导航）、编排（jobs/subagent）、视图字段、构建产物/契约标记、harness 边界、标准/配置。
+- Python 90：原有 65 覆盖事件/修复/恢复、压缩不变量、Agent 生命周期、LLM 韧性/错误映射、工具审批/预算、本地 HTTP/SSE（真实 uvicorn/审批/重连/水位）、安全（loopback/跨站/静态资源/顶层导航）、编排（jobs/subagent）、视图字段、构建产物/契约标记、harness 边界、标准/配置；P6 M1 新增 25 例覆盖书友域（见 §2.6）。
 - 旧 oracle 646（过滤 6 模块）通过，仅归档参考；`ruff`、`compileall` 通过。
 - 前端 P4 49 例 10 连跑；P5 50 例 3 连跑、E2E 2 次 6/6、lint/typecheck/format/build 全绿；web 新产物（见 §2.5）两次构建一致；E2E/测试/teardown 未改变构建产物。
 - 后端 P4：`job_settled_data(extra=...)` 保留未知 settlement 键（已知 5 字段优先、`detail` 语义不变；当前合法路径输出与 pre-P4 逐字一致）；删除无引用 `local/presentation.py` shim 后 65/646 不变（见 §2.4）。
@@ -73,6 +74,28 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && p
 - **观测边界**：两次真实短回复的 35ms 轮询均未抓到“`streaming && liveText>0`”的回答流式中间帧（直接由思考期到完成折叠），故无 answer 阶段截图；`liveText` 触发自动折叠的精确转换由新增 Vitest 用例覆盖。真实浏览器已证“思考期自动展开→完成自动折叠（全程无点击）→最终默认折叠→回复正确→0 error”。证据：归档 `evidence/p5-verify-20261220/`、`reports/TASK43-REPORT.md`；临时数据/服务已清理。
 - **边界/残余**：重连/刷新快照不重放实时 reasoning 增量（最终消息仍保留完整推理折叠块）；无全局“始终不自动展开”偏好，仅每个思考块手动收起/展开；折叠时 reasoning 内容不挂载（与 ToolCard 一致）；真实浏览器验证为仓库外证据，不进入 CI/E2E 自动；`status idle`/`refresh` 清空 liveReasoning 由实现保证、未单列 reducer 断言（预算余 2 LOC）。
 
+### 2.6 书友 M1：章节处理、全局规则库与用户补格式反哺（P6，2026-12-20）
+
+- **范围**：新建 harness 外的 `src/bookfriend/novel/`（7 文件 2,364 LOC：`rules.py`/`learning.py`/`store.py`/`cli.py`/`errors.py`/`__init__.py`/`__main__.py`）+ CLI `python -m bookfriend.novel`；不改 harness 代码、`local/`、`frontend/`、`pyproject.toml`、旧测试与旧数据（仅同步 `src/bookfriend/harness/AGENTS.md` 测试计数）；未 commit。设计与已确认决策见 [设计文档 §0/§3–§6](设计文档.md)。
+- **行为**：TXT 导入（UTF-8/GB18030/BOM/显式 encoding；坏编码报错不静默替换）；**详细内置正则**（中文章节/特殊篇目/卷不切片/英文/Markdown；数字与分隔变体；`第一节课上`/长句/句号守卫；中文标题 ≤60、总长 ≤100）；**无 9000 字片段保底**；**无固定读取截断/`truncated`**；前置非空→`序`（extra），卷首/卷间文字→下一章开头、不并入上一章；全局 `<data-dir>/novel/rules.json` 用户规则（内置+用户合并、用户优先/新→旧），匹配失败提示用户粘贴第一章标题行→生成候选规则→全书校验→成功才写库/建书→对后续所有书生效；`rules list/remove`；书籍原子写/重导入覆盖/路径安全；`read` 默认整章/1-based 闭区间/无上限；**`--json` stdout（成功/错误）统一 UTF-8（Windows 非 TTY 管道同样可 `json.loads`）**，`--json --help` 仍为 argparse 人类帮助。
+- **修复轮次**：FIX1（Lead 审 diff 发现）前置内容被丢弃、卷首误并入上一章 → 新增前置“序”、卷首归下一章（`rules.py`）；FIX2（Lead 端到端复核发现）Windows 非 TTY 管道 `--json` 输出 GBK → `_emit_json` 统一 UTF-8（`cli.py`）；两轮均在冻结前完成并重新独立验证。测试因此 +1 例（90 例）、+77 行（4,642→4,719；`test_novel_rules.py` +54、`test_novel_cli.py` +23；新测试共 1,483 行）。
+- **验证**（verifier-tester 独立，FIX2 后最终冻结；哈希前后一致）：
+  - 定向 `pytest tests/test_novel_{rules,import,cli}.py -q`：**25 passed / 38.52s**（wall 40.50s）；全量 **90 passed, 2 warnings / 53.49s**（wall 55.61s；旧 65 + 新 25）；`ruff check src/bookfriend tests` All checks passed；`compileall -q src tests` exit 0；旧 15 个 tests py 哈希未变、`git diff -- tests` 空。
+  - 冻结哈希（最终）：`cli.py 7581D2BDCC27`、`rules.py AD6CBD4BB9E0`、`store.py D17A80AF0061`、`learning.py 68C47A2C94CC`、`errors.py 82E3F12E9A18`、`__init__.py 42A48EAFCC47`、`__main__.py 50FD328DFE5B`；测试 `test_novel_cli.py E754D1235297`、`test_novel_rules.py 6AD4DC345799`、`test_novel_import.py 0F81642584C5`。
+  - Lead 复核：**90 passed / 39.17s**（FIX1 树）；FIX2 后 raw-env 探针 `--json import` UTF-8 decode+`json.loads` 成功、`--json read` 错误 JSON exit 2/UTF-8/stderr 0B；**最终文档同步后 Lead 再跑：90 passed / 51.52s**；ruff/compileall 通过；`git diff -- tests`、`harness/local/frontend` 代码与 `pyproject.toml` 均空（仅同步 `src/bookfriend/harness/AGENTS.md` 计数）；8000 运行实例 PID 18300 未变。
+  - 覆盖：内置中文章节 13 变体（全角/大写/001/无分隔 `第一章初遇`/节话集幕/回）、`第一节课上`/长句/`。` 结尾/叙述防误判、`？!` 标题、17 特殊篇目、卷不切片+中英 volume 归属、英文/Markdown、用户>内置/新>旧优先级；UTF-8/GB18030/UTF-8 BOM/UTF-16 LE/BE、`--encoding big5`、坏字节/空文件/坏 codec；无保底（9,500 字单章/无标题/自定义无样例/失败样例→无书/无库/无规则/无“片段”）；自定义 `【第一话】初遇`→全局规则→第二本自动切→remove 后失效；损坏 rules 不覆盖；**1,050 行/75,600 字**章完整读回+范围读无 `truncated`；1-based/首尾空行/内部空行/卷/前置“序”/卷首/卷间/卷尾；重导入覆盖；book_id/路径穿越/sourceName/源哈希；CLI JSON、`--json` 不读 stdin、交互重试/取消、错误码/越界/`--data-dir` 隔离；**raw-env（去 `PYTHONUTF8`/`PYTHONIOENCODING`）`--json` 中文 title/标题/正文 UTF-8 + `json.loads`**。
+- **已接受的实现口径**：中文标题 60 硬上限；卷标题需空白/标点分隔（`第一卷风起` 不匹配）；样例含章类标记时忽略卷类标记（纯卷样例按卷类学），候选并列取更早；`createdAt` UTC `Z`；`flags` 仅 `""`/`"i"`；提示走 stderr；前置非空+单章可成功（序+1 章=2 sections）；连续卷标记 pending 累积；前置与真实“序”可双“序”；混合多格式一次最多学一条规则；`--json --help` 仍为 argparse 人类帮助（非 JSON）。已记录，不要求返工。
+- **残余/未覆盖**（PASS WITH RISKS 理由，均非阻断）：CRLF/CR→LF 未直接测试（实现做规范化）；原子回滚/`BOOK_CORRUPT`、多样例/更多自定义格式（`◆`/`1.`/`Ch.1`/内联卷等仅临时探针，其中 5 种成功）、rules 坏字段/重复 id、argparse JSON 错误、长度 100/101/60 边界、`Part/Book/Volume` 作可学章节标记未落冻结测试；**错误 JSON 的 raw-env 断言未入永久测试（独立探针在最终树验证）；`PYTHONIOENCODING=gbk` 下 `--json`、StringIO/capsys/ASCII fallback 由 backend 自测覆盖，tester 未独立重跑；人类模式未用 raw-env 重测（未改）**；预算贴顶（4,719/4,720、90/90、17/17，余 1 行）；全量约 53s（旧约 15.6s，新例子进程较多）；Windows 本地环境；未跑真实 LLM/网络/E2E（M1 不涉及）；后端自测 12.3M 字导入约 7.15s（含写后校验；未独立复测、非门禁）；书友尚未接 Agent 工具/本地 API/前端（M2）。
+- **证据**：TASK51 报告 `%TEMP%\bookfriend-task51-20261220-075352\TASK51-REPORT.md`（`%TEMP%\task51-verify-20261220\`）；TASK54 报告 `%TEMP%\bookfriend-task54-20261220-081414\TASK54-REPORT.md`（`%TEMP%\task54-verify-20261220\`；含修复前 GBK 复现/修复后 raw-env 探针）；未入仓库；未 commit，归档待提交阶段处理。Backend 自测 `%TEMP%\bookfriend-novel-selftest\`（368/91/79 checks 等，非独立验证）。
+
+### 2.7 书友 M2：前端接入与解耦（2026-12-20）
+
+- **架构/解耦**（详见 [M2-前端接入设计](M2-前端接入设计.md) §1/§8）：`novel/service.py` 为唯一业务门面（纯标准库）；`local/novel_api.py` 仅 HTTP 适配（raw 上传、错误映射、线程池、32MiB 头像上限）；`local/server.py` 仅挂载 router + 通用 `body_limit_overrides`（其他端点仍 8MiB）；前端独立 `features/novel/` + `api/novel.ts` + `lib/novel.ts`，App/Sidebar/Topbar 只加可选入口/模式/焦点/inert/URL 接线；**`harness/**` 代码零改动、未重审**（仅同步 `harness/AGENTS.md` 文档计数）。
+- **验证（定向，PASS WITH RISKS；`%TEMP%\task57-verify-20261220\`、`TASK57-REPORT.md`）**：新 Python 16 passed/2.76s；新 E2E 3 passed/17.0s；`pnpm typecheck`/`lint`/`build` 通过；旧定向 Vitest 13 passed；web 与源码逐字节一致。测试侧仅做入口选择器（`[data-novel-entry] button`）、移动端从抽屉上传、预期 422 资源日志三项适配，未弱化断言。未跑：旧 50 Vitest 全量、旧 6 E2E（旧文件哈希未变）；未新增 novel Vitest 文件。
+- **真实部署（8000）**：原 PID `18300` → 新监听 PID `9612`；保留原数据目录；重启前后 `/api/sessions` 均 1；`modelConfigured=True`、`routes=2`；根页面引用新 JS/CSS。真实 Chrome 在 8000 走通：书友入口→空态→上传弹窗→上传临时 `验收上传测试.txt`（内置格式）→“序”阅读（含前置正文）→切“第二回 重逢”；0 console/page error；随后 API 删除测试书（books=0、rules=6）；返回对话后 URL 恢复 `/#<session>`、Composer 可见、0 error。截图 `%TEMP%\bookfriend-m2-deploy-20261220-095932\`（空态/上传弹窗/阅读器）。
+- **预算（实测）**：Python 106 例/19 个 `test_*.py`/tests 全部 `.py` 5,526 LOC（上限 ≤110/19/5,800）；Vitest 50 例/13 文件/2,098 LOC/support 518（未新增）；E2E 9 例/6 spec/598 spec LOC/support 385（上限 ≤9/6/800/450）；config 51 另计。
+- **已知边界/残余**：移除小说的 API 已实现并有测试，**前端暂未给书架移除菜单**（仅规则移除；UI 仅 `DELETE /api/novel/rules/{id}`）；`--json --help` 仍为人类帮助（M1）；M2 未新增 novel Vitest/未重跑旧全量 Vitest+旧 6 E2E；上传整文件内存+线程池无进度百分比；章节解析/目录/单章等 M1 边界沿用；阅读器全章一次渲染；无跨标签同步/阅读进度；真实模型/移动真机未验（Chrome headless 390px 已验）；不 commit/push。
+
 ## 3. 真实模型/浏览器验收状态（当前）
 
 2026-12-20 P4 用本地 `.env` 做了**有界真实模型验证**（三次脚本运行、3 次成功真实回复；P5 另做 2 次真实 MiMo 思考过程显示验证，见 §2.5；不输出/记录密钥；证据归档在仓库外 `refactor-evidence-20261219/evidence/real-model-20261220/`、`evidence/real-model-failover-20261220/` 与 `evidence/p5-verify-20261220/`，即与仓库同级的 `bookfriend/` 目录下，或 `refactor-evidence-20261219.zip` 内）：
@@ -87,17 +110,17 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && p
 
 - **远端 CI（P4 后）**：P4 前 3 次全绿：run `50506504000` @ `6b312f3`、`50506827521` @ `ab4677c`、`50507314587` @ `e47ffb4`（`backend`/`frontend`/`e2e` 均 success；成功时 report 上传步骤跳过）。**P4 起 `if: always()`**：run `50517507560` @ `cc2d5e9`（2026-12-20）`backend` success、`e2e` success（Chromium 6/6）且 **Upload Playwright report success**（artifact `playwright-report` 216,560 B；下载报告 `index.html` 548,856 B；成功时无 `test-results`）；`frontend` 仅 `Verify committed web assets are fresh` 失败（原因/修复见 §2.4），非测试失败。**修复后 run `50519661352` @ `3fb39c4` 三 job 全绿**：`backend` 15s、`frontend` 44s、`e2e` 60s（Chromium 6/6）；**Upload Playwright report success**，artifact `playwright-report` 216,731 B；下载报告 `index.html` 可读（仓库外归档 `evidence/ci-p4-run2-50519661352/`，run1 下载在 `evidence/ci-p4-run1-50517507560/`）。**E2E 失败 run 的失败上传路径**未单独制造；`if: always()` 已在成功 run 实跑上传/下载（成功时无 `test-results`，`if-no-files-found: ignore`）。最终文档提交触发的 run 见归档 `ci/` 与 INDEX。
 - **Chromium 通道**：本地 10 连跑使用系统 Chrome；另以 Playwright Chromium（`chromium-1260`）跑通 6/6 一次（P4 19.7s，wall 20.99s）。远端 `e2e` job 在 Ubuntu 上完成 `--with-deps chromium` 安装、启动与 6/6 E2E（run `50519661352` e2e success；run 50506504000/50517507560 亦通过）；远端运行同一 E2E 套件（含稳定态 axe 扫描）；本地 Windows/系统 Chrome 与远端 Linux/Chromium 的字体/布局差异未做逐像素比对；多浏览器/多视口矩阵仍未覆盖。
-- **已知缺口（P5 后）**：3s 首帧回退/导航清理与 205 条窗口/“显示更早消息”仅在 Vitest/组件层覆盖，未在真实浏览器 E2E 断言；P5 思考过程实时展开/折叠由 Vitest + 2 次真实浏览器验证，不在 E2E 自动（fixture 无 reasoning），且真实浏览器未抓到 liveText 流式中间帧（精确自动折叠由 Vitest 覆盖）；重连/刷新不重放实时 reasoning；无全局关闭自动展开偏好；axe 仅扫描稳定态（每轮 10 扫描；扫描前等待有限 CSS transition 完成），过渡瞬间对比度 4.36:1（150ms）已记录但不作稳态违规；best-practice 三规则在 E2E welcome 常驻断言 + 探针 6 状态 0，未纳入全部 E2E 状态；未测多浏览器/多视口矩阵；单 worker、顺序执行；`FailFirstSend` 一次性标志与 CI `retry=1` 的低概率交互未专门覆盖；Tailwind 自动扫描仍覆盖 `frontend/` 顶层配置/未来文档（README 已排除），改动后需 build 并提交产物。
+- **已知缺口（P6 M2 后）**：书友 M1/M2 已提供 CLI、`/api/novel/*` 与网页书友（§2.6/§2.7）；**未接 Agent 工具/对话/理解**；书架移除菜单未做（API 已有）；novel Vitest 未新增、旧 50 Vitest 全量与旧 6 E2E 未重跑（旧定向 13 + 新 E2E 3）；章节处理的已知边界见 [设计文档 §3.3/§6.1](设计文档.md)：TOC 说明文字、无前置单章不支持、前置+单章可成功、双“序”、连续卷 pending、混合多格式一次学一条、卷标题/中文 60 硬上限；CRLF→LF、原子回滚/`BOOK_CORRUPT`、更多自定义格式与多样例组合、argparse JSON 错误、错误 JSON 的 raw-env 断言、`PYTHONIOENCODING=gbk`/StringIO/ASCII fallback 未落冻结测试（部分仅临时探针/backend 自测）；`--json --help` 仍为 argparse 人类帮助（非 JSON）；单次读取上下文边界按用户要求暂不处理；上传为整文件内存+线程池、无进度百分比；阅读器全章一次渲染；symlink 删除未在 Windows 实测。前端/既有产品缺口：3s 首帧回退/导航清理与 205 条窗口/“显示更早消息”仅在 Vitest/组件层覆盖，未在真实浏览器 E2E 断言；P5 思考过程实时展开/折叠由 Vitest + 2 次真实浏览器验证，不在 E2E 自动（fixture 无 reasoning），且真实浏览器未抓到 liveText 流式中间帧（精确自动折叠由 Vitest 覆盖）；重连/刷新不重放实时 reasoning；无全局关闭自动展开偏好；axe 仅扫描稳定态（每轮 10 扫描；扫描前等待有限 CSS transition 完成），过渡瞬间对比度 4.36:1（150ms）已记录但不作稳态违规；best-practice 三规则在 E2E welcome 常驻断言 + 探针 6 状态 0，未纳入全部 E2E 状态；未测多浏览器/多视口矩阵；单 worker、顺序执行；`FailFirstSend` 一次性标志与 CI `retry=1` 的低概率交互未专门覆盖；Tailwind 自动扫描仍覆盖 `frontend/` 顶层配置/未来文档（README 已排除），改动后需 build 并提交产物。
 - **E2E 临时目录（P4 加固）**：固定 `E2E_DATA_DIR`（默认 `%TEMP%\bookfriend-e2e-data`）；fixture 启动前清旧、正常退出清；`globalTeardown` 兜底；正常/失败 spec 后 temp 0；硬杀时 JS teardown 被跳过，最多残留单个固定空目录，下次运行启动清，不按轮累积；不写仓库/`.env`/`data`、隔离成立、非产品/安全；固定目录不适用并发运行；CI Linux 未单独演练；可安全手动删除 `%TEMP%\bookfriend-e2e-*`。
 - **真实模型未覆盖**：本轮完成主/回退各一次真实 chat smoke + 一次主路由传输失败自动回退（§3）+ P5 思考过程显示 2 次（§2.5）；主路由 429/5xx/timeout/流中断/熔断打开恢复/多次切换、真实工具/审批、压缩、Anthropic Messages/OpenAI Responses 仍未重跑；这些路径仍以历史记录（附录 A）与 fake transport/回环测试为准；真实 provider 偶发失败仍可能发生。
-- **测试预算（P5 调整）**：Vitest 50 例/13 文件/2,098 测试 LOC/support 518（批准上限 ≤50/13/≤2,100/≤520；余 0 例/2 LOC/2 行）；E2E 6 例/5 spec/401 spec LOC/support 385（≤450/≤400；config 51 另计）；Python 65 例/14 文件/3,236 LOC（≤3,250）；后续补测需置换或申请预算。
+- **测试预算（P6 M2 调整）**：Python 106 例/19 个 `test_*.py`/tests 全部 `.py` 5,526 LOC（上限 106/19/5,800；余 0 例/0 文件/274 LOC；含 conftest/support 共 25 py；旧 65 + M1 25 + M2 16）；Vitest 50 例/13 文件/2,098 测试 LOC/support 518（批准上限 ≤50/13/≤2,100/≤520；M2 未新增）；E2E 9 例/6 spec/598 spec LOC/support 385（上限 ≤9/6/800/450；M2 +1 spec/3 例/197 LOC）；后续补测需置换或申请预算。
 - **旧套件归档**：旧 oracle 位于仓库外临时目录，包含 646 过滤后通过例（P4 删除 `local/presentation.py` 后仍 646）与 6 个因移除 projection API 无法收集的模块；不作为当前门禁，不随仓库提交。
 - **前端/产品边界**：无会话重命名/PATCH、无 job 输出/退出码读取、子代理只读快照无实时流、实时 reasoning 在生成中显示（回答开始/结束折叠；重连/刷新不重放实时 reasoning，无全局关闭自动展开偏好）、Markdown 远程图片仅链接、SSE 断线窗口快速错误帧不重放、仅中文、单包约 851 KB；详见 `frontend/README.md`。
-- **`request/context` 非 None / 审批 cancelled·unavailable**：由 Batch B/既有测试与归档探针覆盖（见 V7 报告）；当前 65 例中审批错误路径由 `test_tools_approval_budget.py`/`test_local_http_sse.py` 覆盖。
+- **`request/context` 非 None / 审批 cancelled·unavailable**：由 Batch B/既有测试与归档探针覆盖（见 V7 报告）；当前 106 例中审批错误路径由 `test_tools_approval_budget.py`/`test_local_http_sse.py` 覆盖。
 
 ### 4.1 残余风险的用户影响审计（2026-12-20，按“明显使用不适才处理，否则记录”）
 
-P4 复核结论：当时未发现会造成明显使用不适的残余项，因此 P4 未新增产品代码/行为改动；主路由故障自动回退已补真实浏览器验证（§3）并通过。随后用户补充要求“思考过程先展开然后关闭，或者可以关闭这种状态”，P5 已实现生成中展开→回答开始/完成折叠、可手动收起并验证（§2.5）；其余仍按覆盖边界/工程卫生/可维护性记录如下：
+P4 复核结论：当时未发现会造成明显使用不适的残余项，因此 P4 未新增产品代码/行为改动；主路由故障自动回退已补真实浏览器验证（§3）并通过。随后用户补充要求“思考过程先展开然后关闭，或者可以关闭这种状态”，P5 已实现生成中展开→回答开始/完成折叠、可手动收起并验证（§2.5）；P6 M1 实现书友章节处理域/CLI（§2.6），现有 8000 前端/接口未接书友、无用户可见变化，章节边界按“记录+接受”处理。其余仍按覆盖边界/工程卫生/可维护性记录如下：
 
 | 残余项 | 用户可见影响判断 | 处置与依据 |
 |---|---|---|
@@ -109,8 +132,10 @@ P4 复核结论：当时未发现会造成明显使用不适的残余项，因�
 | E2E 临时目录/硬杀、CI Linux 清理 | 仅测试/CI 卫生；硬杀最多留单个固定空目录，下次运行清；不影响产品/用户数据 | 记录；CI Linux 未演练 |
 | CI 失败上传分支 | 仅 CI/测试报告路径；成功 run 实际上传/下载已验，失败 run 未制造 | 记录；不为验证故意制造远端失败 |
 | 思考过程显示（P5） | 生成中自动展开→回答开始/完成自动折叠、可手动收起；真实浏览器与测试验证通过。无全局“始终不自动展开”偏好；重连/刷新不重放实时 reasoning（最终消息保留折叠推理） | **按用户要求实现并验证**（§2.5）；“可以关闭”按每块手动收起实现；如要全局关闭自动展开，另加设置项（本轮未加） |
+| 书友 M1 章节处理边界（P6） | 仅新增 CLI；现有 App/前端未接书友，无当前用户可见变化。已知边界：TOC 说明文字、无前置单章/仅 1 标题不支持、前置+单章可成功、双“序”、连续卷 pending、混合多格式一次学一条；CRLF/回滚等未落冻结测试；`--json --help` 仍为人类帮助；Windows `--json` UTF-8 已修复（FIX2），人类模式按终端 locale | 记录并接受（§2.6、设计文档 §3.3/§6.1）；M2 接工具/API/前端时再评估补齐；不返工冻结实现 |
+| 书友 M2 前端接入（P6） | 用户可直接在网页上传/阅读/规则；移除小说仅 API（UI 未做菜单）；novel Vitest 未新增、旧全量 Vitest/E2E 未重跑；上传无进度百分比；旧侧栏/顶栏新增“书友”入口，旧定向 13 例通过、旧 6 E2E 未重跑 | 记录（§2.7）；旧 E2E 回归、novel Vitest、书架移除 UI 可按需下一轮补；部署已做真实浏览器冒烟 |
 | Tailwind 扫描边界 | 运维/构建：README 已排除，其它 `frontend/` 顶层文档/配置未来可能改变构建哈希；不影响运行时产物 | 记录（维护清单）；改动后重跑 build/CI |
-| 测试预算/耗时余量 | 开发工程：Vitest 50/50 例、2,098/2,100 LOC、support 518/520；E2E 401/450、385/400；E2E 距 25s 余约 1.4s | 记录；后续补测置换或扩预算 |
+| 测试预算/耗时余量 | 开发工程：Python 106/106 例、tests 全部 `.py` 5,526/5,800 LOC（19/19 `test_*.py`）；Vitest 50/50 例、2,098/2,100 LOC、support 518/520；E2E 598/800、385/450；E2E 旧 6 条未重跑 | 记录；后续补测置换或扩预算 |
 | `_plain_json`/`ToolResult.to_record`/job extra/可选抽取/大模块拆分 | 内部语义/API 兼容/可维护性；当前合法路径行为不变（65/646/探针），无用户可见变化 | 记录；大模块拆分明确非目标（高风险状态机/锁区） |
 | 导航清理用例未断言 composer enabled | 测试断言微瑕；组件/现有流程覆盖 composer 状态，无产品缺陷证据 | 记录；不为此改生产/扩预算 |
 
@@ -125,7 +150,9 @@ P4 复核结论：当时未发现会造成明显使用不适的残余项，因�
 | 10,000 事件 / 1 会话 | 1.8 MiB | 0.16s | 0.18s | <0.001s | 0.42s | 0.001s | 0.010s | 0.93 MiB |
 | 50,000 事件 / 1 会话 | 9.1 MiB | 0.97s | 0.88s | <0.001s | 1.98s | 0.003s | 0.075s | 4.70 MiB |
 
-结论：**snapshot 是全量历史视图，没有分页**；事件继续增长时首次连接/重连的 JSON 与重算成本线性上升，这是当前本地单用户实现的规模边界，长文本 domain 应通过压缩/工具输出落盘/按需读取控制事件与上下文规模。当前前端构建体积（P5 后）：JS 850.90 KB（gzip 258.91 KB）、CSS 46.33 KB（gzip 9.96 KB）；无远程字体/CDN/分析脚本；未测 LCP/INP。
+结论：**snapshot 是全量历史视图，没有分页**；事件继续增长时首次连接/重连的 JSON 与重算成本线性上升，这是当前本地单用户实现的规模边界，长文本 domain 应通过压缩/工具输出落盘/按需读取控制事件与上下文规模。当前前端构建体积（M2 后）：JS 886.87 KB（gzip 269.06 KB）、CSS 48.24 KB（gzip 10.22 KB）；无远程字体/CDN/分析脚本；未测 LCP/INP。
+
+P6 M1 书友章节导入为独立 CLI，不改变现有 App 启动/SSE 性能；backend 自测 12.3M 字文本导入约 7.15s（含写后校验回读；未独立复测、非门禁）。章节读取不设固定字数/行数截断；单次读取上下文边界按用户要求暂不处理。
 
 ## 6. 复现方式
 
@@ -153,7 +180,7 @@ E2E 本地默认使用系统 Chrome；如使用 Playwright Chromium/CI 等价方
 
 ## 附录 A：早期真实模型 / 真实浏览器验收（历史，非当前构建）
 
-> **历史说明**：本附录恢复自 baseline-v8（2026-12-19 早期界面“去 AI 味”重做阶段）的验证记录，对应 **R2/F2/F3/B1/B2 及当前构建之前**的构建与旧测试套件；**不是当前验收**，也不并入当前 65/50/6 门禁。以下旧数据、日期、截图引用与观察按当时原文保留；当时的旧套件规模（684 Python / 67 Vitest / 13 E2E）、旧测试名与旧 e2e 用例（如 `e2e/sessions.spec.ts`）均已随旧套件淘汰。当前自动基线见 §1，当前真实模型状态见 §3，当前缺口见 §4。真实密钥/`.env` 未打印、未提交；以下临时脚本不进入自动测试。
+> **历史说明**：本附录恢复自 baseline-v8（2026-12-19 早期界面“去 AI 味”重做阶段）的验证记录，对应 **R2/F2/F3/B1/B2 及当前构建之前**的构建与旧测试套件；**不是当前验收**，也不并入当前 106/50/9 门禁。以下旧数据、日期、截图引用与观察按当时原文保留；当时的旧套件规模（684 Python / 67 Vitest / 13 E2E）、旧测试名与旧 e2e 用例（如 `e2e/sessions.spec.ts`）均已随旧套件淘汰。当前自动基线见 §1，当前真实模型状态见 §3，当前缺口见 §4。真实密钥/`.env` 未打印、未提交；以下临时脚本不进入自动测试。
 
 ### A.1 真实模型与真实浏览器验收（早期）
 
@@ -212,3 +239,8 @@ E2E 本地默认使用系统 Chrome；如使用 Playwright Chromium/CI 等价方
 - 中间件仅对 **非 `/api` 路径的 `GET`/`HEAD` 顶层文档导航**（`Sec-Fetch-Mode: navigate` + `Sec-Fetch-Dest: document`）放行；`/` 的 HTML 响应增加 `X-Frame-Options: DENY` 与 `Content-Security-Policy: frame-ancestors 'none'`。跨站 API、跨站表单 POST、iframe 嵌套（`Sec-Fetch-Dest: iframe`）与子资源加载（`script`/`no-cors` 等）仍返回 403；`Origin`/Host 检查不变。
 - 新增回归测试 `tests/test_local_security.py::test_cross_site_top_level_navigation_is_allowed_but_actions_remain_blocked`（覆盖放行、API、表单、iframe、子资源、非法 Origin 与安全响应头；该覆盖仍在当前 `tests/test_local_security.py` 中，当前用例名为 `test_cross_site_top_level_navigation_allowed_but_actions_remain_blocked`）；当时 `tests/test_local_security.py` 7 passed、Python 全量 `684 passed`（40.07s；**当时旧套件**，已淘汰），`ruff check`、`compileall` 通过。
 - 对运行中的默认服务用 `curl` 复验：跨站顶层导航请求 `/` 返回 `200 text/html`（带 `x-frame-options: DENY`、`content-security-policy: frame-ancestors 'none'`），同一组导航头请求 `/api/sessions` 仍返回 `403 CROSS_SITE_BLOCKED`，普通 `/api/health` 返回 200。修复后重启服务，默认入口仍为 `http://127.0.0.1:8000`。
+
+
+### A.4 工具调用准备进度（方案 A）验证（2026-12-21）
+
+- **方案 A 真实浏览器**：新增 `frontend/e2e/fixtures/shediao-excerpt.txt` 与 `frontend/e2e/tool-progress.spec.ts`；fixture 模型慢速流式生成 `search_text` 工具参数（约 2.2s）。Playwright Chrome 实测：发送后约 `0.43s` 出现“正在准备搜索原文”；约 `1.76s` 已显示部分摘要“郭靖得到”，此时正式 assistant 消息与正式工具卡均为 0；约 `2.67s` 结算后准备行消失并替换为工具卡“搜索正文 / search_text / 只读 / 完成”。命令：`cd frontend && pnpm exec playwright test e2e/tool-progress.spec.ts --reporter=list`（1 passed）。旧 E2E 用例已删除，当前 E2E 仅保留该条。

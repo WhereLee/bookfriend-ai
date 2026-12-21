@@ -5,7 +5,14 @@ from dataclasses import replace
 from typing import Any, Callable, Mapping
 
 from ..llm.types import TextBlock
-from ..tools import ToolDefinition, ToolOutput, ToolRegistry, ToolRuntimeError
+from ..tools import (
+    GenericCallView,
+    GenericResultView,
+    ToolDefinition,
+    ToolOutput,
+    ToolRegistry,
+    ToolRuntimeError,
+)
 from .errors import SubagentError
 from .names import ROOT_AGENT_NAME
 from .runtime import SubagentRuntime
@@ -93,19 +100,48 @@ def register_delegate_tool(
         )
         return {"kind": "activation", "name": activation.name}
 
+    def present_call(args: Mapping[str, Any]) -> GenericCallView:
+        description = str(args.get("description") or args.get("name") or "子代理")
+        details: list[str] = []
+        if args.get("name") is not None:
+            details.append(f"名称：{args['name']}")
+        if args.get("backend") is not None:
+            details.append(f"方式：{args['backend']}")
+        prompt = args.get("prompt")
+        if isinstance(prompt, str) and prompt:
+            details.append(f"任务：{prompt}")
+        content = (TextBlock("\n".join(details)),) if details else ()
+        return GenericCallView(
+            title=f"委派：{description}",
+            kind="other",
+            content=content,
+        )
+
+    def present_result(_args: Mapping[str, Any], result: Any) -> GenericResultView | None:
+        if result.is_error:
+            return None
+        value = result.value
+        name = value.get("name") if isinstance(value, Mapping) else None
+        text = f"子代理 {name} 已开始查证；进展见研究进展。" if name else "子代理已开始查证。"
+        return GenericResultView(
+            title=f"已派出：{name}" if name else "已派出子代理",
+            content=(TextBlock(text),),
+        )
+
+    description = (
+        "Start an independently managed subagent and immediately return "
+        "its name. If you are still online when it finishes, the runtime "
+        "automatically delivers its completion notice. Use `send_message` "
+        "to steer it while running or continue its conversation after it "
+        "finishes. Use backend `fork` to seed the child with your "
+        "completed conversation prefix, or `spawn` for a fresh context. "
+        "When only waiting for results remains, end your turn instead of "
+        "sleeping or polling; the next result starts a new turn."
+    )
     return registry.register(
         ToolDefinition(
             name=tool_name,
-            description=(
-                "Start an independently managed subagent and immediately return "
-                "its name. If you are still online when it finishes, the runtime "
-                "automatically delivers its completion notice. Use `send_message` "
-                "to steer it while running or continue its conversation after it "
-                "finishes. Use backend `fork` to seed the child with your "
-                "completed conversation prefix, or `spawn` for a fresh context. "
-                "When only waiting for results remains, end your turn instead of "
-                "sleeping or polling; the next result starts a new turn."
-            ),
+            description=description,
             parameters={
                 "type": "object",
                 "properties": {
@@ -156,6 +192,8 @@ def register_delegate_tool(
                 render=_render("started subagent"),
             ),
             execute=execute,
+            present_call=present_call,
+            present_result=present_result,
             timeout_s=DELEGATE_TIMEOUT_S,
         )
     )

@@ -905,6 +905,7 @@ class SubagentRuntime:
             origin="subagent",
             delegation_depth=depth,
             agent_preset=spec.preset or "",
+            metadata=dict(parent.session.header.metadata),
         )
         handle = self.persistence.create(
             header,

@@ -278,10 +278,20 @@ export function useThread(sessionId: string | null): ThreadController {
           scheduleRefresh(30);
           return;
         }
-        case "job_event":
+        case "job_event": {
+          if (message.sessionId !== activeSession) return;
+          if (typeof message.seq === "number") dispatch({ type: "frame", seq: message.seq });
+          scheduleRefresh(40);
+          return;
+        }
         case "subagent_event": {
           if (message.sessionId !== activeSession) return;
           if (typeof message.seq === "number") dispatch({ type: "frame", seq: message.seq });
+          if (typeof message.childId === "string" && message.childId) {
+            void queryClient.invalidateQueries({
+              queryKey: ["subagent", activeSession, message.childId],
+            });
+          }
           scheduleRefresh(40);
           return;
         }

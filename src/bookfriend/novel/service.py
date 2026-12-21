@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Sequence
+
+from . import store
+from .search import DEFAULT_SEARCH_LIMIT, search as _search_text
+
+
+class NovelLibrary:
+    """Application-service facade shared by CLI-era callers, local HTTP and future tools."""
+
+    def __init__(self, data_dir: str | Path = "data") -> None:
+        self.data_dir = Path(data_dir)
+
+    def import_upload(
+        self,
+        raw: bytes,
+        filename: str,
+        *,
+        title: str | None = None,
+        author: str | None = None,
+        encoding: str | None = None,
+        samples: Sequence[str] | None = None,
+    ) -> dict[str, Any]:
+        return store.import_bytes(
+            raw,
+            filename,
+            data_dir=self.data_dir,
+            title=title,
+            author=author,
+            encoding=encoding,
+            samples=samples,
+        )
+
+    def list_books(self) -> list[dict[str, Any]]:
+        return store.list_books(self.data_dir)
+
+    def book_meta(self, book_id: str) -> dict[str, Any]:
+        return store.book_meta(book_id, self.data_dir)
+
+    def chapters_payload(self, book_id: str) -> dict[str, Any]:
+        return store.chapters_payload(book_id, self.data_dir)
+
+    def read(
+        self,
+        book_id: str,
+        seq: int,
+        start_line: int | None = None,
+        end_line: int | None = None,
+    ) -> dict[str, Any]:
+        return store.read(
+            book_id,
+            seq,
+            start_line,
+            end_line,
+            self.data_dir,
+        )
+
+    def search(
+        self,
+        book_id: str,
+        query: str,
+        *,
+        offset: int = 0,
+        limit: int = DEFAULT_SEARCH_LIMIT,
+        case_sensitive: bool = False,
+    ) -> dict[str, Any]:
+        return _search_text(
+            book_id,
+            query,
+            offset=offset,
+            limit=limit,
+            case_sensitive=case_sensitive,
+            data_dir=self.data_dir,
+        )
+
+    def list_rules(self) -> list[dict[str, Any]]:
+        return store.list_rules(self.data_dir)
+
+    def remove_rule(self, rule_id: str) -> dict[str, Any]:
+        return store.remove_rule(rule_id, self.data_dir)
+
+    def remove_book(self, book_id: str) -> dict[str, Any]:
+        return store.remove_book(book_id, self.data_dir)
+
+
+__all__ = ["NovelLibrary"]

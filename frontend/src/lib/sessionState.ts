@@ -28,7 +28,8 @@ export const TONE_BADGE_CLASS: Record<Tone, string> = {
   info: "bg-info-soft text-info",
 };
 
-export type SessionPhase = "needs-resume" | "awaiting-approval" | "compacting" | "running" | "idle";
+export type SessionPhase =
+  "needs-resume" | "awaiting-approval" | "compacting" | "running" | "researching" | "idle";
 export type ThreadStateName = "draft" | "loading" | SessionPhase;
 
 export const SESSION_PHASE_LABEL: Record<SessionPhase, string> = {
@@ -36,6 +37,7 @@ export const SESSION_PHASE_LABEL: Record<SessionPhase, string> = {
   "awaiting-approval": "等待审批",
   compacting: "压缩中",
   running: "生成中",
+  researching: "查证中",
   idle: "空闲",
 };
 
@@ -109,23 +111,30 @@ export function isThreadStreaming(state: {
   view: SessionView | null;
   liveText: string;
   liveReasoning?: string;
+  liveTools?: readonly unknown[];
 }): boolean {
   const view = state.view;
   const toolRunning = (view?.presentations ?? []).some((item) => item.status === "running");
   return (
     Boolean(state.liveText) ||
     Boolean(state.liveReasoning) ||
+    Boolean(state.liveTools?.length) ||
     (view?.status === "running" && !isAwaitingApproval(view) && !toolRunning)
   );
 }
 
-// Topbar / data-thread-state priority: 待恢复 → 等待审批 → 生成中 → 压缩中 → 空闲.
+function hasRunningSubagent(view: SessionView | null): boolean {
+  return (view?.subagents?.subagents ?? []).some((child) => child.status === "running");
+}
+
+// Topbar / data-thread-state priority: 待恢复 → 等待审批 → 生成中 → 查证中 → 压缩中 → 空闲.
 // A normal turn reports running+busy (agent busy during RunningPhase), so running
-// must win; only a non-running busy session is background maintenance (压缩中).
+// must win; when the root is idle waiting for subagents, the surface shows 查证中.
 function threadPhase(view: SessionView | null): SessionPhase {
   if (view?.needsResume) return "needs-resume";
   if (isAwaitingApproval(view)) return "awaiting-approval";
   if (view?.status === "running") return "running";
+  if (hasRunningSubagent(view)) return "researching";
   if (view?.busy) return "compacting";
   return "idle";
 }
@@ -150,7 +159,7 @@ export function topbarStatus(
   if (phase === "needs-resume" || phase === "awaiting-approval") {
     return { label: SESSION_PHASE_LABEL[phase], tone: "warning", pulse: false };
   }
-  if (phase === "compacting" || phase === "running") {
+  if (phase === "compacting" || phase === "running" || phase === "researching") {
     return { label: SESSION_PHASE_LABEL[phase], tone: "info", pulse: true };
   }
   if (modelConfigured === false) {
@@ -165,13 +174,18 @@ export function inspectorSessionStatus(view: SessionView | null): string {
   if (!view) return SESSION_PHASE_LABEL.idle;
   if (view.needsResume) return SESSION_PHASE_LABEL["needs-resume"];
   if (view.status === "running") return SESSION_PHASE_LABEL.running;
+  if (hasRunningSubagent(view)) return SESSION_PHASE_LABEL.researching;
   if (view.busy) return SESSION_PHASE_LABEL.compacting;
   return SESSION_PHASE_LABEL.idle;
 }
 
 export function hasSessionActivity(view: SessionView | null): boolean {
   return Boolean(
-    view && (view.status === "running" || view.busy || pendingApprovalCount(view) > 0),
+    view &&
+    (view.status === "running" ||
+      view.busy ||
+      pendingApprovalCount(view) > 0 ||
+      hasRunningSubagent(view)),
   );
 }
 
@@ -187,6 +201,7 @@ export function sessionSummaryStatus(session: SessionSummary): SessionSummarySta
 export interface SessionFlags {
   running: boolean;
   busy: boolean;
+  researching: boolean;
   needsResume: boolean;
   approvalCount: number;
   pendingInputs: PendingInput[];
@@ -200,22 +215,23 @@ export interface SessionFlags {
 export function sessionFlags(view: SessionView | null, sessionId: string | null): SessionFlags {
   const running = view?.status === "running";
   const busy = Boolean(view?.busy);
+  const researching = hasRunningSubagent(view);
   const needsResume = view?.needsResume === true;
   const pendingInputs = view?.pendingInputs ?? EMPTY_PENDING_INPUTS;
   const queuedInputCount = pendingInputs.length > 0 && !needsResume ? pendingInputs.length : 0;
   const backgroundActivity =
-    (view?.jobs.jobs ?? []).some((job) => job.status === "running") ||
-    (view?.subagents.subagents ?? []).some((child) => child.status === "running");
+    (view?.jobs.jobs ?? []).some((job) => job.status === "running") || researching;
   return {
     running,
     busy,
+    researching,
     needsResume,
     approvalCount: pendingApprovalCount(view),
     pendingInputs,
     queuedInputCount,
     backgroundActivity,
     activity: hasSessionActivity(view),
-    canStop: Boolean(sessionId) && (running || busy),
+    canStop: Boolean(sessionId) && (running || busy || researching),
     canDelete: Boolean(sessionId),
   };
 }
@@ -287,6 +303,7 @@ export interface ComposerViewInput {
   value: string;
   sending: boolean;
   running: boolean;
+  researching?: boolean;
   needsResume: boolean;
   approvalCount: number;
   modelConfigured: boolean;
@@ -325,9 +342,11 @@ export function composerViewState(input: ComposerViewInput): ComposerViewState {
         ? "等待审批；新消息会排队"
         : input.running
           ? "当前回合进行中，新消息会排队"
-          : input.coarsePointer
-            ? "点击发送"
-            : "Enter 发送 · Shift+Enter 换行";
+          : input.researching
+            ? "书友正在查证原文，可继续补充要求"
+            : input.coarsePointer
+              ? "点击发送"
+              : "Enter 发送 · Shift+Enter 换行";
   const sendLabel = input.sending ? "正在发送" : input.running ? "排队发送消息" : "发送消息";
   const sendText = input.sending ? "发送中" : input.running ? "排队发送" : "发送";
   return { trimmed, canSend, placeholder, hint, sendLabel, sendText };

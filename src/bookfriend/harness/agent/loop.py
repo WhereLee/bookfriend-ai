@@ -98,6 +98,7 @@ from .prompt import (
     SystemUpdate,
 )
 from .stream import AssistantStreamAttempt
+from .tool_progress import ToolProgressTracker
 from .tool_step import ToolStep
 from .types import (
     AgentCancelCause,
@@ -239,6 +240,7 @@ class Agent:
         self._attempt_counter = 0
         self._stream_text_buf: list[str] = []
         self._stream_reasoning_buf: list[str] = []
+        self._tool_progress = ToolProgressTracker()
         self._stream_progress_at = 0
         try:
             self._stream_progress_ms = max(
@@ -899,6 +901,7 @@ class Agent:
         for frame in frames:
             if isinstance(frame, AttemptStart):
                 self._attempt_counter += 1
+                self._tool_progress.reset()
                 attempt = AssistantStreamAttempt(
                     self.session.id,
                     frame.attempt_id,
@@ -1008,9 +1011,44 @@ class Agent:
         elif isinstance(chunk, ReasoningDelta):
             self._stream_reasoning_buf.append(chunk.text)
         else:
+            signal = self._tool_progress.observe(chunk)
+            if signal in {"start", "ready"}:
+                self._flush_stream_progress(turn, step)
+            elif (
+                signal is not None
+                and time_ms - self._stream_progress_at >= self._stream_progress_ms
+            ):
+                self._flush_stream_progress(turn, step, time_ms)
             return
         if time_ms - self._stream_progress_at >= self._stream_progress_ms:
             self._flush_stream_progress(turn, step, time_ms)
+
+    def _flush_tool_progress(self, turn: int, step: int) -> None:
+        snapshots = self._tool_progress.snapshots()
+        if not snapshots or self.loop.live_stream_listener is None:
+            return
+        for snapshot in snapshots:
+            run_callback(
+                self.loop.live_stream_listener,
+                self.session.id,
+                {"turn": turn, "step": step, **snapshot},
+                label="agent live stream listener",
+                logger=log,
+            )
+
+    def _clear_tool_progress(self, turn: int, step: int) -> None:
+        if not self._tool_progress.active:
+            return
+        self._tool_progress.reset()
+        if self.loop.live_stream_listener is None:
+            return
+        run_callback(
+            self.loop.live_stream_listener,
+            self.session.id,
+            {"turn": turn, "step": step, "kind": "tool", "phase": "clear"},
+            label="agent live stream listener",
+            logger=log,
+        )
 
     def _flush_stream_progress(
         self,
@@ -1040,6 +1078,7 @@ class Agent:
                         label="agent live stream listener",
                         logger=log,
                     )
+        self._flush_tool_progress(turn, step)
         if time_ms is not None:
             self._stream_progress_at = time_ms
 
@@ -1055,6 +1094,7 @@ class Agent:
         usage_estimate: dict[str, Any] | None = None,
     ) -> None:
         self._flush_stream_progress(turn, step)
+        self._clear_tool_progress(turn, step)
         if attempt is None:
             raise AgentError("attempt settled without a live attempt")
         if isinstance(outcome, SuccessOutcome):

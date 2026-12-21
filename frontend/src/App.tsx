@@ -1,19 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 
 import { api, toApiError } from "@/api/client";
+import { listNovelBooks, type NovelBook } from "@/api/novel";
 import { ConfirmDialog } from "@/components/ui/AlertDialog";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
 import { useToast } from "@/components/ui/Toast";
 import { ApprovalTray } from "@/components/tool/ApprovalTray";
+import { BookshelfPage } from "@/features/novel/BookshelfPage";
 import { Inspector, type InspectorTab } from "@/features/runtime/Inspector";
 import { SubagentDialog } from "@/features/runtime/SubagentDialog";
 import { MobileSidebar, Sidebar } from "@/features/sessions/Sidebar";
 import { Topbar } from "@/features/sessions/Topbar";
 import { Composer } from "@/features/thread/Composer";
 import { PendingInputsBar } from "@/features/thread/PendingInputsBar";
+import { ResearchActivity } from "@/features/thread/ResearchActivity";
 import { Thread } from "@/features/thread/Thread";
 import { useThread } from "@/features/thread/useThread";
 import { useDraft, type DraftController } from "@/hooks/useDraft";
@@ -21,6 +24,7 @@ import { useIsDesktop, useIsWide } from "@/hooks/useMediaQuery";
 import { useTheme } from "@/hooks/useTheme";
 import { copyText } from "@/lib/clipboard";
 import { INSPECTOR_STORAGE_KEY } from "@/lib/constants";
+import { readNovelBookFromUrl, writeNovelBookToUrl } from "@/lib/novel";
 import {
   composerDisabledState,
   hasSessionActivity,
@@ -37,6 +41,12 @@ interface DeleteTarget {
 
 const DRAFT_SEND_KEY = "new";
 const EMPTY_SEND_TARGETS: ReadonlySet<string> = new Set();
+const EMPTY_BOOKS: NovelBook[] = [];
+const NOVEL_WELCOME_SUGGESTIONS = [
+  "这本书讲了什么？帮我理清主线",
+  "主角的性格有哪些文本依据？",
+  "结局为什么这样安排？",
+] as const;
 
 function addSendTarget(current: ReadonlySet<string>, target: string): ReadonlySet<string> {
   if (current.has(target)) return current;
@@ -65,10 +75,15 @@ function readHash(): string | null {
 
 function writeHash(sessionId: string | null): void {
   if (typeof window === "undefined") return;
-  const url = sessionId
-    ? `#${encodeURIComponent(sessionId)}`
-    : `${window.location.pathname}${window.location.search}`;
-  window.history.replaceState(null, "", url);
+  if (!sessionId) {
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+    return;
+  }
+  window.history.replaceState(
+    null,
+    "",
+    `${window.location.pathname}${window.location.search}#${encodeURIComponent(sessionId)}`,
+  );
 }
 
 function focusComposer(delayMs = 0): void {
@@ -138,7 +153,14 @@ export function App() {
     staleTime: 3_000,
     retry: 1,
   });
+  const booksQuery = useQuery({
+    queryKey: ["novel-books"],
+    queryFn: ({ signal }) => listNovelBooks(signal),
+    staleTime: 3_000,
+    retry: 1,
+  });
 
+  const [bookId, setBookId] = useState<string | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [routeReady, setRouteReady] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -159,14 +181,21 @@ export function App() {
   } | null>(null);
   const [scrollRequest, setScrollRequest] = useState(0);
   const activeSessionIdRef = useRef<string | null>(activeSessionId);
+  const bookIdRef = useRef<string | null>(bookId);
   const pendingSourceDraftRef = useRef<DraftController | null>(null);
   const pendingSearchFocus = useRef(false);
 
+  const books = booksQuery.data ?? EMPTY_BOOKS;
+  const activeBook = bookId ? (books.find((book) => book.id === bookId) ?? null) : null;
+  const sessions = useMemo(() => sessionsQuery.data ?? [], [sessionsQuery.data]);
+  const bookSessions = useMemo(
+    () => (bookId ? sessions.filter((session) => session.bookId === bookId) : []),
+    [sessions, bookId],
+  );
   const controller = useThread(activeSessionId);
   const view = controller.state.view;
-  const draft = useDraft(activeSessionId ?? "new");
+  const draft = useDraft(activeSessionId ?? (bookId ? `novel-new:${bookId}` : "shelf"));
   const sending = sendingTargets.has(activeSessionId ?? DRAFT_SEND_KEY);
-  const sessions = sessionsQuery.data ?? [];
   const health = healthQuery.data ?? null;
   const healthError = healthQuery.isError ? toApiError(healthQuery.error).message : null;
   const healthLoading = healthQuery.isPending;
@@ -179,6 +208,10 @@ export function App() {
     activeSessionIdRef.current = activeSessionId;
   }, [activeSessionId]);
 
+  useEffect(() => {
+    bookIdRef.current = bookId;
+  }, [bookId]);
+
   const sessionActivity = hasSessionActivity(view);
   const previousSessionActivity = useRef(sessionActivity);
   useEffect(() => {
@@ -188,27 +221,50 @@ export function App() {
     previousSessionActivity.current = sessionActivity;
   }, [queryClient, sessionActivity]);
 
-  /* eslint-disable react-hooks/set-state-in-effect -- one-shot route initialization from the sessions query */
+  /* eslint-disable react-hooks/set-state-in-effect -- one-shot route initialization from the books/sessions queries */
   useEffect(() => {
-    if (routeReady || !sessionsQuery.data) return;
-    const fromHash = readHash();
-    if (fromHash && sessionsQuery.data.some((session) => session.id === fromHash)) {
-      setActiveSessionId(fromHash);
-    } else {
-      if (fromHash) {
+    if (routeReady || !sessionsQuery.data || booksQuery.isPending) return;
+    const urlBookId = readNovelBookFromUrl();
+    if (urlBookId && !booksQuery.isError) {
+      const book = (booksQuery.data ?? []).find((item) => item.id === urlBookId);
+      if (book) {
+        const fromHash = readHash();
+        const matching = sessionsQuery.data.filter((session) => session.bookId === book.id);
+        const target =
+          fromHash && matching.some((session) => session.id === fromHash)
+            ? fromHash
+            : (matching[0]?.id ?? null);
+        setBookId(book.id);
+        setActiveSessionId(target);
+        writeNovelBookToUrl(book.id);
+        writeHash(target);
+      } else {
         pushToast({
           tone: "warning",
-          title: "未找到该会话",
-          message: "链接指向的会话不存在，已打开最近的会话。",
-          dedupeKey: "missing-session-hash",
+          title: "未找到该小说",
+          message: "链接指向的小说不存在，已返回书架。",
+          dedupeKey: "missing-book-param",
         });
+        writeNovelBookToUrl(null);
+        writeHash(null);
+        setBookId(null);
+        setActiveSessionId(null);
       }
-      const first = sessionsQuery.data[0];
-      setActiveSessionId(first?.id ?? null);
-      writeHash(first?.id ?? null);
+    } else {
+      writeNovelBookToUrl(null);
+      writeHash(null);
+      setBookId(null);
+      setActiveSessionId(null);
     }
     setRouteReady(true);
-  }, [routeReady, sessionsQuery.data, pushToast]);
+  }, [
+    routeReady,
+    sessionsQuery.data,
+    booksQuery.data,
+    booksQuery.isPending,
+    booksQuery.isError,
+    pushToast,
+  ]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   useEffect(() => {
@@ -221,8 +277,8 @@ export function App() {
   }, [inspectorOpen]);
 
   useEffect(() => {
-    document.title = view?.title ? `${view.title} · Local Harness` : "Local Harness";
-  }, [view?.title]);
+    document.title = activeBook ? `《${activeBook.title}》 · 书友` : "书友";
+  }, [activeBook]);
 
   useEffect(() => {
     if (!pendingSend) return;
@@ -304,17 +360,20 @@ export function App() {
   useEffect(() => {
     if (!routeReady) return;
     function handleHashChange() {
+      if (!bookId) return;
       const id = readHash();
       if (!id) {
         setActiveSessionId(null);
         return;
       }
-      const exists = (sessionsQuery.data ?? []).some((session) => session.id === id);
+      const exists = (sessionsQuery.data ?? []).some(
+        (session) => session.id === id && session.bookId === bookId,
+      );
       if (!exists) {
         pushToast({
           tone: "warning",
           title: "未找到该会话",
-          message: "链接指向的会话不存在。",
+          message: "链接指向的会话不存在或不属于当前小说。",
           dedupeKey: "missing-session-hash",
         });
         writeHash(activeSessionId);
@@ -325,7 +384,7 @@ export function App() {
     }
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
-  }, [routeReady, sessionsQuery.data, activeSessionId, pushToast]);
+  }, [routeReady, bookId, sessionsQuery.data, activeSessionId, pushToast]);
 
   useEffect(() => {
     function focusSessionSearch(): boolean {
@@ -337,6 +396,7 @@ export function App() {
     }
 
     function handleKeyDown(event: KeyboardEvent) {
+      if (!bookIdRef.current) return;
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k") return;
       event.preventDefault();
       // Do not pierce a modal dialog: only the mobile session drawer owns a search input.
@@ -382,6 +442,32 @@ export function App() {
     setSidebarOpen(false);
   }, []);
 
+  const openBook = useCallback(
+    (book: NovelBook) => {
+      const matching = (sessionsQuery.data ?? []).filter((session) => session.bookId === book.id);
+      const target = matching[0]?.id ?? null;
+      setBookId(book.id);
+      setActiveSessionId(target);
+      writeNovelBookToUrl(book.id);
+      writeHash(target);
+      setSubagentTarget(null);
+      setSidebarOpen(false);
+      setScrollRequest((current) => current + 1);
+    },
+    [sessionsQuery.data],
+  );
+
+  const returnToShelf = useCallback(() => {
+    setBookId(null);
+    setActiveSessionId(null);
+    setSubagentTarget(null);
+    setSidebarOpen(false);
+    writeNovelBookToUrl(null);
+    writeHash(null);
+    void queryClient.invalidateQueries({ queryKey: ["sessions"] });
+    void queryClient.invalidateQueries({ queryKey: ["novel-books"] });
+  }, [queryClient]);
+
   const toggleInspector = useCallback(() => {
     setInspectorOpen((current) => !current);
   }, []);
@@ -395,6 +481,7 @@ export function App() {
 
   const handleNewChat = useCallback(() => {
     setSidebarOpen(false);
+    if (!bookIdRef.current) return;
     if (activeSessionId === null) {
       focusComposer(120);
       return;
@@ -448,7 +535,9 @@ export function App() {
       setDeleteTarget(null);
       await queryClient.invalidateQueries({ queryKey: ["sessions"] });
       if (removedId === activeSessionId) {
-        const remaining = (sessionsQuery.data ?? []).filter((session) => session.id !== removedId);
+        const remaining = (sessionsQuery.data ?? []).filter(
+          (session) => session.id !== removedId && session.bookId === bookId,
+        );
         const next = remaining[0] ?? null;
         setActiveSessionId(next?.id ?? null);
         writeHash(next?.id ?? null);
@@ -473,7 +562,7 @@ export function App() {
     } finally {
       setDeleting(false);
     }
-  }, [activeSessionId, deleteTarget, deleting, pushToast, queryClient, sessionsQuery.data]);
+  }, [activeSessionId, bookId, deleteTarget, deleting, pushToast, queryClient, sessionsQuery.data]);
 
   const handleSend = useCallback(
     async (text: string) => {
@@ -482,11 +571,13 @@ export function App() {
       if (!modelConfigured) return;
       const sourceDraft = draft;
       if (!activeSessionId) {
+        const targetBookId = bookIdRef.current;
+        if (!targetBookId) return;
         if (sendingTargets.has(DRAFT_SEND_KEY)) return;
         setSendingTargets((current) => addSendTarget(current, DRAFT_SEND_KEY));
         try {
-          const created = await api.createSession();
-          if (activeSessionIdRef.current !== null) {
+          const created = await api.createSession("", { bookId: targetBookId });
+          if (activeSessionIdRef.current !== null || bookIdRef.current !== targetBookId) {
             // The user navigated away while the session was being created: keep the
             // text on the new session's draft instead of hijacking navigation or
             // leaving a pending send for the abandoned target.
@@ -537,7 +628,8 @@ export function App() {
       const wasRunning =
         controller.state.view?.status === "running" ||
         Boolean(controller.state.liveText) ||
-        Boolean(controller.state.liveReasoning);
+        Boolean(controller.state.liveReasoning) ||
+        controller.state.liveTools.length > 0;
       try {
         await api.sendMessage(targetSessionId, trimmed);
         sourceDraft.clear();
@@ -579,6 +671,7 @@ export function App() {
       controller.connection,
       controller.state.liveText,
       controller.state.liveReasoning,
+      controller.state.liveTools,
       controller.state.loadError,
       controller.state.loading,
       controller.state.view,
@@ -591,8 +684,8 @@ export function App() {
   );
 
   const retryBoot = useCallback(() => {
-    void Promise.all([healthQuery.refetch(), sessionsQuery.refetch()]);
-  }, [healthQuery, sessionsQuery]);
+    void Promise.all([healthQuery.refetch(), sessionsQuery.refetch(), booksQuery.refetch()]);
+  }, [booksQuery, healthQuery, sessionsQuery]);
 
   const retryHealth = useCallback(() => {
     void healthQuery.refetch();
@@ -605,8 +698,23 @@ export function App() {
   if (sessionsQuery.isError && !sessionsQuery.data) {
     return <BootError message={toApiError(sessionsQuery.error).message} onRetry={retryBoot} />;
   }
-  if (!routeReady || sessionsQuery.isPending || healthQuery.isPending) {
+  if (!routeReady || sessionsQuery.isPending || healthQuery.isPending || booksQuery.isPending) {
     return <BootScreen />;
+  }
+
+  if (!activeBook) {
+    return (
+      <BookshelfPage
+        books={books}
+        loading={booksQuery.isFetching}
+        error={booksQuery.isError ? toApiError(booksQuery.error).message : null}
+        onRetry={() => void booksQuery.refetch()}
+        onRefreshBooks={() => booksQuery.refetch()}
+        onOpenBook={openBook}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
+    );
   }
 
   const flags = sessionFlags(view, activeSessionId);
@@ -635,195 +743,211 @@ export function App() {
   };
 
   return (
-    <div className="app-shell bg-canvas text-fg flex overflow-hidden">
-      <a
-        href="#conversation-region"
-        onClick={(event) => {
-          event.preventDefault();
-          const main = document.getElementById("conversation-region");
-          main?.focus();
-          main?.scrollIntoView({ block: "start" });
-        }}
-        className="focus:bg-accent focus:text-accent-fg sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:rounded-lg focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium"
-      >
-        跳到对话内容
-      </a>
-      {isDesktop ? (
-        <Sidebar
-          sessions={sessions}
-          sessionsLoading={sessionsQuery.isPending}
-          sessionsError={sessionsError}
-          activeSessionId={activeSessionId}
-          health={health}
-          healthLoading={healthLoading}
-          healthError={healthError}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          onNewChat={handleNewChat}
-          onSelectSession={handleSelectSession}
-          onDeleteSession={(session) =>
-            requestDelete({
-              id: session.id,
-              title: session.title || "新对话",
-              running: session.status === "running",
-            })
-          }
-          onCopySessionId={(session) => copySessionId(session.id)}
-          onOpenInspector={() => openInspector("overview")}
-          onRefreshSessions={refreshSessions}
-        />
-      ) : null}
-      {!isDesktop ? (
-        <MobileSidebar
-          open={sidebarOpen}
-          onOpenChange={setSidebarOpen}
-          sessions={sessions}
-          sessionsLoading={sessionsQuery.isPending}
-          sessionsError={sessionsError}
-          activeSessionId={activeSessionId}
-          health={health}
-          healthLoading={healthLoading}
-          healthError={healthError}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          onNewChat={handleNewChat}
-          onSelectSession={handleSelectSession}
-          onDeleteSession={(session) =>
-            requestDelete({
-              id: session.id,
-              title: session.title || "新对话",
-              running: session.status === "running",
-            })
-          }
-          onCopySessionId={(session) => copySessionId(session.id)}
-          onOpenInspector={() => openInspector("overview")}
-          onRefreshSessions={refreshSessions}
-        />
-      ) : null}
+    <>
+      <div className="app-shell bg-canvas text-fg flex overflow-hidden">
+        <a
+          href="#conversation-region"
+          onClick={(event) => {
+            event.preventDefault();
+            const main = document.getElementById("conversation-region");
+            main?.focus();
+            main?.scrollIntoView({ block: "start" });
+          }}
+          className="focus:bg-accent focus:text-accent-fg sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:rounded-lg focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium"
+        >
+          跳到对话内容
+        </a>
+        {isDesktop ? (
+          <Sidebar
+            brandTitle={activeBook.title}
+            onBackToShelf={returnToShelf}
+            sessions={bookSessions}
+            sessionsLoading={sessionsQuery.isPending}
+            sessionsError={sessionsError}
+            activeSessionId={activeSessionId}
+            health={health}
+            healthLoading={healthLoading}
+            healthError={healthError}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onNewChat={handleNewChat}
+            onSelectSession={handleSelectSession}
+            onDeleteSession={(session) =>
+              requestDelete({
+                id: session.id,
+                title: session.title || "新对话",
+                running: session.status === "running",
+              })
+            }
+            onCopySessionId={(session) => copySessionId(session.id)}
+            onOpenInspector={() => openInspector("overview")}
+            onRefreshSessions={refreshSessions}
+          />
+        ) : null}
+        {!isDesktop ? (
+          <MobileSidebar
+            open={sidebarOpen}
+            onOpenChange={setSidebarOpen}
+            brandTitle={activeBook.title}
+            onBackToShelf={returnToShelf}
+            sessions={bookSessions}
+            sessionsLoading={sessionsQuery.isPending}
+            sessionsError={sessionsError}
+            activeSessionId={activeSessionId}
+            health={health}
+            healthLoading={healthLoading}
+            healthError={healthError}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onNewChat={handleNewChat}
+            onSelectSession={handleSelectSession}
+            onDeleteSession={(session) =>
+              requestDelete({
+                id: session.id,
+                title: session.title || "新对话",
+                running: session.status === "running",
+              })
+            }
+            onCopySessionId={(session) => copySessionId(session.id)}
+            onOpenInspector={() => openInspector("overview")}
+            onRefreshSessions={refreshSessions}
+          />
+        ) : null}
 
-      <main
-        id="conversation-region"
-        tabIndex={-1}
-        className="chat-column chat-canvas relative flex min-h-0 min-w-0 flex-1 flex-col focus:outline-none"
-      >
-        <Topbar
-          sessionId={activeSessionId}
+        <main
+          id="conversation-region"
+          tabIndex={-1}
+          className="chat-column chat-canvas relative flex min-h-0 min-w-0 flex-1 flex-col focus:outline-none"
+        >
+          <Topbar
+            sessionId={activeSessionId}
+            view={view}
+            sessionTitle={
+              activeSummary?.title || (activeSessionId && !view ? "加载中…" : undefined)
+            }
+            health={health}
+            healthError={healthError}
+            connection={controller.connection}
+            inspectorOpen={inspectorOpen}
+            onOpenSidebar={() => setSidebarOpen(true)}
+            onToggleInspector={toggleInspector}
+            onCancel={() => {
+              void controller.cancel();
+            }}
+            cancelBusy={controller.cancelBusy}
+            onCompact={() => {
+              void controller.compact();
+            }}
+            compactBusy={controller.compactBusy}
+            compactDisabledReason={compactDisabledReason}
+            onCopySessionId={() => {
+              if (activeSessionId) copySessionId(activeSessionId);
+            }}
+            onDeleteSession={() => {
+              if (!view) return;
+              requestDelete({
+                id: view.id,
+                title: view.title || "新对话",
+                running: view.status === "running" || view.busy,
+              });
+            }}
+            onNewChat={handleNewChat}
+          />
+          <Thread
+            key={`${activeBook.id}:${activeSessionId ?? "draft"}`}
+            sessionId={activeSessionId}
+            controller={controller}
+            health={health}
+            healthLoading={healthLoading}
+            healthError={healthError}
+            onRetryHealth={retryHealth}
+            onSuggestion={handleSuggestion}
+            onStartNewChat={handleNewChat}
+            scrollRequest={scrollRequest}
+            welcomeDescription={`围绕《${activeBook.title}》提问，书友会回到原文里找依据。`}
+            welcomeSuggestions={NOVEL_WELCOME_SUGGESTIONS}
+          />
+          <ApprovalTray
+            approvals={view?.pendingApprovals ?? []}
+            presentations={view?.presentations ?? []}
+            busyIds={controller.approvalBusyIds}
+            onResolve={(approvalId, decision) => {
+              void controller.resolveApproval(approvalId, decision);
+            }}
+          />
+          <PendingInputsBar
+            pendingInputs={flags.pendingInputs}
+            needsResume={flags.needsResume}
+            resumeBusy={controller.resumeBusy}
+            onResume={() => {
+              void controller.resume();
+            }}
+          />
+          <ResearchActivity
+            key={activeSessionId ?? "draft"}
+            subagents={view?.subagents.subagents ?? []}
+            onOpenSubagent={setSubagentTarget}
+          />
+          <Composer
+            value={draft.value}
+            onChange={draft.setValue}
+            onSend={(text) => {
+              void handleSend(text);
+            }}
+            sending={sending}
+            running={flags.running}
+            researching={flags.researching}
+            needsResume={flags.needsResume}
+            approvalCount={flags.approvalCount}
+            modelConfigured={modelConfigured}
+            inputDisabled={composerDisabled.inputDisabled}
+            disabledReason={composerDisabled.disabledReason}
+          />
+        </main>
+
+        <Inspector
+          open={inspectorOpen}
+          isWide={isWide}
           view={view}
-          sessionTitle={activeSummary?.title || (activeSessionId && !view ? "加载中…" : undefined)}
-          health={health}
-          healthError={healthError}
-          connection={controller.connection}
-          inspectorOpen={inspectorOpen}
-          onOpenSidebar={() => setSidebarOpen(true)}
-          onToggleInspector={toggleInspector}
-          onCancel={() => {
-            void controller.cancel();
-          }}
-          cancelBusy={controller.cancelBusy}
-          onCompact={() => {
-            void controller.compact();
-          }}
-          compactBusy={controller.compactBusy}
-          compactDisabledReason={compactDisabledReason}
-          onCopySessionId={() => {
-            if (activeSessionId) copySessionId(activeSessionId);
-          }}
-          onDeleteSession={() => {
-            if (!view) return;
-            requestDelete({
-              id: view.id,
-              title: view.title || "新对话",
-              running: view.status === "running" || view.busy,
-            });
-          }}
-          onNewChat={handleNewChat}
-        />
-        <Thread
-          key={activeSessionId ?? "draft"}
-          sessionId={activeSessionId}
-          controller={controller}
           health={health}
           healthLoading={healthLoading}
           healthError={healthError}
           onRetryHealth={retryHealth}
-          onSuggestion={handleSuggestion}
-          onStartNewChat={handleNewChat}
-          scrollRequest={scrollRequest}
+          connection={controller.connection}
+          sessionId={activeSessionId}
+          activeTab={inspectorTab}
+          onTabChange={setInspectorTab}
+          onClose={() => setInspectorOpen(false)}
+          onOpenSubagent={(childId) => setSubagentTarget(childId)}
+          onKillJob={controller.killJob}
+          jobBusyIds={controller.jobBusyIds}
         />
-        <ApprovalTray
-          approvals={view?.pendingApprovals ?? []}
-          presentations={view?.presentations ?? []}
-          busyIds={controller.approvalBusyIds}
-          onResolve={(approvalId, decision) => {
-            void controller.resolveApproval(approvalId, decision);
+
+        <SubagentDialog
+          parentSessionId={activeSessionId}
+          childId={subagentTarget}
+          onClose={() => setSubagentTarget(null)}
+        />
+
+        <ConfirmDialog
+          open={Boolean(deleteTarget)}
+          onOpenChange={(open) => {
+            if (!open && !deleting) setDeleteTarget(null);
+          }}
+          title="删除这个会话？"
+          description={
+            deleteTarget
+              ? `${deleteTarget.running ? "该会话正在生成或压缩，删除前会先取消运行中的回合。" : ""}此操作会移除本机会话记录、相关子代理与任务，且不可恢复。`
+              : ""
+          }
+          confirmLabel="删除会话"
+          tone="danger"
+          busy={deleting}
+          onConfirm={() => {
+            void handleConfirmDelete();
           }}
         />
-        <PendingInputsBar
-          pendingInputs={flags.pendingInputs}
-          needsResume={flags.needsResume}
-          resumeBusy={controller.resumeBusy}
-          onResume={() => {
-            void controller.resume();
-          }}
-        />
-        <Composer
-          value={draft.value}
-          onChange={draft.setValue}
-          onSend={(text) => {
-            void handleSend(text);
-          }}
-          sending={sending}
-          running={flags.running}
-          needsResume={flags.needsResume}
-          approvalCount={flags.approvalCount}
-          modelConfigured={modelConfigured}
-          inputDisabled={composerDisabled.inputDisabled}
-          disabledReason={composerDisabled.disabledReason}
-        />
-      </main>
-
-      <Inspector
-        open={inspectorOpen}
-        isWide={isWide}
-        view={view}
-        health={health}
-        healthLoading={healthLoading}
-        healthError={healthError}
-        onRetryHealth={retryHealth}
-        connection={controller.connection}
-        sessionId={activeSessionId}
-        activeTab={inspectorTab}
-        onTabChange={setInspectorTab}
-        onClose={() => setInspectorOpen(false)}
-        onOpenSubagent={(childId) => setSubagentTarget(childId)}
-        onKillJob={controller.killJob}
-        jobBusyIds={controller.jobBusyIds}
-      />
-
-      <SubagentDialog
-        parentSessionId={activeSessionId}
-        childId={subagentTarget}
-        onClose={() => setSubagentTarget(null)}
-      />
-
-      <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        onOpenChange={(open) => {
-          if (!open && !deleting) setDeleteTarget(null);
-        }}
-        title="删除这个会话？"
-        description={
-          deleteTarget
-            ? `${deleteTarget.running ? "该会话正在生成或压缩，删除前会先取消运行中的回合。" : ""}此操作会移除本机会话记录、相关子代理与任务，且不可恢复。`
-            : ""
-        }
-        confirmLabel="删除会话"
-        tone="danger"
-        busy={deleting}
-        onConfirm={() => {
-          void handleConfirmDelete();
-        }}
-      />
-    </div>
+      </div>
+    </>
   );
 }

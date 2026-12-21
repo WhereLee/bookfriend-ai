@@ -37,4 +37,4 @@
 - 本地装配与 HTTP/SSE/安全：`tests/test_local_http_sse.py`、`tests/test_local_security.py`、`tests/test_local_web_ui.py`
 - 标准/配置/边界：`tests/test_standards_config.py`、`tests/test_harness_boundaries.py`
 
-当前共 14 个测试文件 / 65 例。常用命令：`python -m pytest tests -q && ruff check src/bookfriend tests && python -m compileall -q src tests`
+当前共 19 个 `test_*.py` 测试文件 / 106 例（含书友 M1/M2 `test_novel_*`；tests 全部 `.py` 含 support/conftest 5,526 LOC；预算 5,800）。常用命令：`python -m pytest tests -q && ruff check src/bookfriend tests && python -m compileall -q src tests`

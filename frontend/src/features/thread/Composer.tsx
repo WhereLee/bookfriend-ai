@@ -13,6 +13,7 @@ export interface ComposerProps {
   onSend: (text: string) => void;
   sending: boolean;
   running: boolean;
+  researching?: boolean;
   needsResume: boolean;
   approvalCount: number;
   modelConfigured: boolean;
@@ -26,6 +27,7 @@ export function Composer({
   onSend,
   sending,
   running,
+  researching = false,
   needsResume,
   approvalCount,
   modelConfigured,
@@ -38,6 +40,7 @@ export function Composer({
     value,
     sending,
     running,
+    researching,
     needsResume,
     approvalCount,
     modelConfigured,

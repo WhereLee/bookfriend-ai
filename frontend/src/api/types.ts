@@ -234,6 +234,7 @@ export interface SubagentsInfo {
 export interface SessionSummary {
   id: string;
   title: string;
+  bookId?: string | null;
   createdAt: number;
   updatedAt: number;
   eventCount: number;
@@ -244,6 +245,7 @@ export interface SessionSummary {
 export interface SessionView {
   id: string;
   title: string;
+  bookId?: string | null;
   createdAt: number;
   updatedAt: number;
   status: SessionStatus;
@@ -387,10 +389,26 @@ export interface SnapshotMessage extends SessionView, StreamMeta {
   type: "snapshot";
 }
 
+export type LiveToolPhase = "preparing" | "ready" | "clear";
+
+export interface LiveDelta {
+  kind?: string;
+  delta?: string;
+  phase?: LiveToolPhase;
+  turn?: number;
+  step?: number;
+  index?: number;
+  callId?: string;
+  name?: string;
+  detail?: string;
+  argsChars?: number;
+  argsComplete?: boolean;
+}
+
 export interface LiveMessage extends StreamMeta {
   type: "live";
   sessionId: string;
-  delta: { kind?: string; delta?: string };
+  delta: LiveDelta;
 }
 
 export interface EventMessage extends StreamMeta {

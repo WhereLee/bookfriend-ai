@@ -15,6 +15,9 @@ export interface WelcomeProps {
   healthError: string | null;
   onRetryHealth: () => void;
   onSuggestion: (prompt: string) => void;
+  heading?: string;
+  description?: string;
+  suggestions?: readonly string[];
 }
 
 export function Welcome({
@@ -23,6 +26,9 @@ export function Welcome({
   healthError,
   onRetryHealth,
   onSuggestion,
+  heading = "开始对话",
+  description = "输入消息开始，或从下面选一个任务。",
+  suggestions = SUGGESTIONS,
 }: WelcomeProps) {
   const modelConfigured = health?.modelConfigured === true;
   return (
@@ -31,10 +37,8 @@ export function Welcome({
       className="mx-auto flex min-h-full w-full max-w-[760px] flex-col px-4 py-10 sm:px-6 sm:py-16"
     >
       <div className="max-w-[560px]">
-        <h1 className="text-fg text-[18px] font-semibold tracking-[-0.01em]">开始对话</h1>
-        <p className="text-fg-muted mt-1.5 text-[13px] leading-6">
-          输入消息开始，或从下面选一个任务。
-        </p>
+        <h1 className="text-fg text-[18px] font-semibold tracking-[-0.01em]">{heading}</h1>
+        <p className="text-fg-muted mt-1.5 text-[13px] leading-6">{description}</p>
 
         {healthError ? (
           <div
@@ -66,7 +70,7 @@ export function Welcome({
         ) : null}
 
         <div className="border-line mt-7 border-t">
-          {SUGGESTIONS.map((prompt) => (
+          {suggestions.map((prompt) => (
             <button
               key={prompt}
               type="button"

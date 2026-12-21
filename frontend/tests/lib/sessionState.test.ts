@@ -40,6 +40,21 @@ describe("sessionState matrix", () => {
       expect(topbarStatus(makeView(patch), true)).toEqual({ label, tone: "info", pulse: true });
       expect(threadState(makeView(patch), "s1")).toBe(state);
     }
+    const researching = makeView({
+      status: "idle",
+      subagents: {
+        enabled: true,
+        capacity: { limit: 8, active: 1, forSession: 1 },
+        subagents: [{ childId: "c1", name: "agent-1", label: "调查", status: "running" }],
+      },
+    });
+    expect(topbarStatus(researching, true)).toEqual({
+      label: "查证中",
+      tone: "info",
+      pulse: true,
+    });
+    expect(threadState(researching, "s1")).toBe("researching");
+    expect(inspectorSessionStatus(researching)).toBe("查证中");
     expect(topbarStatus(makeView(), false)).toEqual({
       label: "模型未配置",
       tone: "warning",
@@ -125,6 +140,7 @@ describe("sessionState matrix", () => {
       "awaiting-approval": "等待审批",
       compacting: "压缩中",
       running: "生成中",
+      researching: "查证中",
       idle: "空闲",
     });
     expect(TONE_TEXT_CLASS).toEqual({

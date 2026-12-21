@@ -120,7 +120,13 @@ export function Topbar({
             onClick={onCancel}
             disabled={cancelBusy}
             className="stop-button text-danger hover:bg-danger-soft"
-            aria-label={flags.busy && !flags.running ? "停止压缩" : "停止生成"}
+            aria-label={
+              flags.busy && !flags.running
+                ? "停止压缩"
+                : flags.researching && !flags.running
+                  ? "停止查证"
+                  : "停止生成"
+            }
           >
             {cancelBusy ? (
               <Spinner />

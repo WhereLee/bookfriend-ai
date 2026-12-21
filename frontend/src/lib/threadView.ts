@@ -1,5 +1,5 @@
 import type { ChatMessage, InterruptedDraft, PendingApproval, ToolPresentation } from "@/api/types";
-import { messageKey, toolCallBlocks, toolCallIdOf } from "@/lib/messages";
+import { isContextSourceMessage, messageKey, toolCallBlocks, toolCallIdOf } from "@/lib/messages";
 
 export const EMPTY_MESSAGES: ChatMessage[] = [];
 export const EMPTY_PRESENTATIONS: ToolPresentation[] = [];
@@ -55,6 +55,7 @@ export function projectThreadMessages({
   const visibleMessages: KeyedMessage[] = [];
   for (const [index, message] of messages.entries()) {
     if (message.role === "system" || message.role === "developer") continue;
+    if (isContextSourceMessage(message)) continue;
     if (message.role === "tool") {
       const callId = toolCallIdOf(message);
       if (callId && presentationByCall.has(callId)) continue;

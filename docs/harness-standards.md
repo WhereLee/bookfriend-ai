@@ -2,7 +2,7 @@
 
 本文是 `bookfriend-ai` 本地单用户 harness 的工程标准，不是“经验值清单”。每条规则都满足四个条件：**有明确来源或推导公式、可配置或有固定协议语义、启动/调用时校验、有测试覆盖**。任何新增数字限制必须先按本文第 9 节登记；不允许在实现中留下未登记的模型窗口、压缩、工具输出、队列或恢复相关魔数。
 
-适用范围：`src/bookfriend/harness/` 与 `src/bookfriend/local/`。长文本 domain（文本源、切块、检索、引用）不在本轮范围内。
+适用范围：`src/bookfriend/harness/`、`src/bookfriend/local/` 与 `src/bookfriend/novel/`（书友长文本阅读/调研域；M1 章节处理/规则库/CLI）。
 
 ## 1. Token 与计量
 
@@ -85,7 +85,7 @@ M       = usable - headroom
 
 ## 4. Provider 运行时自保
 
-- 默认 provider 策略集中在 `standards.py`：请求超时 `120s`、流空闲 `360s`、最大输出 `65536`、重试 `max_retries=5`、超时重试 `1`、退避 `500ms → 10s`、jitter `0.1`、退避指数封顶 `1024`、响应体上限 `1 MiB`、错误详情 `1000` 字符、SSE 帧上限 `1 MiB`、传输读块 `8192B`、熔断 `3` 次 / `30s`。本地可配置请求/流超时与重试次数，并校验有限性/范围；其余为 provider 策略默认值，不伪装成本地配额。
+- 默认 provider 策略集中在 `standards.py`：请求超时 `120s`、流空闲 `360s`、最大输出 `65536`、重试 `max_retries=5`、超时重试 `1`、退避 `500ms → 10s`、jitter `0.1`、退避指数封顶 `1024`、响应体上限 `1 MiB`、错误详情 `1000` 字符、工具准备进度摘要 `80` 字符（`TOOL_PROGRESS_DETAIL_MAX_CHARS`）、SSE 帧上限 `1 MiB`、传输读块 `8192B`、熔断 `3` 次 / `30s`。本地可配置请求/流超时与重试次数，并校验有限性/范围；其余为 provider 策略默认值，不伪装成本地配额。
 - 熔断环境变量 `HARNESS_LLM_CIRCUIT_*` 非法值启动失败，不再静默回退；`enabled` 只接受明确布尔词。
 - 会话视图与 `/api/health` 的 `circuit` 暴露 `providers` 快照（state/consecutiveFailures/opens/failures/recoveries/cooldownRemainingS）、`counters` 与生效 `config`；网页运行状态 Inspector（桌面侧栏/窄屏抽屉）展示，便于本机诊断。
 - 回退默认只覆盖瞬态错误：`RATE_LIMIT / SERVER / TIMEOUT / TRANSPORT / EMPTY_RESPONSE / STREAM_CLOSED`。`AUTH / QUOTA / INVALID_REQUEST / CONTENT_REFUSED / CONTEXT_WINDOW_EXCEEDED` 等终态错误不自动换路由；需要时显式配置 `RoutePlan.allow_fallback_codes`。
@@ -99,6 +99,7 @@ M       = usable - headroom
 - 进程关闭时保留未完成/排队输入（`dispose(keep_inbox=True)`）；重启后 `session view` 暴露 `pendingInputs`、`needsResume`。恢复必须显式：`POST /api/sessions/{id}/resume`；空闲且有待继续输入时，发送新消息返回 `409 PENDING_INPUTS`，不会偷偷触发旧输入。
 - 运行中再提交消息进入 follow-up 队列；回合出错后队列保留并等待显式 resume。
 - 流式增量（`assistant/stream`）持久化到事件文件；运行中重连时 snapshot 的 `liveText` 由已持久化增量重建，UI 以它为起点续接后续 live delta，避免重复或丢半成品。
+- 工具调用准备进度通过瞬时 `live` 帧（`kind:"tool"`、`phase:"preparing"|"ready"|"clear"`、`index/callId/name/detail/argsChars/argsComplete`）从 `BlockStart`/`ToolCallDelta`/`BlockEnd` 提取，仅发展示摘要（`TOOL_PROGRESS_DETAIL_MAX_CHARS=80`），不写入 `assistant/stream`、不改变会话 JSONL；首次出现与参数完成立即发，其余复用 `HARNESS_STREAM_PROGRESS_MS` 节流；结算/失败/取消/重试时发 `clear`。前端 `liveTools` 草稿按 `index` 更新，快照刷新按 `presentations.callId` 去重，`assistant/message`/`turn/end`/`status` 非 running/`clear` 时清理，避免与正式工具卡重复。
 - 半成品重放：正常取消/关闭时已输出的可见块以 `assistant/message(interrupted=true)` 结算，视图给对应消息加 `interrupted` 标记；硬崩溃/重启时 repair 闭合 turn（`turn/end(interrupted)`），视图从持久化 `assistant/stream` 重建 `interruptedDraft = {text, turn, reason}`。网页把 `interrupted` 消息和 `interruptedDraft` 都标为“已中断的回复（未完成）”，不伪装成正常完成消息；下一轮开始或正常回答后 draft 自然清除。
 - 本地编排的可观测字段随会话视图/snapshot 暴露：`presentations`、`usage`、`interruptedDraft`、`pendingApprovals`、`jobs`、`subagents`、`circuit`、`instructions`。对应测试见 `tests/test_local_view_model.py`、`tests/test_local_orchestration.py`；审批/工具卡片行为另见 `tests/test_tools_approval_budget.py`、`tests/test_local_http_sse.py`。
 - 手动压缩：运行中/维护中返回 `409 AGENT_BUSY`；禁用返回 `409 COMPACTION_DISABLED`；取消返回 `409 COMPACTION_CANCELLED`；摘要/模型失败返回 `502 COMPACTION_SUMMARY_FAILED`；持久化/提交冲突返回 `409/503`，不再裸 500。压缩可被 `cancel` 取消；`delete_session`/`close` 会取消并等待维护任务结束，不留下孤儿 turn/文件。
@@ -130,9 +131,13 @@ M       = usable - headroom
 - 用户级硬性限制仍不存在：没有账号/JWT/租户/quota/24M/单轮 token 预算/每用户并发准入；`AgentOptions.max_steps/max_tool_calls/turn_time_budget_s` 默认 `None`，本地可按需显式开启。
 - `.env.example` 只列实际生效配置；instructions 与本地编排配置均已列入。
 
-## 8. 长文本 domain（本轮不做）
+## 8. 长文本 / 书友 domain（M1/M2）
 
-文本源、切块、检索、引用/证据、阅读器视图不在本轮范围；本轮仅提供通用机制：工具契约、输出落盘、证据预算、pinned brief、暖前缀、恢复、SSE 与安全边界。后续长文本 domain 通过 `DomainPack`/工具接入，不写进 `harness/`。
+`src/bookfriend/novel/` 是书友长文本小说阅读/调研域（harness 之外，不写进 `harness/`）：M1 做 TXT 导入、详细正则章节识别、全局规则库、用户补格式反哺、章节存储/读取与 CLI（见 `docs/设计文档.md`）；M2 增加 `NovelLibrary` 应用服务门面（`novel/service.py`），由 `local/novel_api.py` 暴露 `/api/novel/*`、`local/server.py` 仅挂载路由并给 `/api/novel/import` 单独 32 MiB 请求体上限（其他端点仍默认 8 MiB），前端 `features/novel/` 提供书友上传/格式兜底/书架/阅读/规则；见 `docs/M2-前端接入设计.md`。**不使用固定字数片段保底、不使用固定字数/行数读取截断**；单本小说、读者已通读，不做防剧透/阅读进度/跨本/写作。Agent 工具/对话在 M3 增量接入，通过 `DomainPack`/工具在 `local/novel_domain.py` 装配，不写进 `harness/`；本轮保留的通用机制：工具契约、输出落盘、证据预算、pinned brief、暖前缀、恢复、SSE 与安全边界。
+
+M3 书友 Agent 首段（进行中）：`novel/search.py` 提供按行子串检索（返回章节号/标题/行号/原文）；分页常量 `DEFAULT_SEARCH_LIMIT=50`、`MAX_SEARCH_LIMIT=200`（`offset`/`limit` 显式分页，`totalMatches`/`hasMore`，不做静默截断）；`local/novel_domain.py` 把 `NovelLibrary` 包装为只读 `DomainPack(id="novel")` 工具 `list_books`/`list_chapters`/`read_chapter`/`search_text`（`list_chapters` 分页 `DEFAULT_CHAPTER_PAGE_LIMIT=200`、`MAX_CHAPTER_PAGE_LIMIT=500`），并注入书友 prompt context；会话可在创建时通过 `bookId` 绑定单本小说（`SessionHeader.metadata.bookId`，`POST /api/sessions {"bookId":...}`，视图/列表返回 `bookId`），工具省略 `book_id` 时默认使用绑定书；前端阅读器提供“与书友讨论”入口创建绑定会话。`read_chapter` 本身不截断，超长输出仍由工具输出预算落盘/截断。
+
+M3 书友编排流（2026-12-21）：根会话 prompt context 注入 `NOVEL_ORCHESTRATION_GUIDANCE`（辨题→拆维度/候选→按需用 `subagent`/`send_message`/`list_agents`/`interrupt_agent`/`wait_agent` 编排→汇总/缺口/反方→迭代到质量足够→主 agent 一次性梳理最终回答）；子代理会话注入 `NOVEL_SUBAGENT_GUIDANCE`（专注调查、先搜后读、返回章节/行号证据）。harness 子代理创建时继承父会话 `header.metadata`，因此书友子代理自动继承 `bookId` 并使用绑定书工具；`create_novel_domain(..., orchestration_enabled=settings.subagents_enabled)` 在关闭子代理时不注入编排指引。编排指引不设回答字数/轮次/子代理数量等硬性上限，是否继续由主 agent 按边际收益与质量闸门判断；本地子代理并发/深度仍由 `HARNESS_SUBAGENT_*` 资源护栏控制。
 
 ## 9. 新增数字的准入规则（S1–S8）
 
@@ -186,7 +191,7 @@ pnpm build
 pnpm e2e
 ```
 
-当前套件共 **65 个 Python 测试**（`tests/`，14 文件）与 **50 个前端 Vitest（13 文件；2,098 测试 LOC + support 518）+ 6 个 Playwright E2E（5 spec；401 LOC + support 385）**，全部使用 scripted/fake LLM、本机回环假 provider 或前端 fixture server 的脚本化模型；真实 uvicorn SSE 测试不访问外网、不调用真实付费 API。旧全量套件（历史 684 Python / 67 Vitest / 13 E2E）已淘汰，旧 oracle 过滤 6 模块后的 646 例仅作归档回归参考（不计入当前门禁）。新增标准时至少包含：默认值/公式、非法配置 fail-fast、边界行为、HTTP/SSE/恢复集成测试各一条；修改压缩/工具/恢复/安全行为时优先跑对应测试文件，再跑全量。当前测试映射：`test_standards_config.py`（标准/配置/计量）、`test_session_events_repair.py`（事件/修复）、`test_local_sessions_recovery.py`（恢复/标题/列表/needsResume）、`test_local_view_model.py`（视图字段/`eventCount`/`streamSeq`）、`test_local_http_sse.py`（真实 uvicorn SSE/审批/重连/水位）、`test_local_security.py`（Host/Origin/跨站/静态资源/顶层导航）、`test_local_web_ui.py`（构建产物/契约标记）、`test_local_errors_parity.py`（错误映射）、`test_llm_resilience.py`（重试/回退/超时/取消/中断）、`test_tools_approval_budget.py`（工具/审批/输出预算）、`test_agent_lifecycle.py`（Agent 生命周期）、`test_compaction_invariants.py`（压缩）、`test_local_orchestration.py`（jobs/subagent）、`test_harness_boundaries.py`（边界）；规模基线仅保留历史本机观测（旧 `test_local_scale.py` 已淘汰）。前端：`frontend/tests/`（13 文件/50 例）覆盖流协议/reducer/API/Markdown 安全/工具卡/审批区/Composer/Sidebar/Topbar/Inspector/Thread/AppFlows，含 3s 回退/导航清理、205 条窗口/“显示更早消息”DOM、实时思考过程展开/折叠（P5）；`frontend/e2e/`（5 spec/6 条）以真实 FastAPI + `LocalRuntime` + SSE + 脚本化 LLM 覆盖首条消息/刷新恢复、脚本失败草稿重试与运行错误、取消/中断/继续、审批允许/拒绝、深链/非法 hash、Ctrl+K、长标题、移动抽屉/审批/Inspector、浅色主题、skip link/landmark、axe 稳定态 10 扫描与界面基调反回归；固定 `E2E_DATA_DIR` + global teardown。真实模型有界验证（2026-12-20）与历史验收、旧 oracle 归档与未覆盖边界见 [harness-verification.md](harness-verification.md)；前端工程说明见 [frontend/README.md](../frontend/README.md)。
+当前套件共 **106 个 Python 测试**（`tests/`，19 个 `test_*.py` + support/conftest；5,526 LOC；预算 5,800；旧 90 + 书友 M2 16）与 **50 个前端 Vitest（13 文件；2,098 测试 LOC + support 518；M2 未新增）+ 9 个 Playwright E2E（6 spec；598 LOC + support 385；旧 6 + 书友 M2 3）**，全部使用 scripted/fake LLM、本机回环假 provider 或前端 fixture server 的脚本化模型；真实 uvicorn SSE 测试不访问外网、不调用真实付费 API。旧全量套件（历史 684 Python / 67 Vitest / 13 E2E）已淘汰，旧 oracle 过滤 6 模块后的 646 例仅作归档回归参考（不计入当前门禁）。新增标准时至少包含：默认值/公式、非法配置 fail-fast、边界行为、HTTP/SSE/恢复集成测试各一条；修改压缩/工具/恢复/安全行为时优先跑对应测试文件，再跑全量。当前测试映射：`test_standards_config.py`（标准/配置/计量）、`test_session_events_repair.py`（事件/修复）、`test_local_sessions_recovery.py`（恢复/标题/列表/needsResume）、`test_local_view_model.py`（视图字段/`eventCount`/`streamSeq`）、`test_local_http_sse.py`（真实 uvicorn SSE/审批/重连/水位）、`test_local_security.py`（Host/Origin/跨站/静态资源/顶层导航）、`test_local_web_ui.py`（构建产物/契约标记）、`test_local_errors_parity.py`（错误映射）、`test_llm_resilience.py`（重试/回退/超时/取消/中断）、`test_tools_approval_budget.py`（工具/审批/输出预算）、`test_agent_lifecycle.py`（Agent 生命周期）、`test_compaction_invariants.py`（压缩）、`test_local_orchestration.py`（jobs/subagent）、`test_harness_boundaries.py`（边界）、`test_novel_rules.py`/`test_novel_import.py`/`test_novel_cli.py`（书友 M1 详细正则/卷与前置/全局规则库/用户补格式/无保底无截断/编码/存储/CLI/JSON UTF-8；25 例）、`test_novel_service.py`/`test_novel_api.py`（书友 M2 `NovelLibrary`/HTTP API/上传限额/删除隔离/架构守卫；16 例）；规模基线仅保留历史本机观测（旧 `test_local_scale.py` 已淘汰）。前端：`frontend/tests/`（13 文件/50 例）覆盖流协议/reducer/API/Markdown 安全/工具卡/审批区/Composer/Sidebar/Topbar/Inspector/Thread/AppFlows，含 3s 回退/导航清理、205 条窗口/“显示更早消息”DOM、实时思考过程展开/折叠（P5）；`frontend/e2e/`（6 spec/9 条）以真实 FastAPI + `LocalRuntime` + SSE + 脚本化 LLM 覆盖旧 6 条（首条消息/刷新恢复、脚本失败草稿重试与运行错误、取消/中断/继续、审批允许/拒绝、深链/非法 hash、Ctrl+K、长标题、移动抽屉/审批/Inspector、浅色主题、skip link/landmark、axe 稳定态 10 扫描与界面基调反回归）与 M2 `novel.spec.ts` 3 条（内置格式上传→序/首章/切章/刷新恢复/axe、移动端 390×844 书架抽屉/切章、自定义格式样例失败重试→学习→全局复用→移除规则后再需样例）；固定 `E2E_DATA_DIR` + global teardown。真实模型有界验证（2026-12-20）与历史验收、旧 oracle 归档与未覆盖边界见 [harness-verification.md](harness-verification.md)；前端工程说明见 [frontend/README.md](../frontend/README.md)。
 
 ## 12. 已知边界
 
@@ -198,4 +203,4 @@ pnpm e2e
 - snapshot 是全量历史视图，无分页；10k/50k 事件基线约 0.93/4.70 MiB 首帧、首读约 0.42/1.98s（历史本机观测；旧规模测试已淘汰，未作为当前门禁复测）。事件继续增长时连接/重算成本线性上升，长文本 domain 应通过压缩与工具输出落盘控制规模。
 - 本地不内置后台任务生产者；`jobs` 的生产者需由 domain/上层通过 `runtime.jobs.start` 接入。
 - 前端边界：无会话重命名 API；快照全量无分页（前端仅 200 条窗口挂载）；子代理只读快照、无实时直播；job 完整输出/退出码无读取接口；实时 `reasoning` 在生成中显示于展开的思考过程（可手动收起，回答开始/完成自动折叠；最终消息默认折叠；重连/刷新快照不重放实时 reasoning，无全局“始终不自动展开”偏好）；Markdown 远程图片只渲染为链接；SSE 断开期间禁止发送，但断线窗口内服务端快速错误帧不会在重连快照中重放；仅中文；单包约 851 KB（gzip ~259 KB）。详见 [frontend/README.md](../frontend/README.md) 的已知边界。
-- 长文本 domain 的文本源/切块/检索/引用不在本轮，相关工具输出边界、证据预算、pinned brief 与 instructions 已为后续接入做好准备。
+- 书友域 M1/M2（`src/bookfriend/novel/` + `local/novel_api.py` + `frontend/src/features/novel/`）做 TXT 导入、详细正则章节、全局规则库/用户补格式、章节存储读取/CLI、网页上传/书架/阅读/规则；`/api/novel/import` 32 MiB 上传上限，其他端点仍 8 MiB；无固定字数/行数读取截断。移除小说 UI 菜单与 novel Vitest、旧全量 Vitest/E2E 回归未在本轮覆盖；Agent 工具/对话、检索/引用/证据在后续；相关工具输出边界、证据预算、pinned brief 与 instructions 已为后续接入做好准备。

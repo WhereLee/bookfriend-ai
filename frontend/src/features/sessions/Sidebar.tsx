@@ -1,5 +1,16 @@
 import { useMemo, useState } from "react";
-import { Copy, MoreHorizontal, Moon, Plus, RefreshCw, Search, Sun, Trash2, X } from "lucide-react";
+import {
+  BookOpen,
+  Copy,
+  MoreHorizontal,
+  Moon,
+  Plus,
+  RefreshCw,
+  Search,
+  Sun,
+  Trash2,
+  X,
+} from "lucide-react";
 
 import type { HealthPayload, SessionSummary } from "@/api/types";
 import { Button } from "@/components/ui/Button";
@@ -27,6 +38,8 @@ export interface SidebarProps {
   onCopySessionId: (session: SessionSummary) => void;
   onOpenInspector: () => void;
   onRefreshSessions: () => void;
+  brandTitle?: string;
+  onBackToShelf?: () => void;
 }
 
 interface SidebarContentProps extends SidebarProps {
@@ -155,6 +168,8 @@ export function SidebarContent({
   onCopySessionId,
   onOpenInspector,
   onRefreshSessions,
+  brandTitle,
+  onBackToShelf,
   onClose,
   onNavigate,
 }: SidebarContentProps) {
@@ -173,8 +188,11 @@ export function SidebarContent({
   return (
     <div className="sidebar-canvas bg-sidebar text-fg flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
       <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-3 pb-2">
-        <div className="text-fg min-w-0 truncate px-1.5 text-[13px] font-semibold">
-          Local Harness
+        <div
+          className="text-fg min-w-0 truncate px-1.5 text-[13px] font-semibold"
+          title={brandTitle ?? "Local Harness"}
+        >
+          {brandTitle ?? "Local Harness"}
         </div>
         {onClose ? (
           <IconButton
@@ -203,6 +221,23 @@ export function SidebarContent({
           <Plus aria-hidden="true" className="size-4" />
           新对话
         </Button>
+        {onBackToShelf ? (
+          <div data-novel-shelf-entry className="w-full">
+            <Button
+              variant="secondary"
+              size="md"
+              aria-label="返回书架"
+              onClick={() => {
+                onNavigate?.();
+                onBackToShelf();
+              }}
+              className="w-full justify-start"
+            >
+              <BookOpen aria-hidden="true" className="size-4" />
+              <span>返回书架</span>
+            </Button>
+          </div>
+        ) : null}
         <div className="relative">
           <label htmlFor="session-search" className="sr-only">
             搜索会话

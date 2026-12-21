@@ -6,7 +6,7 @@ import queue
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Mapping
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
@@ -21,6 +21,8 @@ from ..harness.session.types import (
     SessionValidationError,
     UnsupportedSessionVersionError,
 )
+from ..novel.errors import NovelError
+from ..novel.service import NovelLibrary
 from .config import LocalSettings, LOOPBACK_HOSTS
 from .errors import (
     LocalError,
@@ -29,6 +31,12 @@ from .errors import (
     http_error_envelope,
     sse_error_payload,
 )
+from .novel_api import (
+    UPLOAD_BODY_LIMIT_BYTES,
+    UPLOAD_PATH,
+    create_novel_router,
+)
+from .novel_domain import create_novel_domain
 from .runtime import LocalRuntime, view_derived_fields
 
 WEB_DIR = Path(__file__).with_name("web")
@@ -36,6 +44,7 @@ WEB_DIR = Path(__file__).with_name("web")
 
 class CreateSessionRequest(BaseModel):
     title: str = ""
+    bookId: str | None = None
 
 
 class SendMessageRequest(BaseModel):
@@ -116,9 +125,16 @@ def _is_cross_site_document_navigation(scope: dict[str, Any]) -> bool:
 
 
 class _SecurityMiddleware:
-    def __init__(self, app: Any, *, settings: LocalSettings) -> None:
+    def __init__(
+        self,
+        app: Any,
+        *,
+        settings: LocalSettings,
+        body_limit_overrides: Mapping[str, int] | None = None,
+    ) -> None:
         self.app = app
         self.settings = settings
+        self.body_limit_overrides = dict(body_limit_overrides or {})
         self.allowed_hosts = set(LOOPBACK_HOSTS) | {settings.host}
 
     async def _reject(
@@ -204,7 +220,10 @@ class _SecurityMiddleware:
                 )
                 return
         body = bytearray()
-        limit = self.settings.max_body_bytes
+        limit = self.body_limit_overrides.get(
+            str(scope.get("path", "")),
+            self.settings.max_body_bytes,
+        )
         while True:
             message = await receive()
             if message.get("type") == "http.disconnect":
@@ -241,7 +260,16 @@ def create_app(
     settings: LocalSettings | None = None,
 ) -> FastAPI:
     settings = settings or (runtime.settings if runtime else LocalSettings.from_env())
-    runtime = runtime or LocalRuntime(settings)
+    library = NovelLibrary(settings.data_dir)
+    runtime = runtime or LocalRuntime(
+        settings,
+        domains=(
+            create_novel_domain(
+                library,
+                orchestration_enabled=settings.subagents_enabled,
+            ),
+        ),
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -254,7 +282,12 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.runtime = runtime
-    app.add_middleware(_SecurityMiddleware, settings=settings)
+    app.add_middleware(
+        _SecurityMiddleware,
+        settings=settings,
+        body_limit_overrides={UPLOAD_PATH: UPLOAD_BODY_LIMIT_BYTES},
+    )
+    app.include_router(create_novel_router(library))
 
     @app.exception_handler(LocalError)
     async def local_error_handler(_request: Request, exc: LocalError) -> JSONResponse:
@@ -344,7 +377,18 @@ def create_app(
     @app.post("/api/sessions", status_code=201)
     def create_session(body: CreateSessionRequest | None = None) -> dict:
         title = body.title if body is not None else ""
-        return runtime.create_session(title)
+        book_id: str | None = None
+        if body is not None and body.bookId is not None:
+            raw = body.bookId.strip()
+            if raw:
+                try:
+                    library.book_meta(raw)
+                except NovelError as exc:
+                    if exc.code == "BOOK_NOT_FOUND":
+                        raise LocalError(exc.message, code="BOOK_NOT_FOUND") from exc
+                    raise LocalValidationError(exc.message) from exc
+                book_id = raw
+        return runtime.create_session(title, book_id=book_id)
 
     @app.get("/api/sessions/{session_id}")
     def get_session(session_id: str) -> dict:

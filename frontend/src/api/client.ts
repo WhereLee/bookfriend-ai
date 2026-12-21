@@ -169,11 +169,11 @@ export const api = {
       (payload) => payload.sessions ?? [],
     ),
 
-  createSession: (title = "", signal?: AbortSignal) =>
+  createSession: (title = "", options?: { bookId?: string; signal?: AbortSignal }) =>
     apiRequest<SessionView>("/api/sessions", {
       method: "POST",
-      body: { title },
-      signal,
+      body: { title, ...(options?.bookId ? { bookId: options.bookId } : {}) },
+      signal: options?.signal,
     }),
 
   getSession: (sessionId: string, signal?: AbortSignal) =>

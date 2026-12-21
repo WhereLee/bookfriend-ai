@@ -274,3 +274,118 @@ def test_r2_controlled_commit_and_live_snapshots_match_frames(tmp_path: Path) ->
         unsub2()
     finally:
         runtime2.close()
+
+
+def test_tool_progress_live_frames_follow_partial_tool_arguments_and_clear() -> None:
+    import threading
+    import time
+    from bookfriend.harness.agent import AgentOptions
+    from bookfriend.harness.llm import (
+        BlockEnd,
+        BlockStart,
+        FinishChunk,
+        TextDelta,
+        ToolCallBlock,
+        ToolCallDelta,
+        ToolCalls,
+    )
+    from bookfriend.harness.tools import ToolRegistry
+    from support.scripted import ScriptedAdapter, make_loop, make_session, text_script, user_text
+    from support.tools import make_tool
+
+    gate = threading.Event()
+    started = threading.Event()
+
+    def slow_tool(_options):
+        yield BlockStart(index=0, block_type="text")
+        yield TextDelta(index=0, text="我先查")
+        yield BlockStart(index=1, block_type="tool-call")
+        yield ToolCallDelta(
+            index=1,
+            id="call-1",
+            name="echo",
+            arguments_delta='{"description":"查证早期',
+        )
+        started.set()
+        assert gate.wait(3.0)
+        yield ToolCallDelta(
+            index=1,
+            id="call-1",
+            name="echo",
+            arguments_delta='培育线","prompt":"细节"}',
+        )
+        yield BlockStart(index=2, block_type="tool-call")
+        yield ToolCallDelta(
+            index=2,
+            id="call-2",
+            name="echo",
+            arguments_delta='{"query":"郭靖 帮助"}',
+        )
+        yield BlockEnd(
+            index=1,
+            block=ToolCallBlock(
+                id="call-1",
+                name="echo",
+                arguments='{"description":"查证早期培育线","prompt":"细节"}',
+            ),
+        )
+        yield BlockEnd(
+            index=2,
+            block=ToolCallBlock(
+                id="call-2",
+                name="echo",
+                arguments='{"query":"郭靖 帮助"}',
+            ),
+        )
+        yield FinishChunk(ToolCalls())
+
+    registry = ToolRegistry()
+    registry.register(
+        make_tool(
+            "echo",
+            lambda args, _ctx: {"text": str(args.get("description") or args.get("query") or "")},
+            parameters={
+                "type": "object",
+                "properties": {
+                    "description": {"type": "string"},
+                    "prompt": {"type": "string"},
+                    "query": {"type": "string"},
+                },
+            },
+        )
+    )
+    live: list[dict] = []
+
+    def listener(_session_id, payload):
+        live.append(payload)
+
+    adapter = ScriptedAdapter([slow_tool, text_script("done")])
+    session = make_session()
+    agent = make_loop(
+        adapter, registry=registry, live_stream_listener=listener
+    ).create(session, AgentOptions("p", "m")).agent
+    agent.followup(user_text("hi"))
+    assert started.wait(3.0)
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline and not any(
+        payload.get("kind") == "tool" and payload.get("index") == 1 for payload in live
+    ):
+        time.sleep(0.01)
+    first = [payload for payload in live if payload.get("kind") == "tool" and payload.get("index") == 1]
+    assert first and first[0]["phase"] == "preparing"
+    assert first[0]["callId"] == "call-1" and first[0]["name"] == "echo"
+    assert first[0]["detail"] == "查证早期" and first[0]["argsComplete"] is False
+    assert first[0]["argsChars"] > 0 and first[0]["turn"] == 1 and first[0]["step"] == 1
+    gate.set()
+    agent.when_idle()
+    tool_frames = [payload for payload in live if payload.get("kind") == "tool"]
+    ready = [payload for payload in tool_frames if payload.get("index") == 1 and payload.get("phase") == "ready"]
+    assert ready and ready[-1]["detail"] == "查证早期培育线"
+    assert ready[-1]["argsComplete"] is True and ready[-1]["argsChars"] > len('{"description":"查证早期')
+    second = [payload for payload in tool_frames if payload.get("index") == 2]
+    assert second and second[0]["callId"] == "call-2" and second[0]["detail"] == "郭靖 帮助"
+    assert tool_frames[-1] == {"turn": 1, "step": 1, "kind": "tool", "phase": "clear"}
+    stream_events = [event for event in session.events if event.type == "assistant/stream"]
+    assert all(event.data.get("kind") in {"text", "reasoning"} for event in stream_events)
+    assistant_events = [event for event in session.events if event.type == "assistant/message"]
+    assert len(assistant_events) == 2

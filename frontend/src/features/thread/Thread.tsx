@@ -34,6 +34,9 @@ export interface ThreadProps {
   onSuggestion: (prompt: string) => void;
   onStartNewChat: () => void;
   scrollRequest: number;
+  welcomeHeading?: string;
+  welcomeDescription?: string;
+  welcomeSuggestions?: readonly string[];
 }
 
 function ThreadSkeleton() {
@@ -135,6 +138,9 @@ export function Thread({
   onSuggestion,
   onStartNewChat,
   scrollRequest,
+  welcomeHeading,
+  welcomeDescription,
+  welcomeSuggestions,
 }: ThreadProps) {
   const { state, connection } = controller;
   const view = state.view;
@@ -157,7 +163,10 @@ export function Thread({
   );
   const { hiddenCount, visibleMessages } = messageWindow(projection.messages, visibleCount);
   const streaming = isThreadStreaming(state);
-  const streamVersion = `${state.liveText}\u0000${state.liveReasoning ?? ""}`;
+  const liveToolsVersion = state.liveTools
+    .map((tool) => `${tool.index}:${tool.callId}:${tool.detail}:${tool.phase}:${tool.argsComplete}`)
+    .join(",");
+  const streamVersion = `${state.liveText}\u0000${state.liveReasoning ?? ""}\u0000${liveToolsVersion}`;
   const visibleDraft = visibleInterruptedDraft(projection, streaming);
   const showWelcome = !sessionId || Boolean(view && projection.isEmpty && !streaming);
 
@@ -216,6 +225,9 @@ export function Thread({
           healthError={healthError}
           onRetryHealth={onRetryHealth}
           onSuggestion={onSuggestion}
+          heading={welcomeHeading}
+          description={welcomeDescription}
+          suggestions={welcomeSuggestions}
         />
       </div>
     );
@@ -276,7 +288,11 @@ export function Thread({
 
           {visibleDraft ? <InterruptedDraft draft={visibleDraft} /> : null}
           {streaming ? (
-            <StreamingMessage liveText={state.liveText} liveReasoning={state.liveReasoning ?? ""} />
+            <StreamingMessage
+              liveText={state.liveText}
+              liveReasoning={state.liveReasoning ?? ""}
+              liveTools={state.liveTools}
+            />
           ) : null}
         </div>
       </div>

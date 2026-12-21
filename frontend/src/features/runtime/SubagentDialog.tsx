@@ -164,7 +164,7 @@ export function SubagentDialog({ parentSessionId, childId, onClose }: SubagentDi
             {run.diagnostic ? (
               <pre className="tool-pre mt-3 max-h-32 overflow-y-auto">{run.diagnostic}</pre>
             ) : null}
-            {run.interrupted ? (
+            {run.interrupted && run.status !== "running" ? (
               <div className="border-warning/25 bg-warning-soft text-warning mt-3 rounded-lg border px-3 py-2 text-xs leading-5">
                 子代理曾中断；以下为已保存的只读记录，可在主会话中重新委派或继续处理。
               </div>

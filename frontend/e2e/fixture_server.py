@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 
 from bookfriend.harness.domain import DomainPack
 from bookfriend.harness.llm import (
+    BlockEnd,
     BlockStart,
     Error,
     FinishChunk,
@@ -33,6 +34,7 @@ from bookfriend.harness.llm import (
     TextBlock,
     TextDelta,
     TokenUsage,
+    ToolCallBlock,
     ToolCallDelta,
     ToolCalls,
     UsageChunk,
@@ -44,8 +46,10 @@ from bookfriend.harness.tools import (
     ToolOutput,
 )
 from bookfriend.local.config import LocalSettings, ModelEndpoint
+from bookfriend.local.novel_domain import create_novel_domain
 from bookfriend.local.runtime import LocalRuntime
 from bookfriend.local.server import create_app
+from bookfriend.novel.service import NovelLibrary
 
 PROVIDER = "fixture"
 MODEL = "fixture-markdown"
@@ -53,6 +57,7 @@ FAIL_FIRST_SEND = "请模拟发送失败"
 ERROR_TRIGGER = "请触发运行错误"
 SLOW_TRIGGER = "请慢一点"
 TOOL_TRIGGER = "保存一条笔记"
+TOOL_PROGRESS_TRIGGER = "请慢速查证原文"
 
 
 def _markdown_reply(user_text: str) -> str:
@@ -121,16 +126,19 @@ class FixtureAdapter(LlmAdapter):
         last = messages[-1]
         if getattr(last, "role", "") == "tool":
             return "", True, bool(getattr(last, "is_error", False))
-        for message in reversed(messages):
+        last_user = ""
+        for message in messages:
             if getattr(message, "role", "") != "user":
                 continue
-            parts = [
+            text = "\n".join(
                 str(getattr(block, "text", ""))
                 for block in getattr(message, "content", ())
                 if getattr(block, "text", "")
-            ]
-            return "\n".join(parts), False, False
-        return "", False, False
+            )
+            if text.lstrip().startswith("<system-reminder>"):
+                continue
+            last_user = text
+        return last_user, False, False
 
     def stream(self, options: GenerateOptions) -> Iterator[object]:
         text, after_tool, tool_error = self._last_text(options)
@@ -146,6 +154,37 @@ class FixtureAdapter(LlmAdapter):
             yield TextDelta(index=0, text="正在慢慢起草一段回复，等待用户停止")
             if options.cancel is not None:
                 options.cancel.wait(15.0)
+            return
+        if TOOL_PROGRESS_TRIGGER in text:
+            call_id = f"call-{uuid.uuid4().hex[:10]}"
+            yield BlockStart(index=0, block_type="text")
+            yield TextDelta(index=0, text="这个问题需要回到原文，我先查证")
+            time.sleep(0.2)
+            yield BlockStart(index=1, block_type="tool-call")
+            yield ToolCallDelta(
+                index=1,
+                id=call_id,
+                name="search_text",
+                arguments_delta="",
+            )
+            for chunk in ('{"que', 'ry":"郭靖', '得到', '"}'):
+                time.sleep(0.45)
+                yield ToolCallDelta(
+                    index=1,
+                    id=call_id,
+                    name="search_text",
+                    arguments_delta=chunk,
+                )
+            time.sleep(0.25)
+            yield BlockEnd(
+                index=1,
+                block=ToolCallBlock(
+                    id=call_id,
+                    name="search_text",
+                    arguments='{"query":"郭靖得到"}',
+                ),
+            )
+            yield FinishChunk(ToolCalls())
             return
         if TOOL_TRIGGER in text or "tool" in lowered:
             call_id = f"call-{uuid.uuid4().hex[:10]}"
@@ -271,7 +310,10 @@ def build_runtime(data_dir: Path) -> LocalRuntime:
         settings,
         llm=llm,
         route_plan=RoutePlan(routes=(Route(PROVIDER, MODEL),)),
-        domains=(DomainPack(id="fixture-notes", tools=(_save_note_tool(),)),),
+        domains=(
+            create_novel_domain(NovelLibrary(data_dir), orchestration_enabled=False),
+            DomainPack(id="fixture-notes", tools=(_save_note_tool(),)),
+        ),
     )
 
 

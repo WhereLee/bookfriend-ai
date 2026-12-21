@@ -1,11 +1,23 @@
-import type { PendingApproval, SessionStatus, SessionView } from "@/api/types";
+import type { LiveDelta, PendingApproval, SessionStatus, SessionView } from "@/api/types";
 import type { ApiError } from "@/api/client";
+
+export interface LiveToolActivity {
+  index: number;
+  callId: string;
+  name: string;
+  detail: string;
+  argsChars: number;
+  argsComplete: boolean;
+  phase: "preparing" | "ready";
+}
 
 export interface ThreadState {
   view: SessionView | null;
   liveText: string;
   /** Live reasoning deltas during the thinking phase; "" when none. */
   liveReasoning: string;
+  /** Transient tool-call preparation rows emitted before assistant/message settles. */
+  liveTools: LiveToolActivity[];
   loading: boolean;
   loadError: ApiError | null;
   /** Highest stream-frame seq applied to this state; frames with seq <= streamSeq are dropped. */
@@ -19,7 +31,7 @@ export type ThreadAction =
   | { type: "initial"; view: SessionView }
   | { type: "snapshot"; view: SessionView }
   | { type: "refresh"; view: SessionView }
-  | { type: "live"; seq?: number; delta: { kind?: string; delta?: string } }
+  | { type: "live"; seq?: number; delta: LiveDelta }
   | { type: "event"; seq?: number; clearLive: boolean }
   | { type: "frame"; seq?: number }
   | { type: "approval"; seq?: number; approval: PendingApproval }
@@ -30,6 +42,7 @@ export const initialThreadState: ThreadState = {
   view: null,
   liveText: "",
   liveReasoning: "",
+  liveTools: [],
   loading: false,
   loadError: null,
   streamSeq: -1,
@@ -58,11 +71,64 @@ function adoptView(view: SessionView): ThreadState {
     view,
     liveText: view.liveText ?? "",
     liveReasoning: "",
+    liveTools: [],
     loading: false,
     loadError: null,
     streamSeq: view.streamSeq,
     viewSeq: view.streamSeq,
   };
+}
+
+function presentedCallIds(view: SessionView): Set<string> {
+  return new Set(
+    (view.presentations ?? []).map((item) => item.callId).filter((callId) => Boolean(callId)),
+  );
+}
+
+function pruneLiveTools(
+  tools: LiveToolActivity[],
+  view: SessionView,
+  running: boolean,
+): LiveToolActivity[] {
+  if (!running) return tools.length === 0 ? tools : [];
+  if (tools.length === 0) return tools;
+  const presented = presentedCallIds(view);
+  if (presented.size === 0) return tools;
+  const next = tools.filter((tool) => !tool.callId || !presented.has(tool.callId));
+  return next.length === tools.length ? tools : next;
+}
+
+function applyLiveTool(state: ThreadState, delta: LiveDelta): ThreadState {
+  if (delta.phase === "clear") {
+    return state.liveTools.length === 0 ? state : { ...state, liveTools: [] };
+  }
+  if (typeof delta.index !== "number") return state;
+  const phase = delta.phase === "ready" ? "ready" : "preparing";
+  const current = state.liveTools.find((tool) => tool.index === delta.index);
+  const next: LiveToolActivity = {
+    index: delta.index,
+    callId: delta.callId || current?.callId || "",
+    name: delta.name || current?.name || "",
+    detail: delta.detail ?? current?.detail ?? "",
+    argsChars: typeof delta.argsChars === "number" ? delta.argsChars : (current?.argsChars ?? 0),
+    argsComplete: delta.argsComplete ?? current?.argsComplete ?? phase === "ready",
+    phase,
+  };
+  if (
+    current &&
+    current.callId === next.callId &&
+    current.name === next.name &&
+    current.detail === next.detail &&
+    current.argsChars === next.argsChars &&
+    current.argsComplete === next.argsComplete &&
+    current.phase === next.phase
+  ) {
+    return state;
+  }
+  const liveTools = [...state.liveTools.filter((tool) => tool.index !== delta.index), next].sort(
+    (left, right) => left.index - right.index,
+  );
+  return { ...state, liveTools };
 }
 
 export function threadReducer(state: ThreadState, action: ThreadAction): ThreadState {
@@ -86,6 +152,7 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
           view,
           liveText: view.liveText ?? "",
           liveReasoning: "",
+          liveTools: pruneLiveTools(state.liveTools, view, view.status === "running"),
           loading: false,
           loadError: null,
           streamSeq: incoming,
@@ -109,6 +176,7 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
         view: nextView,
         liveText: effectiveStatus === "running" ? state.liveText : "",
         liveReasoning: effectiveStatus === "running" ? (state.liveReasoning ?? "") : "",
+        liveTools: pruneLiveTools(state.liveTools, nextView, effectiveStatus === "running"),
         loading: false,
         loadError: null,
         viewSeq: incoming,
@@ -118,6 +186,7 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
       if (!state.view) return state;
       const base = acceptFrame(state, action.seq);
       if (!base) return state;
+      if (action.delta.kind === "tool") return applyLiveTool(base, action.delta);
       const chunk = action.delta.delta;
       if (action.delta.kind === "reasoning") {
         if (typeof chunk !== "string" || !chunk) return base;
@@ -130,9 +199,10 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
     case "event": {
       const base = acceptFrame(state, action.seq);
       if (!base) return state;
-      const hasLive = Boolean(base.liveText) || Boolean(base.liveReasoning);
+      const hasLive =
+        Boolean(base.liveText) || Boolean(base.liveReasoning) || base.liveTools.length > 0;
       if (!action.clearLive || !hasLive) return base;
-      return { ...base, liveText: "", liveReasoning: "" };
+      return { ...base, liveText: "", liveReasoning: "", liveTools: [] };
     }
     case "frame": {
       const base = acceptFrame(state, action.seq);
@@ -181,6 +251,7 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
         },
         liveText: running ? base.liveText : "",
         liveReasoning: running ? (base.liveReasoning ?? "") : "",
+        liveTools: running ? base.liveTools : [],
       };
     }
     default:

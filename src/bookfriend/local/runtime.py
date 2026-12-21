@@ -333,6 +333,11 @@ def view_derived_fields(
     }
 
 
+def _header_book_id(header: SessionHeader) -> str | None:
+    value = header.metadata.get("bookId")
+    return value if isinstance(value, str) and value else None
+
+
 def _session_summary(
     *,
     session_id: str,
@@ -342,6 +347,7 @@ def _session_summary(
     event_count: int,
     status: str,
     needs_resume: bool,
+    book_id: str | None = None,
 ) -> dict[str, Any]:
     return {
         "id": session_id,
@@ -351,6 +357,7 @@ def _session_summary(
         "eventCount": event_count,
         "status": status,
         "needsResume": needs_resume,
+        "bookId": book_id,
     }
 
 
@@ -1177,6 +1184,7 @@ class LocalRuntime:
         return {
             "id": session.id,
             "title": title,
+            "bookId": _header_book_id(session.header),
             "createdAt": session.header.created_at,
             "updatedAt": updated_at,
             "status": status,
@@ -1258,6 +1266,7 @@ class LocalRuntime:
                         event_count=view["eventCount"],
                         status=view["status"],
                         needs_resume=view["needsResume"],
+                        book_id=view["bookId"],
                     )
                 )
                 continue
@@ -1270,6 +1279,7 @@ class LocalRuntime:
                     event_count=stat.event_count,
                     status="idle",
                     needs_resume=False,
+                    book_id=_header_book_id(stat.header),
                 )
             )
         out.sort(key=lambda item: (item["updatedAt"], item["createdAt"]), reverse=True)
@@ -1278,16 +1288,23 @@ class LocalRuntime:
             self._list_cache_version = version
         return out
 
-    def create_session(self, title: str = "") -> dict[str, Any]:
+    def create_session(
+        self, title: str = "", *, book_id: str | None = None
+    ) -> dict[str, Any]:
         if self._closed:
             raise RuntimeError("runtime is closed")
         session_id = uuid.uuid4().hex
+        metadata: dict[str, Any] = {
+            "title": normalise_title(title, self.settings.title_max_chars)
+        }
+        if book_id is not None:
+            cleaned = book_id.strip()
+            if cleaned:
+                metadata["bookId"] = cleaned
         header = SessionHeader(
             id=session_id,
             created_at=now_ms(),
-            metadata={
-                "title": normalise_title(title, self.settings.title_max_chars)
-            },
+            metadata=metadata,
         )
         handle = self.persistence.create(header)
         try:
@@ -1334,9 +1351,20 @@ class LocalRuntime:
         state = self._ensure_state(session_id)
         if state.agent is None:
             return False
-        cancelled = state.agent.cancel(AgentCancelCause("user"))
+        cause = AgentCancelCause("user")
+        cancelled = state.agent.cancel(cause)
+        descendants = 0
+        if self.subagents is not None:
+            try:
+                descendants = self.subagents.cancel_descendants(
+                    state.agent, cause=cause
+                )
+            except Exception:
+                log.warning(
+                    "failed to cancel subagents for %s", session_id, exc_info=True
+                )
         self.approval_broker.cancel_session(session_id)
-        return cancelled
+        return bool(cancelled or descendants)
 
     def resolve_approval(
         self,

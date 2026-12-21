@@ -5,6 +5,7 @@ import { isThreadStreaming } from "@/lib/sessionState";
 import {
   makeApproval,
   makeAssistantMessage,
+  makePresentation,
   makeUserMessage,
   makeView,
 } from "../support/factories";
@@ -14,6 +15,7 @@ const stateOf = (target: SessionView, overrides: Partial<ThreadState> = {}): Thr
   view: target,
   liveText: target.liveText ?? "",
   liveReasoning: "",
+  liveTools: [],
   loading: false,
   loadError: null,
   streamSeq: target.streamSeq,
@@ -196,5 +198,99 @@ describe("R2 threadReducer watermarks and refresh reconciliation", () => {
       threadReducer(reconnect, { type: "live", seq: 31, delta: { kind: "text", delta: "Y" } })
         .liveText,
     ).toBe("XY");
+  });
+  it("tracks transient tool preparation rows, prunes settled calls, and clears on idle", () => {
+    let state = stateOf(view({ status: "running", busy: true, streamSeq: 10 }));
+    state = threadReducer(state, {
+      type: "live",
+      seq: 11,
+      delta: {
+        kind: "tool",
+        phase: "preparing",
+        index: 1,
+        callId: "c1",
+        name: "subagent",
+        detail: "查证早期",
+        argsChars: 20,
+        argsComplete: false,
+      },
+    });
+    state = threadReducer(state, {
+      type: "live",
+      seq: 12,
+      delta: {
+        kind: "tool",
+        phase: "preparing",
+        index: 2,
+        callId: "c2",
+        name: "search_text",
+        detail: "郭靖",
+        argsChars: 10,
+        argsComplete: false,
+      },
+    });
+    expect(state.liveTools.map((tool) => tool.index)).toEqual([1, 2]);
+    expect(state.liveText).toBe("");
+    expect(isThreadStreaming({ view: state.view, liveText: "", liveTools: state.liveTools })).toBe(
+      true,
+    );
+    state = threadReducer(state, {
+      type: "live",
+      seq: 13,
+      delta: {
+        kind: "tool",
+        phase: "ready",
+        index: 1,
+        callId: "c1",
+        name: "subagent",
+        detail: "查证早期培育线",
+        argsChars: 40,
+        argsComplete: true,
+      },
+    });
+    expect(state.liveTools.find((tool) => tool.index === 1)).toMatchObject({
+      phase: "ready",
+      argsComplete: true,
+      detail: "查证早期培育线",
+    });
+    state = threadReducer(state, {
+      type: "refresh",
+      view: view({
+        status: "running",
+        busy: true,
+        streamSeq: 14,
+        presentations: [makePresentation({ callId: "c1" })],
+      }),
+    });
+    expect(state.liveTools.map((tool) => tool.index)).toEqual([2]);
+    state = threadReducer(state, {
+      type: "live",
+      seq: 15,
+      delta: { kind: "tool", phase: "clear" },
+    });
+    expect(state.liveTools).toEqual([]);
+    let active = threadReducer(state, {
+      type: "live",
+      seq: 16,
+      delta: {
+        kind: "tool",
+        phase: "preparing",
+        index: 3,
+        callId: "c3",
+        name: "read_chapter",
+        detail: "第 1 章",
+        argsChars: 5,
+        argsComplete: false,
+      },
+    });
+    active = threadReducer(active, { type: "status", seq: 17, status: "idle" });
+    expect(active.liveTools).toEqual([]);
+    active = threadReducer(active, {
+      type: "live",
+      seq: 18,
+      delta: { kind: "tool", phase: "preparing", index: 4, callId: "c4", name: "echo" },
+    });
+    active = threadReducer(active, { type: "event", seq: 19, clearLive: true });
+    expect(active.liveTools).toEqual([]);
   });
 });
