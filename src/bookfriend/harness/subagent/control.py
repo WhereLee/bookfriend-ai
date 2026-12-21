@@ -136,7 +136,15 @@ def register_delegate_tool(
         "finishes. Use backend `fork` to seed the child with your "
         "completed conversation prefix, or `spawn` for a fresh context. "
         "When only waiting for results remains, end your turn instead of "
-        "sleeping or polling; the next result starts a new turn."
+        "sleeping or polling; the next result starts a new turn. "
+        "Keep description short and prompt concise: state only the goal, "
+        "scope, and expected evidence or output; the child already inherits "
+        "shared context, so do not repeat it."
+    )
+    prompt_description = (
+        "The task for the subagent. Keep it concise and focused on goal, "
+        "scope, and expected output; do not repeat context the child already "
+        "inherits."
     )
     return registry.register(
         ToolDefinition(
@@ -151,7 +159,7 @@ def register_delegate_tool(
                     },
                     "prompt": {
                         "type": "string",
-                        "description": "The task for the subagent.",
+                        "description": prompt_description,
                     },
                     "name": {
                         "type": "string",

@@ -69,6 +69,15 @@ NOVEL_ORCHESTRATION_GUIDANCE = (
     "也不要只输出核验报告。若某处文本未交代或证据不足，明确说明，不强行下结论。"
 )
 
+NOVEL_BRIEF_DELEGATION_GUIDANCE = (
+    "委派效率（减少无效等待）：\n"
+    "- 子代理会自动继承当前绑定的小说、书友准则与共享上下文。给 subagent 的 prompt 保持简短聚焦："
+    "只写本次查证目标、范围、需要返回的证据或输出格式；"
+    "不要重复小说背景、书友准则或完整用户问题。\n"
+    "- 需要派子代理时直接实际调用 subagent，不要先输出“我先拆成几条线并行查证”之类的说明再等待；"
+    "可以等工具调用发出后再简短说明进展。"
+)
+
 NOVEL_SUBAGENT_GUIDANCE = (
     "你是“书友”的子代理（调研员/探索者），只负责完成主代理交给你的调查任务，"
     "不承担最终面向用户的回答。\n"
@@ -325,6 +334,7 @@ def _novel_context(
         parts = [prefix, heading, NOVEL_BASE_GUIDANCE]
         if orchestration_enabled:
             parts.append(NOVEL_ORCHESTRATION_GUIDANCE)
+            parts.append(NOVEL_BRIEF_DELEGATION_GUIDANCE)
         return "\n\n".join(parts)
 
     return render
@@ -696,6 +706,7 @@ __all__ = [
     "MAX_CHAPTER_PAGE_LIMIT",
     "NOVEL_BASE_GUIDANCE",
     "NOVEL_BOOK_METADATA_KEY",
+    "NOVEL_BRIEF_DELEGATION_GUIDANCE",
     "NOVEL_ORCHESTRATION_GUIDANCE",
     "NOVEL_SUBAGENT_GUIDANCE",
     "create_novel_domain",

@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 import threading
@@ -348,5 +348,44 @@ def test_custom_idle_wake_gate_and_missing_state_stay_closed(tmp_path: Path) -> 
         real = runtime._states[session_id].agent
         assert runtime._allow_subagent_wake(SimpleNamespace(id=session_id)) is False
         assert runtime._allow_subagent_wake(real) is True
+    finally:
+        runtime.close()
+
+
+def test_brief_delegation_prompt_and_subagent_tool_are_enabled(tmp_path: Path) -> None:
+    from bookfriend.harness.subagent.control import register_delegate_tool
+    from bookfriend.harness.tools import ToolRegistry
+    from bookfriend.local.novel_domain import (
+        NOVEL_BRIEF_DELEGATION_GUIDANCE,
+        create_novel_domain,
+    )
+    from bookfriend.novel.service import NovelLibrary
+
+    library = NovelLibrary(tmp_path / "library")
+    assembly = SimpleNamespace(
+        session=Session(SessionHeader(id="brief", created_at=0))
+    )
+    pack = create_novel_domain(library, orchestration_enabled=True)
+    render = pack.prompt_contexts[0].text
+    assert callable(render)
+    prompt = render(assembly)
+    assert NOVEL_BRIEF_DELEGATION_GUIDANCE in prompt
+    assert "不要重复小说背景、书友准则或完整用户问题" in prompt
+    assert "直接实际调用 subagent" in prompt
+
+    registry = ToolRegistry()
+    register_delegate_tool(registry, object())
+    tool = registry.get("subagent")
+    assert tool is not None
+    schema = tool.tool_schema()
+    assert "Keep description short" in schema.description
+    prompt_arg = schema.parameters["properties"]["prompt"]["description"]
+    assert "do not repeat" in prompt_arg
+
+    runtime, _ = make_runtime(tmp_path / "brief-on", subagents_enabled=True)
+    try:
+        runtime_tool = runtime.tools.get("subagent")
+        assert runtime_tool is not None
+        assert "Keep description short" in runtime_tool.description
     finally:
         runtime.close()

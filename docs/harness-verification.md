@@ -241,6 +241,13 @@ E2E 本地默认使用系统 Chrome；如使用 Playwright Chromium/CI 等价方
 - 对运行中的默认服务用 `curl` 复验：跨站顶层导航请求 `/` 返回 `200 text/html`（带 `x-frame-options: DENY`、`content-security-policy: frame-ancestors 'none'`），同一组导航头请求 `/api/sessions` 仍返回 `403 CROSS_SITE_BLOCKED`，普通 `/api/health` 返回 200。修复后重启服务，默认入口仍为 `http://127.0.0.1:8000`。
 
 
-### A.4 工具调用准备进度（方案 A）验证（2026-12-21）
+### A.4 工具调用准备进度（方案 A）与可回退委派提示（方案 B）验证（2026-12-21）
 
 - **方案 A 真实浏览器**：新增 `frontend/e2e/fixtures/shediao-excerpt.txt` 与 `frontend/e2e/tool-progress.spec.ts`；fixture 模型慢速流式生成 `search_text` 工具参数（约 2.2s）。Playwright Chrome 实测：发送后约 `0.43s` 出现“正在准备搜索原文”；约 `1.76s` 已显示部分摘要“郭靖得到”，此时正式 assistant 消息与正式工具卡均为 0；约 `2.67s` 结算后准备行消失并替换为工具卡“搜索正文 / search_text / 只读 / 完成”。命令：`cd frontend && pnpm exec playwright test e2e/tool-progress.spec.ts --reporter=list`（1 passed）。旧 E2E 用例已删除，当前 E2E 仅保留该条。
+- **方案 B（无运行时开关，回退通过 git 历史）**：书友编排提示与 `subagent` 工具描述固定使用精简委派版本；自动测试覆盖 `tests/test_local_orchestration.py::test_brief_delegation_prompt_and_subagent_tool_are_enabled`。
+- **方案 B 真实模型单轮 A/B（隔离临时数据副本，`.env` 的 MiMo，首个 `assistant/message` 后立即取消，只比较首轮委派行为）**：
+  - 问题：郭靖在这本书中能够取得的成就，终究来说，谁的帮助最大？请回到原文，结合具体情节说明你的判断依据。
+  - B 关闭：首个文本 `13.82s`，首个工具 live 帧 `14.91s`，首个 `assistant/message` `58.48s`；先输出计划句“这个问题需要跨章节比较多个候选人物的贡献，我先分几个方向派子代理并行查证原文。”；4 个 `subagent` 参数长度 `434/413/427/485`（共 `1759` 字符）。
+  - B 开启：首个工具 live 帧 `4.85s`，首个 `assistant/message` `35.97s`；工具调用前无正文；先 `list_chapters`（`{}`）再 4 个 `subagent`，`subagent` 参数长度 `335/331/344/333`（共 `1345` 字符）。
+  - 边界：单次结果，模型输出有随机性；未等待完整子代理调查，不评价最终答案质量。
+- **方案 B 完整一轮试跑（真实 MiMo，隔离副本）**：试跑 1（5 个子代理）`7.51s` 首个工具 live 帧、`51.94s` 首个 `assistant/message`（参数 318/296/353/300/350，共 1617），540s 时仍有 2 路运行；试跑 2（4 个子代理）`46.9s` 首个 `assistant/message`（347/357/328/371，共 1403），600s 时仍有 2 路运行（各 30+ 次工具调用）。两次都无工具调用前计划句。判断：保留 B；完整一轮瓶颈在子代理调查深度，后续单独优化。
