@@ -75,6 +75,7 @@ export function makeView(overrides: Partial<SessionView> = {}): SessionView {
   return {
     id: "session-1",
     title: "测试会话",
+    mode: "research",
     createdAt: 1_700_000_000_000,
     updatedAt: 1_700_000_060_000,
     status: "idle",
@@ -108,6 +109,7 @@ export function makeSessionSummary(overrides: Partial<SessionSummary> = {}): Ses
   return {
     id: "session-1",
     title: "测试会话",
+    mode: "research",
     createdAt: 1_700_000_000_000,
     updatedAt: 1_700_000_060_000,
     eventCount: 12,

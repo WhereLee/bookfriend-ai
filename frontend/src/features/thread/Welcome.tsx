@@ -1,7 +1,14 @@
 import { ArrowRight } from "lucide-react";
 
-import type { HealthPayload } from "@/api/types";
+import type { HealthPayload, SessionMode } from "@/api/types";
 import { Button } from "@/components/ui/Button";
+import { cn } from "@/lib/cn";
+import { SESSION_MODE_OPTIONS } from "@/lib/sessionState";
+
+const MODE_HINTS: Record<SessionMode, string> = {
+  regular: "边说边查：像书友陪你一起翻原文，查到一处说一处。",
+  research: "多路查证：把跨章节、多线索的问题交给子代理并行调查后再梳理。",
+};
 
 const SUGGESTIONS = [
   "把这份长文档整理成要点和待办",
@@ -18,6 +25,8 @@ export interface WelcomeProps {
   heading?: string;
   description?: string;
   suggestions?: readonly string[];
+  mode?: SessionMode;
+  onModeChange?: (mode: SessionMode) => void;
 }
 
 export function Welcome({
@@ -29,6 +38,8 @@ export function Welcome({
   heading = "开始对话",
   description = "输入消息开始，或从下面选一个任务。",
   suggestions = SUGGESTIONS,
+  mode,
+  onModeChange,
 }: WelcomeProps) {
   const modelConfigured = health?.modelConfigured === true;
   return (
@@ -39,6 +50,40 @@ export function Welcome({
       <div className="max-w-[560px]">
         <h1 className="text-fg text-[18px] font-semibold tracking-[-0.01em]">{heading}</h1>
         <p className="text-fg-muted mt-1.5 text-[13px] leading-6">{description}</p>
+
+        {mode && onModeChange ? (
+          <div className="mt-5" data-testid="mode-selector">
+            <div
+              role="radiogroup"
+              aria-label="讨论模式"
+              className="border-line inline-flex rounded-md border p-0.5"
+            >
+              {SESSION_MODE_OPTIONS.map((option) => {
+                const active = option.value === mode;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    data-mode={option.value}
+                    onClick={() => onModeChange(option.value)}
+                    className={cn(
+                      "focus-visible:ring-accent rounded px-2.5 py-1 text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none",
+                      active
+                        ? "bg-surface-strong text-fg font-medium"
+                        : "text-fg-muted hover:bg-surface hover:text-fg",
+                    )}
+                  >
+                    {option.label}
+                    <span className="text-fg-subtle ml-1.5 font-normal">{option.summary}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-fg-subtle mt-2 text-xs leading-5">{MODE_HINTS[mode]}</p>
+          </div>
+        ) : null}
 
         {healthError ? (
           <div

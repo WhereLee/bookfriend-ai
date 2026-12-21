@@ -3,6 +3,7 @@ import type { ConnectionState } from "@/features/thread/useThread";
 import {
   CONNECTION_LABEL,
   CONNECTION_TONE,
+  SESSION_MODE_LABEL,
   SESSION_PHASE_LABEL,
   TONE_TEXT_CLASS,
   composerDisabledState,
@@ -11,6 +12,7 @@ import {
   inspectorSessionStatus,
   isThreadStreaming,
   manualCompactDisabledReason,
+  sessionModeOf,
   sidebarHealthStatus,
   threadState,
   topbarStatus,
@@ -55,6 +57,18 @@ describe("sessionState matrix", () => {
     });
     expect(threadState(researching, "s1")).toBe("researching");
     expect(inspectorSessionStatus(researching)).toBe("查证中");
+    const regularWithChildren = makeView({
+      mode: "regular",
+      status: "idle",
+      subagents: researching.subagents,
+    });
+    expect(topbarStatus(regularWithChildren, true)).toBeNull();
+    expect(threadState(regularWithChildren, "s1")).toBe("idle");
+    expect(inspectorSessionStatus(regularWithChildren)).toBe("空闲");
+    expect(sessionModeOf(makeView({ mode: "regular" }))).toBe("regular");
+    expect(sessionModeOf(makeView({ mode: "research" }))).toBe("research");
+    expect(sessionModeOf({ mode: undefined })).toBe("research");
+    expect(SESSION_MODE_LABEL).toEqual({ regular: "常规", research: "调研" });
     expect(topbarStatus(makeView(), false)).toEqual({
       label: "模型未配置",
       tone: "warning",

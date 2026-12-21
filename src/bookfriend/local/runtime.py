@@ -90,8 +90,16 @@ from .config import (
     EffectiveModelProfile,
     LocalSettings,
     ModelEndpoint,
+    REGULAR_HIDDEN_TOOL_NAMES,
     SUBAGENT_RESULT_PREVIEW_CHARS,
     UNTRUSTED_CONTENT_SECTION,
+)
+from .novel_mode import (
+    DEFAULT_NOVEL_MODE,
+    NOVEL_MODE_METADATA_KEY,
+    NOVEL_MODE_REGULAR,
+    normalize_novel_mode,
+    session_novel_mode,
 )
 from .errors import (
     CompactionFailureError,
@@ -349,6 +357,7 @@ def _session_summary(
     status: str,
     needs_resume: bool,
     book_id: str | None = None,
+    mode: str = "",
 ) -> dict[str, Any]:
     return {
         "id": session_id,
@@ -359,6 +368,7 @@ def _session_summary(
         "status": status,
         "needsResume": needs_resume,
         "bookId": book_id,
+        "mode": mode,
     }
 
 
@@ -814,6 +824,14 @@ class LocalRuntime:
             tool_output_policy=self.tool_output_policy,
             tool_default_timeout_s=self.settings.tool_default_timeout_s,
         )
+        mode = session_novel_mode(handle.session.header)
+        tool_filter = None
+        if mode == NOVEL_MODE_REGULAR:
+            tool_filter = tuple(
+                tool.name
+                for tool in self.tools.get_all()
+                if tool.name not in REGULAR_HIDDEN_TOOL_NAMES
+            )
         options = AgentOptions(
             provider=route.provider,
             model=route.model,
@@ -823,6 +841,7 @@ class LocalRuntime:
             max_tool_calls=self.settings.max_tool_calls,
             max_parallel_tools=self.settings.max_parallel_tools,
             route_plan=self.route_plan,
+            tool_filter=tool_filter,
         )
         agent = loop.resume(handle.session, options).agent
         if self.subagents is not None:
@@ -1256,6 +1275,7 @@ class LocalRuntime:
             "id": session.id,
             "title": title,
             "bookId": _header_book_id(session.header),
+            "mode": session_novel_mode(session.header),
             "createdAt": session.header.created_at,
             "updatedAt": updated_at,
             "status": status,
@@ -1338,6 +1358,7 @@ class LocalRuntime:
                         status=view["status"],
                         needs_resume=view["needsResume"],
                         book_id=view["bookId"],
+                        mode=view["mode"],
                     )
                 )
                 continue
@@ -1351,6 +1372,7 @@ class LocalRuntime:
                     status="idle",
                     needs_resume=False,
                     book_id=_header_book_id(stat.header),
+                    mode=session_novel_mode(stat.header),
                 )
             )
         out.sort(key=lambda item: (item["updatedAt"], item["createdAt"]), reverse=True)
@@ -1360,13 +1382,23 @@ class LocalRuntime:
         return out
 
     def create_session(
-        self, title: str = "", *, book_id: str | None = None
+        self,
+        title: str = "",
+        *,
+        book_id: str | None = None,
+        mode: str | None = None,
     ) -> dict[str, Any]:
         if self._closed:
             raise RuntimeError("runtime is closed")
+        normalized_mode = (
+            DEFAULT_NOVEL_MODE if mode is None else normalize_novel_mode(mode)
+        )
+        if normalized_mode is None:
+            raise LocalValidationError("mode must be regular or research")
         session_id = uuid.uuid4().hex
         metadata: dict[str, Any] = {
-            "title": normalise_title(title, self.settings.title_max_chars)
+            "title": normalise_title(title, self.settings.title_max_chars),
+            NOVEL_MODE_METADATA_KEY: normalized_mode,
         }
         if book_id is not None:
             cleaned = book_id.strip()

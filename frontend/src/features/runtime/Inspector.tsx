@@ -1,7 +1,13 @@
 import { useState, type ReactNode } from "react";
 import { RefreshCw, Square, X } from "lucide-react";
 
-import type { HealthPayload, JobSummary, SessionView, SubagentSummary } from "@/api/types";
+import type {
+  HealthPayload,
+  JobSummary,
+  SessionMode,
+  SessionView,
+  SubagentSummary,
+} from "@/api/types";
 import { ConfirmDialog } from "@/components/ui/AlertDialog";
 import { Button } from "@/components/ui/Button";
 import { CopyButton } from "@/components/ui/CopyButton";
@@ -29,6 +35,7 @@ import {
   CONNECTION_TONE,
   TONE_TEXT_CLASS,
   inspectorSessionStatus,
+  sessionModeOf,
   type Tone,
 } from "@/lib/sessionState";
 
@@ -36,6 +43,7 @@ export type InspectorTab = "overview" | "subagents" | "jobs";
 
 export interface InspectorPanelProps {
   view: SessionView | null;
+  mode?: SessionMode;
   health: HealthPayload | null;
   healthLoading: boolean;
   healthError: string | null;
@@ -614,6 +622,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
   const { view, health, activeTab, onTabChange, onClose } = props;
   const subagentCount = view?.subagents.subagents.length ?? 0;
   const jobCount = view?.jobs.jobs.length ?? 0;
+  const showSubagents = (props.mode ?? sessionModeOf(view)) !== "regular";
+  const effectiveTab = !showSubagents && activeTab === "subagents" ? "overview" : activeTab;
 
   return (
     <div
@@ -634,7 +644,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
         </IconButton>
       </header>
       <Tabs
-        value={activeTab}
+        value={effectiveTab}
         onValueChange={(value) => onTabChange(value as InspectorTab)}
         className="flex min-h-0 w-full min-w-0 flex-1 flex-col"
       >
@@ -643,12 +653,14 @@ export function InspectorPanel(props: InspectorPanelProps) {
             <TabsTrigger value="overview" className="flex-1 justify-center">
               概览
             </TabsTrigger>
-            <TabsTrigger value="subagents" className="flex-1 justify-center">
-              子代理
-              {subagentCount ? (
-                <span className="text-fg-subtle text-xs">{subagentCount}</span>
-              ) : null}
-            </TabsTrigger>
+            {showSubagents ? (
+              <TabsTrigger value="subagents" className="flex-1 justify-center">
+                子代理
+                {subagentCount ? (
+                  <span className="text-fg-subtle text-xs">{subagentCount}</span>
+                ) : null}
+              </TabsTrigger>
+            ) : null}
             <TabsTrigger value="jobs" className="flex-1 justify-center">
               任务
               {jobCount ? <span className="text-fg-subtle text-xs">{jobCount}</span> : null}
@@ -669,12 +681,14 @@ export function InspectorPanel(props: InspectorPanelProps) {
             sessionId={props.sessionId}
           />
         </TabsContent>
-        <TabsContent
-          value="subagents"
-          className="mt-0 min-h-0 w-full min-w-0 flex-1 overflow-y-auto px-4 pt-3 pb-5"
-        >
-          <SubagentsTab view={view} health={health} onOpenSubagent={props.onOpenSubagent} />
-        </TabsContent>
+        {showSubagents ? (
+          <TabsContent
+            value="subagents"
+            className="mt-0 min-h-0 w-full min-w-0 flex-1 overflow-y-auto px-4 pt-3 pb-5"
+          >
+            <SubagentsTab view={view} health={health} onOpenSubagent={props.onOpenSubagent} />
+          </TabsContent>
+        ) : null}
         <TabsContent
           value="jobs"
           className="mt-0 min-h-0 w-full min-w-0 flex-1 overflow-y-auto px-4 pt-3 pb-5"

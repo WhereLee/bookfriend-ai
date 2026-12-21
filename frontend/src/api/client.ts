@@ -8,6 +8,7 @@ import type {
   ResolveApprovalResult,
   ResumeResult,
   SendMessageResult,
+  SessionMode,
   SessionSummary,
   SessionView,
   SessionsPayload,
@@ -169,10 +170,17 @@ export const api = {
       (payload) => payload.sessions ?? [],
     ),
 
-  createSession: (title = "", options?: { bookId?: string; signal?: AbortSignal }) =>
+  createSession: (
+    title = "",
+    options?: { bookId?: string; mode?: SessionMode; signal?: AbortSignal },
+  ) =>
     apiRequest<SessionView>("/api/sessions", {
       method: "POST",
-      body: { title, ...(options?.bookId ? { bookId: options.bookId } : {}) },
+      body: {
+        title,
+        ...(options?.bookId ? { bookId: options.bookId } : {}),
+        ...(options?.mode ? { mode: options.mode } : {}),
+      },
       signal: options?.signal,
     }),
 

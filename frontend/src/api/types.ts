@@ -1,4 +1,5 @@
 export type SessionStatus = "idle" | "running";
+export type SessionMode = "regular" | "research";
 
 export type MessageRole = "user" | "assistant" | "tool" | "system" | "developer" | string;
 
@@ -235,6 +236,7 @@ export interface SessionSummary {
   id: string;
   title: string;
   bookId?: string | null;
+  mode: SessionMode;
   createdAt: number;
   updatedAt: number;
   eventCount: number;
@@ -246,6 +248,7 @@ export interface SessionView {
   id: string;
   title: string;
   bookId?: string | null;
+  mode: SessionMode;
   createdAt: number;
   updatedAt: number;
   status: SessionStatus;

@@ -44,7 +44,14 @@ function controllerFor(state: Partial<ThreadState> = {}): ThreadController {
     jobBusyIds: new Set(),
   };
 }
-function threadProps(options: { sessionId?: string | null; state?: Partial<ThreadState> } = {}) {
+function threadProps(
+  options: {
+    sessionId?: string | null;
+    state?: Partial<ThreadState>;
+    draftMode?: "regular" | "research";
+    onDraftModeChange?: (mode: "regular" | "research") => void;
+  } = {},
+) {
   return {
     sessionId: options.sessionId ?? null,
     controller: controllerFor(options.state),
@@ -55,6 +62,8 @@ function threadProps(options: { sessionId?: string | null; state?: Partial<Threa
     onSuggestion: vi.fn(),
     onStartNewChat: vi.fn(),
     scrollRequest: 0,
+    ...(options.draftMode ? { draftMode: options.draftMode } : {}),
+    ...(options.onDraftModeChange ? { onDraftModeChange: options.onDraftModeChange } : {}),
   };
 }
 describe("Thread", () => {
@@ -255,5 +264,24 @@ describe("Thread", () => {
     expect(rendered.getByText("参数已生成")).toBeInTheDocument();
     rendered.rerender(<Thread {...props({ liveTools: [] })} />);
     expect(rendered.queryByTestId("preparing-tools")).toBeNull();
+  });
+  it("shows the draft regular/research mode selector and updates the hint", async () => {
+    const user = userEvent.setup();
+    const onDraftModeChange = vi.fn();
+    const rendered = render(
+      <Thread {...threadProps({ draftMode: "regular", onDraftModeChange })} />,
+    );
+    const group = rendered.getByRole("radiogroup", { name: "讨论模式" });
+    expect(group).toBeInTheDocument();
+    const regular = rendered.getByRole("radio", { name: /常规/ });
+    const research = rendered.getByRole("radio", { name: /调研/ });
+    expect(regular).toHaveAttribute("aria-checked", "true");
+    expect(research).toHaveAttribute("aria-checked", "false");
+    expect(rendered.getByText(/边说边查：/)).toBeInTheDocument();
+    await user.click(research);
+    expect(onDraftModeChange).toHaveBeenCalledWith("research");
+    rendered.rerender(<Thread {...threadProps({ draftMode: "research", onDraftModeChange })} />);
+    expect(rendered.getByRole("radio", { name: /调研/ })).toHaveAttribute("aria-checked", "true");
+    expect(rendered.getByText(/多路查证：/)).toBeInTheDocument();
   });
 });

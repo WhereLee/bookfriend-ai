@@ -1,6 +1,6 @@
 import { Menu as MenuIcon, MoreHorizontal, PanelRight, Square } from "lucide-react";
 
-import type { HealthPayload, SessionView } from "@/api/types";
+import type { HealthPayload, SessionMode, SessionView } from "@/api/types";
 import { Button } from "@/components/ui/Button";
 import {
   Menu,
@@ -14,9 +14,11 @@ import { Spinner } from "@/components/ui/Spinner";
 import type { ConnectionState } from "@/features/thread/useThread";
 import { cn } from "@/lib/cn";
 import {
+  SESSION_MODE_LABEL,
   TONE_TEXT_CLASS,
   connectionNotice,
   sessionFlags,
+  sessionModeOf,
   threadState,
   topbarStatus,
 } from "@/lib/sessionState";
@@ -25,6 +27,7 @@ export interface TopbarProps {
   sessionId: string | null;
   view: SessionView | null;
   sessionTitle?: string;
+  mode?: SessionMode;
   health: HealthPayload | null;
   healthError: string | null;
   connection: ConnectionState;
@@ -45,6 +48,7 @@ export function Topbar({
   sessionId,
   view,
   sessionTitle,
+  mode,
   health,
   healthError,
   connection,
@@ -62,6 +66,7 @@ export function Topbar({
 }: TopbarProps) {
   const modelConfigured = healthError ? null : health ? health.modelConfigured : null;
   const status = topbarStatus(view, modelConfigured);
+  const displayMode = mode ?? (view ? sessionModeOf(view) : undefined);
   const title = view?.title || sessionTitle || (sessionId ? "会话" : "新对话");
   const flags = sessionFlags(view, sessionId);
   const connectionDetail = connectionNotice(connection);
@@ -86,9 +91,19 @@ export function Topbar({
           <MenuIcon aria-hidden="true" className="size-4.5" />
         </IconButton>
         <div className="min-w-0 flex-1">
-          <h1 className="text-fg truncate text-[13.5px] font-medium sm:text-[14px]" title={title}>
-            {title}
-          </h1>
+          <div className="flex min-w-0 items-center gap-2">
+            <h1
+              className="text-fg min-w-0 truncate text-[13.5px] font-medium sm:text-[14px]"
+              title={title}
+            >
+              {title}
+            </h1>
+            {displayMode ? (
+              <span className="text-fg-subtle shrink-0 text-xs">
+                {SESSION_MODE_LABEL[displayMode]}
+              </span>
+            ) : null}
+          </div>
           {status || connectionDetail || flags.queuedInputCount > 0 ? (
             <div className="text-fg-subtle mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
               {status ? (

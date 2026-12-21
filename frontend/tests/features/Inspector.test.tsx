@@ -98,6 +98,18 @@ describe("Inspector and SubagentDialog", () => {
     await user.click(screen.getByRole("tab", { name: /任务/ }));
     expect(screen.getByText(/后台任务未启用/)).toBeInTheDocument();
   });
+  it("hides the subagent tab for regular-mode sessions", () => {
+    const rendered = render(
+      <StatefulInspector
+        {...inspectorProps({
+          view: makeView({ mode: "regular" }),
+          mode: "regular",
+        })}
+      />,
+    );
+    expect(rendered.queryByRole("tab", { name: /子代理/ })).toBeNull();
+    expect(rendered.getByRole("tab", { name: /任务/ })).toBeInTheDocument();
+  });
   it("shows health errors with retry; SubagentDialog loads/refreshes/closes and retries errors", async () => {
     const user = userEvent.setup();
     const onRetryHealth = vi.fn();

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowDown, ChevronUp, RefreshCw, WifiOff } from "lucide-react";
 
-import type { HealthPayload } from "@/api/types";
+import type { HealthPayload, SessionMode } from "@/api/types";
 import { ToolCard } from "@/components/tool/ToolCard";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
@@ -37,6 +37,8 @@ export interface ThreadProps {
   welcomeHeading?: string;
   welcomeDescription?: string;
   welcomeSuggestions?: readonly string[];
+  draftMode?: SessionMode;
+  onDraftModeChange?: (mode: SessionMode) => void;
 }
 
 function ThreadSkeleton() {
@@ -141,6 +143,8 @@ export function Thread({
   welcomeHeading,
   welcomeDescription,
   welcomeSuggestions,
+  draftMode,
+  onDraftModeChange,
 }: ThreadProps) {
   const { state, connection } = controller;
   const view = state.view;
@@ -228,6 +232,8 @@ export function Thread({
           heading={welcomeHeading}
           description={welcomeDescription}
           suggestions={welcomeSuggestions}
+          mode={draftMode}
+          onModeChange={onDraftModeChange}
         />
       </div>
     );

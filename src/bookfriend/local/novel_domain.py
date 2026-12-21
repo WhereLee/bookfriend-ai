@@ -15,6 +15,7 @@ from ..harness.tools import (
 from ..novel.errors import NovelError
 from ..novel.search import DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT
 from ..novel.service import NovelLibrary
+from .novel_mode import NOVEL_MODE_RESEARCH, session_novel_mode
 
 NOVEL_BOOK_METADATA_KEY = "bookId"
 DEFAULT_CHAPTER_PAGE_LIMIT = 200
@@ -76,6 +77,24 @@ NOVEL_BRIEF_DELEGATION_GUIDANCE = (
     "不要重复小说背景、书友准则或完整用户问题。\n"
     "- 需要派子代理时直接实际调用 subagent，不要先输出“我先拆成几条线并行查证”之类的说明再等待；"
     "可以等工具调用发出后再简短说明进展。"
+)
+
+NOVEL_RESEARCH_MODE_INTRO = (
+    "当前为调研模式：由你统筹子代理完成跨章节、多线索查证，最后由你亲自梳理回答。"
+)
+
+NOVEL_REGULAR_GUIDANCE = (
+    "常规讨论模式（边说边查）：\n"
+    "- 你直接和读者讨论这本书，自己使用 search_text/list_chapters/read_chapter 查证；"
+    "本会话不使用子代理，也不要等待子代理。\n"
+    "- 像陪读者一起翻书：先说明你在核对什么，或给出标明尚未核实的初步理解，"
+    "随后在同一回合直接调用工具查原文；每查到一处证据，就把确认、修正或新增的判断说出来，"
+    "再决定是否继续查。不要把查证全藏在一大段沉默之后，也不要只输出计划或承诺就结束回合。\n"
+    "- 初步判断要随查证推进：核对后明确确认或修正，不能把未核实的猜测当成事实。\n"
+    "- 继续遵守书友准则：事实、推断和评价给出章节号/行号依据；"
+    "区分文本明示、合理推断、评价；不编造原文或章节；文本没交代就直说。\n"
+    "- 按问题需要决定查多少：简单问题可以少查或直接回答；不要无目的逐章通读；"
+    "证据足够就收束成自然、连贯的回答。"
 )
 
 NOVEL_SUBAGENT_GUIDANCE = (
@@ -328,13 +347,17 @@ def _novel_context(
                     f"book_id={book['id']}），共 {book['chapterCount']} 章、"
                     f"{book['charCount']} 字。调用小说工具时省略 book_id 即默认使用这本书。"
                 )
+        mode = session_novel_mode(getattr(session, "header", None))
         if is_subagent:
             return f"{prefix}\n\n{NOVEL_BASE_GUIDANCE}\n\n{NOVEL_SUBAGENT_GUIDANCE}"
         heading = "你是“书友”：面对单本小说、和已经读完这本书的读者一起把问题想清楚的讨论伙伴。"
         parts = [prefix, heading, NOVEL_BASE_GUIDANCE]
-        if orchestration_enabled:
+        if mode == NOVEL_MODE_RESEARCH and orchestration_enabled:
+            parts.append(NOVEL_RESEARCH_MODE_INTRO)
             parts.append(NOVEL_ORCHESTRATION_GUIDANCE)
             parts.append(NOVEL_BRIEF_DELEGATION_GUIDANCE)
+        else:
+            parts.append(NOVEL_REGULAR_GUIDANCE)
         return "\n\n".join(parts)
 
     return render
@@ -708,6 +731,8 @@ __all__ = [
     "NOVEL_BOOK_METADATA_KEY",
     "NOVEL_BRIEF_DELEGATION_GUIDANCE",
     "NOVEL_ORCHESTRATION_GUIDANCE",
+    "NOVEL_REGULAR_GUIDANCE",
+    "NOVEL_RESEARCH_MODE_INTRO",
     "NOVEL_SUBAGENT_GUIDANCE",
     "create_novel_domain",
 ]

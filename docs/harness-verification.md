@@ -259,3 +259,11 @@ E2E 本地默认使用系统 Chrome；如使用 Playwright Chromium/CI 等价方
 - 实现：`LocalRuntime` 增加子代理摘要缓存（按 child 失效，`tool/call`/`tool/result` 等非摘要事件不失效）；列表快照 `resultText` 截断为 `SUBAGENT_RESULT_PREVIEW_CHARS=400` 预览，详情接口返回完整 `run.resultText`；`get_subagent` 复用已打开 child session 事件；前端 `subagent_event` 仅摘要相关事件触发父快照刷新。
 - 自动测试：`tests/test_local_orchestration.py::test_subagent_summary_cache_preview_and_full_detail`（预览长度/省略号、详情完整、缓存命中 0 次 child open、摘要事件失效后 1 次 open）；`frontend/tests/lib/stream.test.ts` 覆盖 `subagentSummaryChanged` 的摘要/非摘要事件分类；后端全量与前端 lint/typecheck/format/E2E 回归通过。
 - 实测数据：基于真实质量对比持久化数据（父会话 + 2 个子代理、子会话约 1MB/2200 事件），子代理结果文本由 `12754` 字符降为预览合计 `800` 字符；预热后连续 `get_session` 耗时 `0.05–0.15ms`，对子代理 JSONL 打开次数 `0`；完整结果通过 `GET /api/sessions/{id}/subagents/{child_id}` 仍完整可取。
+
+
+### A.6 书友常规/调研模式验证（2026-12-22）
+
+- 实现：`local/novel_mode.py`、`local/runtime.py`（metadata mode、view/list mode、regular tool_filter）、`local/server.py`（创建会话 mode 校验）、`local/novel_domain.py`（`NOVEL_REGULAR_GUIDANCE`、`NOVEL_RESEARCH_MODE_INTRO`，常规不含编排/委派指引，调研保留 B；无字数等硬限制）；前端 `Welcome` 草稿模式选择、`App` 创建会话带 mode、`ResearchActivity`/`SubagentDialog`/Inspector 子代理页签按模式隐藏、Sidebar/Topbar 模式标签。
+- 自动测试：后端 `tests/test_novel_modes.py`（mode 规范化/旧数据、API 默认 regular/持久化/非法 400、prompt 与工具暴露、regular 文本+直接工具交替流程无子代理）；现有编排测试显示 `mode="research"`；前端 Vitest 模式选择器/API/sessionState/Topbar/Inspector；后端全量 `113 passed`，ruff/compileall 通过。
+- 浏览器 E2E：`frontend/e2e/novel-mode.spec.ts` 真实浏览器 + fixture：首屏草稿默认常规，发送后 view.mode=regular、无 `research-activity`、刷新与模式标签保持；新对话选择调研后 `POST /api/sessions` 带 mode=research、codex/fixture 子代理产生 `research-activity`，页面与侧栏显示调研；`tool-progress.spec.ts` 回归通过。
+- 说明：旧无 mode 会话读取为 research；常规模式隐藏 subagent/job 工具，调研模式保持现有 A/B/C 行为。

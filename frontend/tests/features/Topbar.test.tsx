@@ -34,6 +34,7 @@ describe("Topbar", () => {
     const { props, rerender } = setup();
     expect(screen.getByRole("heading", { name: "会话标题" })).toBeInTheDocument();
     expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByText("调研")).toBeInTheDocument();
     expect(document.querySelector(".topbar")).toHaveAttribute("data-thread-state", "idle");
     expect(screen.queryByRole("button", { name: "停止生成" })).toBeNull();
     rerender(<Topbar {...props} view={makeView({ status: "running", busy: true })} />);

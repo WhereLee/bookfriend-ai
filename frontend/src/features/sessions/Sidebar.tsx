@@ -20,7 +20,13 @@ import { IconButton } from "@/components/ui/IconButton";
 import { Spinner } from "@/components/ui/Spinner";
 import { cn } from "@/lib/cn";
 import { formatSessionTime, groupSessionsByDay } from "@/lib/format";
-import { SESSION_PHASE_LABEL, sessionSummaryStatus, sidebarHealthStatus } from "@/lib/sessionState";
+import {
+  SESSION_MODE_LABEL,
+  SESSION_PHASE_LABEL,
+  sessionModeOf,
+  sessionSummaryStatus,
+  sidebarHealthStatus,
+} from "@/lib/sessionState";
 
 export interface SidebarProps {
   sessions: SessionSummary[];
@@ -106,6 +112,7 @@ function SessionRow({
           {session.title || "新对话"}
         </span>
         <span className="session-meta text-fg-subtle mt-1 flex min-w-0 items-center gap-1.5 text-xs">
+          <span className="shrink-0">{SESSION_MODE_LABEL[sessionModeOf(session)]}</span>
           {status.running ? (
             <span className="text-info inline-flex shrink-0 items-center gap-1">
               <span className="status-dot" data-pulse="true" aria-hidden="true" />

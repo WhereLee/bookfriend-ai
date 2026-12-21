@@ -1,7 +1,31 @@
-import type { HealthPayload, PendingInput, SessionSummary, SessionView } from "@/api/types";
+import type {
+  HealthPayload,
+  PendingInput,
+  SessionMode,
+  SessionSummary,
+  SessionView,
+} from "@/api/types";
 import type { ConnectionState } from "@/features/thread/useThread";
 
 const EMPTY_PENDING_INPUTS: PendingInput[] = [];
+
+export const SESSION_MODE_LABEL: Record<SessionMode, string> = {
+  regular: "常规",
+  research: "调研",
+};
+
+export const SESSION_MODE_OPTIONS: ReadonlyArray<{
+  value: SessionMode;
+  label: string;
+  summary: string;
+}> = [
+  { value: "regular", label: "常规", summary: "边说边查" },
+  { value: "research", label: "调研", summary: "多路查证" },
+];
+
+export function sessionModeOf(value: { mode?: string | null } | null | undefined): SessionMode {
+  return value?.mode === "regular" ? "regular" : "research";
+}
 
 export type Tone = "neutral" | "accent" | "success" | "warning" | "danger" | "info";
 
@@ -124,7 +148,8 @@ export function isThreadStreaming(state: {
 }
 
 function hasRunningSubagent(view: SessionView | null): boolean {
-  return (view?.subagents?.subagents ?? []).some((child) => child.status === "running");
+  if (!view || sessionModeOf(view) === "regular") return false;
+  return (view.subagents?.subagents ?? []).some((child) => child.status === "running");
 }
 
 // Topbar / data-thread-state priority: 待恢复 → 等待审批 → 生成中 → 查证中 → 压缩中 → 空闲.

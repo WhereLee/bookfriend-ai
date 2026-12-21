@@ -37,6 +37,7 @@ from .novel_api import (
     create_novel_router,
 )
 from .novel_domain import create_novel_domain
+from .novel_mode import DEFAULT_NOVEL_MODE, normalize_novel_mode
 from .runtime import LocalRuntime, view_derived_fields
 
 WEB_DIR = Path(__file__).with_name("web")
@@ -45,6 +46,7 @@ WEB_DIR = Path(__file__).with_name("web")
 class CreateSessionRequest(BaseModel):
     title: str = ""
     bookId: str | None = None
+    mode: str | None = None
 
 
 class SendMessageRequest(BaseModel):
@@ -388,7 +390,13 @@ def create_app(
                         raise LocalError(exc.message, code="BOOK_NOT_FOUND") from exc
                     raise LocalValidationError(exc.message) from exc
                 book_id = raw
-        return runtime.create_session(title, book_id=book_id)
+        mode = DEFAULT_NOVEL_MODE
+        if body is not None and body.mode is not None and body.mode.strip():
+            normalized_mode = normalize_novel_mode(body.mode)
+            if normalized_mode is None:
+                raise LocalValidationError("mode must be regular or research")
+            mode = normalized_mode
+        return runtime.create_session(title, book_id=book_id, mode=mode)
 
     @app.get("/api/sessions/{session_id}")
     def get_session(session_id: str) -> dict:

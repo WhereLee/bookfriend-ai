@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 
 import { api, toApiError } from "@/api/client";
+import type { SessionMode } from "@/api/types";
 import { listNovelBooks, type NovelBook } from "@/api/novel";
 import { ConfirmDialog } from "@/components/ui/AlertDialog";
 import { Button } from "@/components/ui/Button";
@@ -30,6 +31,7 @@ import {
   hasSessionActivity,
   manualCompactDisabledReason,
   sessionFlags,
+  sessionModeOf,
 } from "@/lib/sessionState";
 import { draftKey, readBoolean, writeStorage } from "@/lib/storage";
 
@@ -162,6 +164,7 @@ export function App() {
 
   const [bookId, setBookId] = useState<string | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [draftMode, setDraftMode] = useState<SessionMode>("regular");
   const [routeReady, setRouteReady] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(
@@ -203,6 +206,9 @@ export function App() {
   const sessionsError =
     sessionsQuery.isError && !sessionsQuery.data ? toApiError(sessionsQuery.error).message : null;
   const activeSummary = sessions.find((session) => session.id === activeSessionId) ?? null;
+  const activeMode: SessionMode = activeSessionId
+    ? sessionModeOf(view ?? activeSummary)
+    : draftMode;
 
   useEffect(() => {
     activeSessionIdRef.current = activeSessionId;
@@ -448,6 +454,7 @@ export function App() {
       const target = matching[0]?.id ?? null;
       setBookId(book.id);
       setActiveSessionId(target);
+      setDraftMode("regular");
       writeNovelBookToUrl(book.id);
       writeHash(target);
       setSubagentTarget(null);
@@ -460,6 +467,7 @@ export function App() {
   const returnToShelf = useCallback(() => {
     setBookId(null);
     setActiveSessionId(null);
+    setDraftMode("regular");
     setSubagentTarget(null);
     setSidebarOpen(false);
     writeNovelBookToUrl(null);
@@ -487,6 +495,7 @@ export function App() {
       return;
     }
     setActiveSessionId(null);
+    setDraftMode("regular");
     writeHash(null);
     setSubagentTarget(null);
     setScrollRequest((current) => current + 1);
@@ -576,7 +585,10 @@ export function App() {
         if (sendingTargets.has(DRAFT_SEND_KEY)) return;
         setSendingTargets((current) => addSendTarget(current, DRAFT_SEND_KEY));
         try {
-          const created = await api.createSession("", { bookId: targetBookId });
+          const created = await api.createSession("", {
+            bookId: targetBookId,
+            mode: draftMode,
+          });
           if (activeSessionIdRef.current !== null || bookIdRef.current !== targetBookId) {
             // The user navigated away while the session was being created: keep the
             // text on the new session's draft instead of hijacking navigation or
@@ -675,6 +687,7 @@ export function App() {
       controller.state.loadError,
       controller.state.loading,
       controller.state.view,
+      draftMode,
       draft,
       modelConfigured,
       pushToast,
@@ -822,6 +835,7 @@ export function App() {
           <Topbar
             sessionId={activeSessionId}
             view={view}
+            mode={activeSessionId ? activeMode : undefined}
             sessionTitle={
               activeSummary?.title || (activeSessionId && !view ? "加载中…" : undefined)
             }
@@ -864,8 +878,14 @@ export function App() {
             onSuggestion={handleSuggestion}
             onStartNewChat={handleNewChat}
             scrollRequest={scrollRequest}
-            welcomeDescription={`围绕《${activeBook.title}》提问，书友会回到原文里找依据。`}
+            welcomeDescription={
+              draftMode === "regular"
+                ? `围绕《${activeBook.title}》提问，书友会边聊边翻原文，查到一处说一处。`
+                : `把《${activeBook.title}》里需要跨章节对照的问题交给调研模式：多路查证后再梳理回答。`
+            }
             welcomeSuggestions={NOVEL_WELCOME_SUGGESTIONS}
+            draftMode={draftMode}
+            onDraftModeChange={setDraftMode}
           />
           <ApprovalTray
             approvals={view?.pendingApprovals ?? []}
@@ -883,11 +903,13 @@ export function App() {
               void controller.resume();
             }}
           />
-          <ResearchActivity
-            key={activeSessionId ?? "draft"}
-            subagents={view?.subagents.subagents ?? []}
-            onOpenSubagent={setSubagentTarget}
-          />
+          {activeMode === "research" ? (
+            <ResearchActivity
+              key={activeSessionId ?? "draft"}
+              subagents={view?.subagents.subagents ?? []}
+              onOpenSubagent={setSubagentTarget}
+            />
+          ) : null}
           <Composer
             value={draft.value}
             onChange={draft.setValue}
@@ -909,6 +931,7 @@ export function App() {
           open={inspectorOpen}
           isWide={isWide}
           view={view}
+          mode={activeMode}
           health={health}
           healthLoading={healthLoading}
           healthError={healthError}
@@ -924,7 +947,7 @@ export function App() {
         />
 
         <SubagentDialog
-          parentSessionId={activeSessionId}
+          parentSessionId={activeMode === "research" ? activeSessionId : null}
           childId={subagentTarget}
           onClose={() => setSubagentTarget(null)}
         />
