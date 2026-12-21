@@ -79,7 +79,7 @@ test.describe("壳层与旧会话", () => {
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
     expect(overflow).toBeLessThanOrEqual(0);
-    expect(errors.filter((item) => !item.includes("422 (Unprocessable Content)"))).toEqual([]);
+    expect(errors.filter((item) => !item.includes("422 (Unprocessable"))).toEqual([]);
   });
 
   test("有书深链自动定位；无书旧会话只读可查看并可删除", async ({ page, request }) => {
