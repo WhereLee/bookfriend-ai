@@ -1,7 +1,13 @@
 import { useState, type ReactNode } from "react";
 import { RefreshCw, Square, X } from "lucide-react";
 
-import type { HealthPayload, JobSummary, SessionView, SubagentSummary } from "@/api/types";
+import type {
+  HealthPayload,
+  JobSummary,
+  ModelRouteInfo,
+  SessionView,
+  SubagentSummary,
+} from "@/api/types";
 import { ConfirmDialog } from "@/components/ui/AlertDialog";
 import { Button } from "@/components/ui/Button";
 import { CopyButton } from "@/components/ui/CopyButton";
@@ -42,6 +48,8 @@ export interface InspectorPanelProps {
   healthLoading: boolean;
   healthError: string | null;
   onRetryHealth: () => void;
+  onSelectModel?: (route: ModelRouteInfo) => void;
+  modelSwitchBusy?: boolean;
   connection: ConnectionState;
   sessionId: string | null;
   activeTab: InspectorTab;
@@ -109,12 +117,22 @@ function EmptyHint({ children }: { children: ReactNode }) {
   return <p className="text-fg-subtle text-xs leading-5">{children}</p>;
 }
 
+function isActiveModelRoute(health: HealthPayload, route: ModelRouteInfo): boolean {
+  return (
+    health.provider === route.provider &&
+    health.model === route.model &&
+    health.protocol === route.protocol
+  );
+}
+
 function OverviewTab({
   view,
   health,
   healthLoading,
   healthError,
   onRetryHealth,
+  onSelectModel,
+  modelSwitchBusy = false,
   connection,
   sessionId,
   subagentsEnabled = true,
@@ -125,6 +143,8 @@ function OverviewTab({
   | "healthLoading"
   | "healthError"
   | "onRetryHealth"
+  | "onSelectModel"
+  | "modelSwitchBusy"
   | "connection"
   | "sessionId"
   | "subagentsEnabled"
@@ -167,22 +187,59 @@ function OverviewTab({
           <div>
             {health.routes.length ? (
               <div className="mb-2 space-y-2">
-                {health.routes.map((route, index) => (
-                  <div key={`${route.provider}:${route.model}:${index}`}>
-                    <div className="flex items-center gap-2">
-                      <span className="text-fg-subtle w-7 shrink-0 text-xs">
-                        {index === 0 ? "主" : "备用"}
-                      </span>
-                      <span className="text-fg min-w-0 truncate font-mono text-xs">
-                        {route.provider} / {route.model}
-                      </span>
+                {health.routes.map((route, index) => {
+                  const active = isActiveModelRoute(health, route);
+                  const running = Boolean(view?.busy) || view?.status === "running";
+                  const disabled = active || modelSwitchBusy || running;
+                  const actionLabel = active
+                    ? "使用中"
+                    : modelSwitchBusy
+                      ? "切换中…"
+                      : running
+                        ? "运行中"
+                        : "切换";
+                  return (
+                    <div key={`${route.provider}:${route.model}:${index}`}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!disabled) onSelectModel?.(route);
+                        }}
+                        disabled={disabled}
+                        aria-pressed={active}
+                        aria-label={
+                          active
+                            ? `当前模型 ${route.provider} / ${route.model}`
+                            : `切换模型到 ${route.provider} / ${route.model}`
+                        }
+                        title={!active && running ? "当前会话运行中，无法切换模型" : undefined}
+                        className={cn(
+                          "focus-visible:ring-accent flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none",
+                          active
+                            ? "bg-surface-strong text-fg"
+                            : "text-fg-muted hover:bg-surface-hover hover:text-fg disabled:hover:text-fg-muted disabled:cursor-not-allowed disabled:hover:bg-transparent",
+                        )}
+                      >
+                        <span className="text-fg-subtle w-8 shrink-0 text-xs">
+                          {active ? "当前" : "备用"}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate font-mono text-xs">
+                          {route.provider} / {route.model}
+                        </span>
+                        <span className="text-fg-subtle shrink-0 text-xs">{actionLabel}</span>
+                      </button>
+                      <div className="text-fg-subtle mt-0.5 pl-9 text-xs">
+                        {route.protocol} · 窗口 {formatNumber(route.contextWindow ?? undefined)} ·
+                        输出 {formatNumber(route.maxOutputTokens ?? undefined)}
+                      </div>
                     </div>
-                    <div className="text-fg-subtle mt-0.5 pl-9 text-xs">
-                      {route.protocol} · 窗口 {formatNumber(route.contextWindow ?? undefined)} ·
-                      输出 {formatNumber(route.maxOutputTokens ?? undefined)}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
+                {health.routes.length > 1 ? (
+                  <p className="text-fg-subtle pt-0.5 text-xs leading-5">
+                    切换后新请求优先使用所选模型，其余路由保留为失败回退。
+                  </p>
+                ) : null}
               </div>
             ) : (
               <EmptyHint>尚未配置模型路由。</EmptyHint>
@@ -680,6 +737,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
             healthLoading={props.healthLoading}
             healthError={props.healthError}
             onRetryHealth={props.onRetryHealth}
+            onSelectModel={props.onSelectModel}
+            modelSwitchBusy={props.modelSwitchBusy}
             connection={props.connection}
             sessionId={props.sessionId}
             subagentsEnabled={subagentsEnabled}

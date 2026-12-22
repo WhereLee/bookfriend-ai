@@ -134,6 +134,20 @@ test.describe("质量门禁：主题、长标题、移动端与 axe", () => {
     expect(await page.locator("article.message .brand-mark").count()).toBe(0);
     await expectNoSeriousAxe(page); // 5 对话（深色）
 
+    await page.getByRole("button", { name: "打开运行状态" }).click();
+    const modelInspector = page.getByTestId("inspector-panel");
+    await expect(
+      modelInspector.getByRole("button", { name: "当前模型 fixture / fixture-markdown" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await modelInspector
+      .getByRole("button", { name: "切换模型到 fixture-alt / fixture-backup" })
+      .click();
+    await expect(
+      modelInspector.getByRole("button", { name: "当前模型 fixture-alt / fixture-backup" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await modelInspector.getByRole("button", { name: "关闭运行状态" }).click();
+    await expect(modelInspector).toHaveCount(0);
+
     await page.getByRole("button", { name: "切换到浅色主题" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     const codeBackground = await page

@@ -132,6 +132,12 @@ def _default_pre_execute(execution: Any) -> PreToolDecision:
     return PreToolDecision("ask")
 
 
+@dataclass(frozen=True)
+class _ModelRouteChoice:
+    endpoint: ModelEndpoint
+    route: Route
+
+
 @dataclass
 class _SessionState:
     handle: JsonlSessionHandle
@@ -151,6 +157,7 @@ class _SessionState:
     view_usage: dict[str, Any] | None = None
     view_draft: dict[str, Any] | None = None
     published_event_count: int = 0
+    route_plan: RoutePlan | None = None
 
 
 def _build_adapter(
@@ -471,6 +478,11 @@ class LocalRuntime:
                 self.circuit_breaker,
                 self.model_configured,
             ) = _build_llm(self.settings)
+        self._base_route_plan = self.route_plan
+        self._model_choices = self._build_model_choices()
+        self._active_model_index = 0
+        if self._model_choices:
+            self._load_model_selection()
         self.tools = tools or ToolRegistry()
         output_budget = self.settings.tool_output_max_tokens
         if output_budget is None and self._effective is not None:
@@ -717,6 +729,198 @@ class LocalRuntime:
             state = self._states.get(getattr(agent, "id", None))
             return state is not None and state.agent is agent
 
+    def _build_model_choices(self) -> list[_ModelRouteChoice]:
+        if self._base_route_plan is None:
+            return []
+        endpoints = list(self.settings.configured_endpoints())
+        routes = list(self._base_route_plan.routes)
+        choices: list[_ModelRouteChoice] = []
+        used: set[int] = set()
+        for index, endpoint in enumerate(endpoints):
+            try:
+                route_id = protocol_route_id(
+                    endpoint.provider, normalize_protocol(endpoint.protocol)
+                )
+            except ValueError:
+                route_id = endpoint.provider
+            match: Route | None = None
+            for provider in (route_id, endpoint.provider):
+                for route in routes:
+                    if (
+                        id(route) not in used
+                        and route.provider == provider
+                        and route.model == endpoint.model
+                    ):
+                        match = route
+                        break
+                if match is not None:
+                    break
+            if (
+                match is None
+                and index < len(routes)
+                and id(routes[index]) not in used
+                and routes[index].model == endpoint.model
+            ):
+                match = routes[index]
+            if match is not None:
+                used.add(id(match))
+                choices.append(_ModelRouteChoice(endpoint=endpoint, route=match))
+        return choices
+
+    def _route_plan_for_choice(self, index: int) -> RoutePlan:
+        assert self._base_route_plan is not None
+        selected = self._model_choices[index].route
+        key = (selected.provider, selected.model)
+        routes = [selected] + [
+            route
+            for route in self._base_route_plan.routes
+            if (route.provider, route.model) != key
+        ]
+        return RoutePlan(
+            routes=tuple(routes),
+            allow_fallback_codes=self._base_route_plan.allow_fallback_codes,
+        )
+
+    def _match_model_choice(
+        self,
+        provider: str,
+        model: str,
+        protocol: str | None,
+    ) -> int | None:
+        normalized: str | None = None
+        if protocol is not None:
+            try:
+                normalized = normalize_protocol(protocol)
+            except ValueError:
+                return None
+        for index, choice in enumerate(self._model_choices):
+            endpoint = choice.endpoint
+            if endpoint.provider != provider or endpoint.model != model:
+                continue
+            if normalized is not None:
+                try:
+                    if normalize_protocol(endpoint.protocol) != normalized:
+                        continue
+                except ValueError:
+                    return None
+            return index
+        return None
+
+    def _model_selection_path(self) -> Path:
+        return self._data_dir / "model-selection.json"
+
+    def _load_model_selection(self) -> None:
+        try:
+            payload = json.loads(
+                self._model_selection_path().read_text(encoding="utf-8")
+            )
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            return
+        if not isinstance(payload, dict):
+            return
+        provider = payload.get("provider")
+        model = payload.get("model")
+        protocol = payload.get("protocol")
+        if not all(
+            isinstance(value, str) and value
+            for value in (provider, model, protocol)
+        ):
+            return
+        index = self._match_model_choice(provider, model, protocol)
+        if index is None:
+            return
+        self._active_model_index = index
+        self.route_plan = self._route_plan_for_choice(index)
+
+    def _persist_model_selection(self, endpoint: ModelEndpoint) -> None:
+        target = self._model_selection_path()
+        temp = target.with_name(
+            f".{target.name}.{uuid.uuid4().hex[:8]}.tmp"
+        )
+        try:
+            self._data_dir.mkdir(parents=True, exist_ok=True)
+            temp.write_text(
+                json.dumps(
+                    {
+                        "provider": endpoint.provider,
+                        "model": endpoint.model,
+                        "protocol": endpoint.protocol,
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            os.replace(temp, target)
+        except OSError:
+            log.warning("failed to persist model selection", exc_info=True)
+            try:
+                temp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    def select_model(
+        self,
+        provider: str,
+        model: str,
+        protocol: str | None = None,
+    ) -> ModelEndpoint:
+        with self._lifecycle:
+            if not self.model_configured or not self._model_choices:
+                raise ModelNotConfiguredError("model is not configured")
+            target_index = self._match_model_choice(provider, model, protocol)
+            if target_index is None:
+                label = f"{provider}/{model}"
+                if protocol:
+                    label += f" ({protocol})"
+                raise LocalValidationError(
+                    f"model route is not configured: {label}"
+                )
+            if target_index == self._active_model_index:
+                return self._model_choices[target_index].endpoint
+            new_plan = self._route_plan_for_choice(target_index)
+            if self.subagents is not None:
+                self.subagents.set_route_plan(new_plan)
+            with self._lock:
+                self._active_model_index = target_index
+                self.route_plan = new_plan
+                for state in self._states.values():
+                    self._sync_state_route(state, new_plan)
+            endpoint = self._model_choices[target_index].endpoint
+            self._persist_model_selection(endpoint)
+            return endpoint
+
+    def _sync_state_route(
+        self,
+        state: _SessionState,
+        route_plan: RoutePlan,
+    ) -> None:
+        agent = state.agent
+        if agent is None or agent.busy:
+            return
+        if state.route_plan is route_plan and agent.options.route_plan is route_plan:
+            return
+        if agent.options.route_plan is not route_plan:
+            agent.set_route_plan(route_plan)
+        if state.loop is not None:
+            state.loop.compaction = (
+                self._compaction(
+                    route_plan.routes[0],
+                    state.meter,
+                    route_plan=route_plan,
+                )
+                if state.meter is not None
+                else None
+            )
+        state.route_plan = route_plan
+        state.context_key = None
+        state.view_seq = -1
+
+    @property
+    def active_endpoint(self) -> ModelEndpoint:
+        if self._model_choices:
+            return self._model_choices[self._active_model_index].endpoint
+        return self.settings.primary
+
     @property
     def context_window(self) -> int | None:
         if self._effective is not None:
@@ -784,6 +988,9 @@ class LocalRuntime:
                     state.handle.session.flush()
                 except Exception:
                     log.warning("failed to flush session %s", session_id, exc_info=True)
+                plan = self.route_plan
+                if plan is not None:
+                    self._sync_state_route(state, plan)
         with self._lock:
             state = self._states.get(session_id)
             if state is not None:
@@ -849,7 +1056,11 @@ class LocalRuntime:
             self._write_session_index(session)
 
     def _compaction(
-        self, route: Route, meter: TokenMeter
+        self,
+        route: Route,
+        meter: TokenMeter,
+        *,
+        route_plan: RoutePlan | None = None,
     ) -> BasicCompactionEngine | None:
         settings = self.settings
         if not settings.compact_enabled or self.llm is None:
@@ -857,7 +1068,8 @@ class LocalRuntime:
         profile = self._effective
         if profile is None:
             return None
-        assert self.route_plan is not None
+        plan = route_plan if route_plan is not None else self.route_plan
+        assert plan is not None
         spec = CompactSpec(
             context_window=profile.context_window,
             reserved_completion=profile.context_window - profile.usable_window,
@@ -880,7 +1092,7 @@ class LocalRuntime:
             max_input_tokens=max(
                 1, profile.context_window - profile.summary_max_tokens
             ),
-            route_plan=self.route_plan,
+            route_plan=plan,
             circuit_breaker=self.circuit_breaker,
         )
         return BasicCompactionEngine(
@@ -909,6 +1121,7 @@ class LocalRuntime:
                 unsubscribe=unsubscribe,
                 live_text=_partial_text(handle.session),
                 published_event_count=handle.session.seq,
+                route_plan=self.route_plan,
             )
         route = self.route_plan.routes[0]
         meter = TokenMeter()
@@ -960,6 +1173,7 @@ class LocalRuntime:
             unsubscribe=unsubscribe,
             live_text=_partial_text(handle.session),
             published_event_count=handle.session.seq,
+            route_plan=self.route_plan,
         )
 
     def _reject_subagent_session(self, header: SessionHeader | None) -> None:

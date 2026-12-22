@@ -9,7 +9,7 @@ import {
   type NovelSessionSummary,
   type NovelSessionView,
 } from "@/api/novel";
-import type { SessionSummary } from "@/api/types";
+import type { ModelRouteInfo, SessionSummary } from "@/api/types";
 import { useToast } from "@/components/ui/Toast";
 import { BookshelfPage } from "@/features/novel/BookshelfPage";
 import { NovelModeSelector } from "@/features/novel/NovelModeSelector";
@@ -147,6 +147,7 @@ export function NovelApp() {
   const [pendingSend, setPendingSend] = useState<PendingSend | null>(null);
   const [subagentTarget, setSubagentTarget] = useState<string | null>(null);
   const [scrollRequest, setScrollRequest] = useState(0);
+  const [modelSwitchBusy, setModelSwitchBusy] = useState(false);
   const activeSessionIdRef = useRef<string | null>(activeSessionId);
   const bookIdRef = useRef<string | null>(bookId);
   const navigationEpochRef = useRef(0);
@@ -715,6 +716,39 @@ export function NovelApp() {
     void healthQuery.refetch();
   }, [healthQuery]);
 
+  const handleSelectModel = useCallback(
+    async (route: ModelRouteInfo) => {
+      if (modelSwitchBusy) return;
+      setModelSwitchBusy(true);
+      try {
+        const updated = await api.selectModel(route);
+        queryClient.setQueryData(["health"], updated);
+        pushToast({
+          tone: "success",
+          message: `已切换到 ${route.provider} / ${route.model}。`,
+          dedupeKey: "model-switched",
+        });
+      } catch (error) {
+        const apiError = toApiError(error);
+        pushToast({
+          tone: "error",
+          title: "切换模型失败",
+          message: apiError.message,
+          detail: [
+            apiError.code,
+            apiError.retryable ? "可重试" : "",
+            apiError.status ? `HTTP ${apiError.status}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        });
+      } finally {
+        setModelSwitchBusy(false);
+      }
+    },
+    [modelSwitchBusy, pushToast, queryClient],
+  );
+
   const refreshSessions = useCallback(() => {
     void sessionsQuery.refetch();
   }, [sessionsQuery]);
@@ -782,6 +816,10 @@ export function NovelApp() {
       healthLoading={healthLoading}
       healthError={healthError}
       onRetryHealth={retryHealth}
+      onSelectModel={(route) => {
+        void handleSelectModel(route);
+      }}
+      modelSwitchBusy={modelSwitchBusy}
       controller={controller}
       draftValue={draft.value}
       onDraftChange={draft.setValue}

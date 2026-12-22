@@ -33,6 +33,7 @@ describe("api client", () => {
     await api.getSubagent("s 1", "c/1");
     await api.deleteSession("s 1");
     await api.createSession("", { metadata: { bookId: "book 1", mode: "research" } });
+    await api.selectModel({ provider: "q", model: "m2", protocol: "chat_completions" });
     const calls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>;
     expect(calls[0]?.[0]).toBe("/api/sessions/s%201/approvals/apr%2Fx");
     expect(calls[0]?.[1]).toMatchObject({ method: "POST", body: '{"decision":"allow"}' });
@@ -44,6 +45,11 @@ describe("api client", () => {
     expect(JSON.parse(String(calls[4]?.[1].body))).toEqual({
       title: "",
       metadata: { bookId: "book 1", mode: "research" },
+    });
+    expect(calls[5]?.[0]).toBe("/api/model");
+    expect(calls[5]?.[1]).toMatchObject({
+      method: "PUT",
+      body: '{"provider":"q","model":"m2","protocol":"chat_completions"}',
     });
   });
   it("normalizes structured envelopes, text fallback, network failures and invalid JSON", async () => {

@@ -5,6 +5,7 @@ import type {
   CompactResult,
   HealthPayload,
   KillJobResult,
+  ModelRouteInfo,
   ResolveApprovalResult,
   ResumeResult,
   SendMessageResult,
@@ -170,6 +171,12 @@ function sessionPath(sessionId: string, suffix = ""): string {
 
 export const api = {
   health: (signal?: AbortSignal) => apiRequest<HealthPayload>("/api/health", { signal }),
+
+  selectModel: (route: Pick<ModelRouteInfo, "provider" | "model" | "protocol">) =>
+    apiRequest<HealthPayload>("/api/model", {
+      method: "PUT",
+      body: route,
+    }),
 
   listSessions: (signal?: AbortSignal) =>
     apiRequest<SessionsPayload>("/api/sessions", { signal }).then(

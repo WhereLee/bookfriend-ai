@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,6 +11,7 @@ from bookfriend.local.runtime import LocalRuntime, view_derived_fields
 from bookfriend.local.server import create_app
 
 from support.local import make_runtime, wait_view
+from support.loopback import Action, Provider, loopback_endpoint, loopback_runtime
 from support.scripted import text_script
 
 BASE = "http://127.0.0.1:8000"
@@ -53,6 +55,11 @@ def test_health_view_profile_fallbacks_for_unconfigured_and_configured(tmp_path:
             assert body["compactEnabled"] is False and body["compactThresholdTokens"] is None
             assert body["routes"] == []
             assert str(tmp_path) not in health.text and "test-key" not in health.text
+            unconfigured_switch = client.put(
+                "/api/model", json={"provider": "p", "model": "m"}
+            )
+            assert unconfigured_switch.status_code == 503
+            assert unconfigured_switch.json()["error"]["code"] == "MODEL_NOT_CONFIGURED"
     finally:
         unconfigured.close()
 
@@ -116,6 +123,135 @@ def test_session_view_derives_once_and_agrees_with_list_and_health(tmp_path: Pat
                 assert repeat[key] == view[key], key
     finally:
         runtime.close()
+
+
+def test_manual_model_switch_rewires_session_falls_back_and_persists(tmp_path: Path) -> None:
+    primary = Provider([Action.text("primary recovered")])
+    fallback = Provider([Action.text("fallback ok"), Action.error(500, "fallback down")])
+    runtime = loopback_runtime(
+        tmp_path,
+        loopback_endpoint(primary.url),
+        fallback=loopback_endpoint(fallback.url, provider="q", model="m2"),
+    )
+    try:
+        with TestClient(create_app(runtime), base_url=BASE) as client:
+            session_id = client.post("/api/sessions", json={}).json()["id"]
+            initial = client.get("/api/health").json()
+            assert (initial["provider"], initial["model"]) == ("p", "m")
+            assert [(item["provider"], item["model"]) for item in initial["routes"]] == [
+                ("p", "m"),
+                ("q", "m2"),
+            ]
+            switched = client.put(
+                "/api/model",
+                json={"provider": "q", "model": "m2", "protocol": "chat_completions"},
+            )
+            assert switched.status_code == 200
+            body = switched.json()
+            assert (body["provider"], body["model"], body["protocol"]) == (
+                "q",
+                "m2",
+                "chat_completions",
+            )
+            invalid = client.put(
+                "/api/model", json={"provider": "missing", "model": "m"}
+            )
+            assert invalid.status_code == 400
+            assert invalid.json()["error"]["code"] == "INVALID_REQUEST"
+            assert client.put("/api/model", json={"provider": "q"}).status_code == 400
+            assert client.post(
+                f"/api/sessions/{session_id}/messages", json={"text": "first"}
+            ).status_code == 202
+            first = wait_view(
+                runtime,
+                session_id,
+                lambda item: item["status"] == "idle"
+                and any(m.get("role") == "assistant" for m in item["messages"]),
+            )
+            assert first["messages"][-1]["content"][0]["text"] == "fallback ok"
+            assert primary.requests == [] and len(fallback.requests) == 1
+            assert client.post(
+                f"/api/sessions/{session_id}/messages", json={"text": "second"}
+            ).status_code == 202
+            second = wait_view(
+                runtime,
+                session_id,
+                lambda item: item["status"] == "idle"
+                and len(
+                    [m for m in item["messages"] if m.get("role") == "assistant"]
+                )
+                == 2,
+            )
+            assert second["messages"][-1]["content"][0]["text"] == "primary recovered"
+            assert len(primary.requests) == 1 and len(fallback.requests) == 2
+            selection = (tmp_path / "model-selection.json").read_text(
+                encoding="utf-8"
+            )
+            assert '"provider": "q"' in selection and "p-key" not in selection
+    finally:
+        runtime.close()
+        primary.close()
+        fallback.close()
+    restored = loopback_runtime(
+        tmp_path,
+        loopback_endpoint("http://127.0.0.1:9/v1"),
+        fallback=loopback_endpoint(
+            "http://127.0.0.1:9/v1", provider="q", model="m2"
+        ),
+    )
+    try:
+        assert restored.active_endpoint.provider == "q"
+        assert restored.route_plan is not None
+        assert restored.route_plan.routes[0].model == "m2"
+    finally:
+        restored.close()
+
+
+def test_manual_model_switch_defers_until_running_turn_completes(tmp_path: Path) -> None:
+    hold = threading.Event()
+    primary = Provider([Action.held("streaming", hold)])
+    fallback = Provider([Action.text("fallback next")])
+    runtime = loopback_runtime(
+        tmp_path,
+        loopback_endpoint(primary.url, max_retries=0),
+        fallback=loopback_endpoint(fallback.url, provider="q", model="m2"),
+    )
+    try:
+        with TestClient(create_app(runtime), base_url=BASE) as client:
+            session_id = client.post("/api/sessions", json={}).json()["id"]
+            assert client.post(
+                f"/api/sessions/{session_id}/messages", json={"text": "hello"}
+            ).status_code == 202
+            wait_view(
+                runtime,
+                session_id,
+                lambda item: item["status"] == "running"
+                and item["liveText"] == "streaming",
+            )
+            switched = client.put(
+                "/api/model",
+                json={"provider": "q", "model": "m2", "protocol": "chat_completions"},
+            )
+            assert switched.status_code == 200
+            assert switched.json()["provider"] == "q"
+            hold.set()
+            wait_view(runtime, session_id, lambda item: item["status"] == "idle")
+            assert client.post(
+                f"/api/sessions/{session_id}/messages", json={"text": "second"}
+            ).status_code == 202
+            second = wait_view(
+                runtime,
+                session_id,
+                lambda item: item["status"] == "idle"
+                and any(m.get("role") == "assistant" for m in item["messages"]),
+            )
+            assert second["messages"][-1]["content"][0]["text"] == "fallback next"
+            assert len(primary.requests) == 1 and len(fallback.requests) == 1
+    finally:
+        hold.set()
+        runtime.close()
+        primary.close()
+        fallback.close()
 
 
 def test_reopened_session_view_title_and_list_agree(tmp_path: Path) -> None:

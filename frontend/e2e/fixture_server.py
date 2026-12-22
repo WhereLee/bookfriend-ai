@@ -58,6 +58,8 @@ from bookfriend.novel_app.feature import build_novel_feature
 
 PROVIDER = "fixture"
 MODEL = "fixture-markdown"
+ALT_PROVIDER = "fixture-alt"
+ALT_MODEL = "fixture-backup"
 FAIL_FIRST_SEND = "请模拟发送失败"
 ERROR_TRIGGER = "请触发运行错误"
 SLOW_TRIGGER = "请慢一点"
@@ -340,6 +342,16 @@ def build_feature_settings(data_dir: Path) -> LocalSettings:
             max_retries=0,
             timeout_max_retries=0,
         ),
+        fallback=ModelEndpoint(
+            provider=ALT_PROVIDER,
+            model=ALT_MODEL,
+            base_url="http://127.0.0.1:9/v1",
+            api_key="fixture-alt-key",
+            context_window=128_000,
+            max_output_tokens=4096,
+            max_retries=0,
+            timeout_max_retries=0,
+        ),
     )
 
 
@@ -348,11 +360,13 @@ def build_runtime(data_dir: Path) -> tuple[LocalRuntime, object]:
     feature = build_novel_feature(settings)
     fixture_domain = DomainPack(id="fixture-notes", tools=(_save_note_tool(),))
     llm = LlmRuntime()
-    llm.register_adapter([PROVIDER], FixtureAdapter())
+    llm.register_adapter([PROVIDER, ALT_PROVIDER], FixtureAdapter())
     runtime = LocalRuntime(
         settings,
         llm=llm,
-        route_plan=RoutePlan(routes=(Route(PROVIDER, MODEL),)),
+        route_plan=RoutePlan(
+            routes=(Route(PROVIDER, MODEL), Route(ALT_PROVIDER, ALT_MODEL))
+        ),
         domains=(*feature.domains, fixture_domain),
         session_policy=feature.session_policy,
     )

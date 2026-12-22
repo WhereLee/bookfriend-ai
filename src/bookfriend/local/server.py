@@ -63,6 +63,12 @@ class ApprovalDecisionRequest(BaseModel):
     decision: str
 
 
+class SelectModelRequest(BaseModel):
+    provider: str
+    model: str
+    protocol: str | None = None
+
+
 class JobKillRequest(BaseModel):
     reason: str | None = None
 
@@ -602,14 +608,9 @@ def create_app(
     ) -> JSONResponse:
         return _json_error("SESSION_VERSION_UNSUPPORTED", str(exc))
 
-    @app.get("/api/health")
-    def health() -> dict:
+    def health_payload() -> dict:
         profile = runtime.effective_profile
-        route = (
-            profile.routes[0]
-            if profile is not None
-            else effective_settings.primary
-        )
+        route = runtime.active_endpoint
         routes = []
         for endpoint in profile.routes if profile is not None else ():
             routes.append(
@@ -652,6 +653,15 @@ def create_app(
             },
             "orchestration": runtime.orchestration_info(),
         }
+
+    @app.get("/api/health")
+    def health() -> dict:
+        return health_payload()
+
+    @app.put("/api/model")
+    def select_model(body: SelectModelRequest) -> dict:
+        runtime.select_model(body.provider, body.model, body.protocol)
+        return health_payload()
 
     @app.get("/api/sessions")
     def list_sessions() -> dict:

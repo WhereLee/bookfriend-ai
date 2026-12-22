@@ -305,6 +305,20 @@ class Agent:
     def inject(self, message: dict) -> None:
         self.send(message, "next-step", False)
 
+    def set_route_plan(self, route_plan: RoutePlan) -> None:
+        if not isinstance(route_plan, RoutePlan):
+            raise TypeError("route_plan must be a RoutePlan")
+        route = route_plan.routes[0]
+        with self._lock:
+            if self.busy:
+                raise AgentBusyError("agent is busy")
+            self.options = replace(
+                self.options,
+                provider=route.provider,
+                model=route.model,
+                route_plan=route_plan,
+            )
+
     def cancel(self, cause: AgentCancelCause, *, keep_inbox: bool = False) -> bool:
         with self._lock:
             phase = self._phase

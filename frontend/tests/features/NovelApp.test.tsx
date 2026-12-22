@@ -23,6 +23,7 @@ import {
 } from "../support/app";
 import {
   makeAssistantMessage,
+  makeHealth,
   makeSessionSummary,
   makeUserMessage,
   makeView,
@@ -44,6 +45,45 @@ describe("NovelApp routing and legacy sessions", () => {
     expect(window.location.hash).toBe("#A");
     expect(document.querySelector(".topbar")).toHaveTextContent("调研");
     expect(within(sidebarEl()).getByText("调研")).toBeInTheDocument();
+  });
+
+  it("switches the active model from the inspector and updates health", async () => {
+    const user = userEvent.setup();
+    const routeP = {
+      provider: "p",
+      model: "m",
+      protocol: "chat_completions",
+      contextWindow: 128_000,
+      maxOutputTokens: 4096,
+    };
+    const routeQ = {
+      provider: "q",
+      model: "m2",
+      protocol: "chat_completions",
+      contextWindow: 128_000,
+      maxOutputTokens: 4096,
+    };
+    const health = makeHealth({ provider: "p", model: "m", routes: [routeP, routeQ] });
+    const switched = { ...health, provider: "q", model: "m2" };
+    mockAppApi();
+    vi.mocked(api.health).mockResolvedValue(health);
+    const selectModel = vi.spyOn(api, "selectModel").mockResolvedValue(switched);
+    window.history.replaceState(null, "", "/#A");
+    MockEventSource.autoOpen = true;
+    renderApp();
+    await screen.findByRole("heading", { name: "会话 A" });
+    await user.click(screen.getByRole("button", { name: "打开运行状态" }));
+    expect(screen.getByRole("button", { name: "当前模型 p / m" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await user.click(screen.getByRole("button", { name: "切换模型到 q / m2" }));
+    await waitFor(() => expect(selectModel).toHaveBeenCalledWith(routeQ));
+    expect(await screen.findByText("已切换到 q / m2。")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "当前模型 q / m2" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("opens a legacy session without bookId read-only and allows deleting it", async () => {

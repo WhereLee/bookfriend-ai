@@ -1,0 +1,141 @@
+# 书友域与书友 feature 契约
+
+作用域：`src/bookfriend/novel/`（纯书友域）与 `src/bookfriend/novel_app/`（显式 feature 装配）。产品语义见 [设计概念.md](设计概念.md)；整体架构见 [architecture.md](architecture.md)；数字登记见 [harness-standards.md](harness-standards.md)。本文以当前代码为准，取代旧的 M1/M2 设计与模式方案文档。
+
+## 1. 数据布局与格式
+
+所有数据在 `<data_dir>/novel/` 下（`data_dir` 默认 `data`，由 `LocalSettings.data_dir` 提供）：
+
+```text
+<data_dir>/novel/
+├─ library/
+│  └─ <book_id>/
+│     ├─ book.json              # schemaVersion=1
+│     └─ chapters/0001.txt ...  # UTF-8，4 位零填充，无标题行
+└─ rules.json                   # 全局用户规则 {"schemaVersion":1,"rules":[...]}
+```
+
+- `book.json` 字段：`schemaVersion`、`id`、`title`、`author`、`sourceName`（仅 basename，已清洗）、`sourceSha256`、`encoding`（实际使用的 codec 名）、`charCount`、`chapterCount`、`createdAt`（UTC ISO `...Z`）、`rulesUsed`（命中的规则 id 集合，含 `builtin:*` / `user-*`，不含合成 `synthetic:preamble`）、`chapters`：
+  `{seq, title, kind: "chapter"|"extra", volume: str|null, lineCount, charCount, file: "chapters/NNNN.txt"}`。
+- 章节正文文件为 `"\n".join(lines) + "\n"`；`lineCount=len(lines)`、`charCount=sum(len(line))`；读取后校验文件存在、非空、行数/字数与元数据一致。
+- `book_id = <slug>-<raw_sha256 前 8 位小写>`；`slug` 取 title 小写 ASCII `[a-z0-9-]` 截断 55 字符，为空则 `book`；必须匹配 `^[a-z0-9][a-z0-9-]{2,63}$`。重新导入同一 `book_id` 原子覆盖。
+- 校验：`title`/`author` 清洗控制字符/换行/双向文本类字符，折叠空白，上限 `MAX_TITLE_CHARS=200`、`MAX_AUTHOR_CHARS=120`；`sourceName` 去路径、去非法字符，超 255 保留后缀；标识/路径解析阻止目录穿越与符号链接越界。
+- 写入：章节与 `book.json` 先写入同目录临时目录（`.tmp-<id>-*`），逐文件 fsync，回读校验后再替换目标；被替换目标进入 `.bak-<id>-*`；`cleanup_library` 清理 `.tmp-*`/`.rm-*`、在目标缺失时恢复 `.bak-*`、清理 `.rules.json.*.tmp`，并收集错误；`rules.json` 与列表索引类小文件用临时文件 + `os.replace` 原子写。
+- 锁：`store.py` 按规范化 `data_dir` 维护进程内读写锁 + 跨进程共享/独占文件锁（Windows `LockFileEx`/`UnlockFileEx`；Unix `fcntl.flock`；锁文件在系统临时目录 `bookfriend-novel-locks/<hash>.lock`）。读路径 `load_book`/`book_meta`/`validate_book`/`read`/`search`/`load_user_rules`/`list_rules` 持共享读；`import_bytes`/`save_book`/`remove_book`/`save_user_rules`/`remove_rule`/`cleanup_library`/`list_books`（会清理 artifact）持独占写。锁获取/IO 失败统一 `STORAGE_ERROR`。同进程持共享读时不可升级写锁；写锁内嵌读允许，写锁禁止嵌套读以保持跨进程语义。自动测试覆盖同进程并发读写与锁错误路径；跨进程锁目前是代码实现边界（无自动测试中的多进程探针）。
+
+## 2. 导入、编码与错误
+
+- `import_bytes(raw, filename, *, data_dir, title=None, author=None, encoding=None, samples=None)`（CLI/HTTP 共用，`NovelLibrary.import_upload` 等价）：
+  1. 解码：显式 `encoding` 严格解码；否则 BOM 优先（UTF-8-SIG / UTF-16 LE / UTF-16 BE），再试 UTF-8 严格，再试 GB18030 严格；失败/不支持编码报 `ENCODING_ERROR`，不静默替换。
+  2. 归一化：剥离开头 BOM，`\r\n`/`\r` → `\n`；全空白报 `EMPTY_FILE`。
+  3. 对全文按当前 `matching_rules(previous_user_rules)` 切片；不满足成功条件时按 §4 进入用户样例学习或报 `NEEDS_CHAPTER_FORMAT`。
+  4. 切片成功才组装 `book_id`、写书库；没有固定字数片段保底、不会产出半成品书或“片段”。
+- 错误以 `NovelError(code, message, prompt?)` 表示；CLI exit code 2；HTTP 状态映射在 `novel_app/errors.py`：
+
+| HTTP | code | 说明 |
+|---|---|---|
+| 422 | `NEEDS_CHAPTER_FORMAT` | 需要用户提供第一章标题行样例；`error.prompt` 附提示文案（唯一带字段的错误） |
+| 422 | `SAMPLE_INVALID` | 样例无序号/无法生成候选规则 |
+| 422 | `CHAPTER_FORMAT_FAILED` | 样例学到的规则仍无法通过全书校验 |
+| 422 | `ENCODING_ERROR` / `EMPTY_FILE` | 编码失败 / 空文件 |
+| 400 | `INVALID_ARGUMENTS` / `INVALID_BOOK_ID` / `INVALID_LINE_RANGE` / `BUILTIN_RULE` | 参数/ID/行范围/内置规则不可移除 |
+| 404 | `BOOK_NOT_FOUND` / `CHAPTER_NOT_FOUND` / `RULE_NOT_FOUND` | 书/章/用户规则不存在 |
+| 500 | `STORAGE_ERROR` | 本地存储失败，`retryable=true`；对外消息为中文通用文案，不泄露路径 |
+| 500 | `BOOK_CORRUPT` / `RULES_CORRUPT` | 书/规则库损坏或不受支持 |
+| 400 | 其他未知码（含 HTTP 路径上未登记的 `FILE_NOT_FOUND`/`CANCELLED`） | 映射默认 400 |
+
+CLI 额外会报 `FILE_NOT_FOUND`、`CANCELLED`。
+
+## 3. 章节识别规则与切片
+
+### 3.1 规则模型
+
+- `Rule{id,name,kind,pattern,flags,source,sample?,createdAt?}`；`kind` ∈ `chapter|extra|volume`，`source` ∈ `builtin|user`。匹配整行（`fullmatch`，允许首尾空白）：去空白后为空、含换行/CR、长度 > `MAX_TITLE_LINE_CHARS=100`、或以 `。` 结尾的行一律不匹配；`flags` 仅允许 `""` 或 `"i"`；英文规则额外校验数字 token（`Chapter Zero` 等非法英文数被拒）。
+- 优先级（`matching_rules`）：用户规则按 `(createdAt, 索引)` 倒序（新→旧）在前，随后内置规则按定义顺序：`builtin:zh-chapter` → `builtin:en-chapter` → `builtin:md-heading` → `builtin:zh-extra` → `builtin:en-volume` → `builtin:zh-volume`。一行只命中第一条匹配规则。
+- 内置规则覆盖：
+  - `builtin:zh-chapter`（chapter）：`第<数字><章|回|节|话|集|幕>`，数字支持半/全角阿拉伯、中文数字（零〇一二三四五六七八九十百千万两）、大写数字（壹贰叁肆伍陆柒捌玖拾佰仟）；`章/回` 可无分隔直接接标题（如 `第一章初遇`），`节/话/集/幕` 必须有分隔或标题为空（防 `第一节课上`）；标题部分中文上限 `MAX_ZH_TITLE_CHARS=60`；允许 `！？""’` 等结尾，不允许 `。`。
+  - `builtin:en-chapter`（chapter，`i`）：`Chapter|Episode|Ch.` + 空白 + 数字（阿拉伯/罗马/英文单词 1–99）+ 可选分隔与标题（总长 ≤100）。
+  - `builtin:md-heading`（chapter）：`#{1,3}` + 空白 + 标题（≤100）。
+  - `builtin:zh-extra`（extra）：独立成行的特殊篇目标题（`序`/`序章`/`序言`/`前言`/`楔子`/`引子`/`尾声`/`终章`/`后记`/`番外`/`番外篇`/`附录`/`间章`/`外传`/`特别篇`），可选编号与标题。
+  - `builtin:en-volume`（volume，`i`）：`Volume|Part|Book` + 空白 + 数字（阿拉伯/罗马/英文单词 1–99）+ 可选分隔与标题。
+  - `builtin:zh-volume`（volume）：`第<数字><卷|部|篇>`，标题可选但须以空白/标点分隔（`第一卷风起` 不匹配，防止正文误判）。
+- 不内置（应走用户样例学习）：`【第一话】初遇`、`◆ 第1章 · 初遇`、`1. 初遇`、`Ch.1` 紧贴、变体英文拼写等。
+
+### 3.2 切片与成功条件（`slice_lines` / `slice_text`）
+
+- 逐行扫描：命中 `volume` → 更新 `current_volume` 并把该行从正文剔除；其后的正文进入 pending（`after_volume`）；命中 `chapter`/`extra` → 开启新 section，pending 作为该 section 开头（卷首/卷间文字归下一节，不并入上一章），标题行不进正文；普通行 → 归当前正文或（首标题前的）preamble。
+- 前置非空正文成为合成 section：`title="序"`、`kind="extra"`、`volume=null`、`rule_id="synthetic:preamble"`；只有空白则不生成。
+- 每个 section 去掉首尾空行，保留内部空行；空正文 section 丢弃；末尾没有后续 section 的 pending 忽略。
+- **成功条件**：至少 2 个有效 section，且至少 1 个 `kind=="chapter"`。不满足即失败（不切片、不写书库、不写规则库）。
+- 已知接受的边界：仅 1 个标题/无前置的单章文本无法成功；前置非空 + 单章可成功（合成序 + 章）；前置正文与真实“序”标题可能同时出现；连续卷标记累积 pending；`kind` 仅 `chapter|extra`，`volume` 是最近卷标题或 `null`。
+- 读取（`read` / `NovelLibrary.read`）：默认整章；`start_line`/`end_line` 为 1-based 闭区间，空/缺省取整章；`1 ≤ start ≤ end ≤ totalLines`，否则 `INVALID_LINE_RANGE`；坏章/空章/元数据不一致/文件缺失为 `BOOK_CORRUPT`。不做固定字数/行数截断，不返回 `truncated`；超长内容由上层工具输出预算处理。
+
+## 4. 用户样例学习与全局规则库
+
+- 触发：当前规则集切片失败且调用方提供样例（CLI 交互或 `--chapter-sample`，HTTP `sample` 查询参数可重复）；无样例则 `NEEDS_CHAPTER_FORMAT`（不建书）。
+- 样例学习（`novel/learning.py`）：样例须包含可识别章节序号；`generate_candidates` 泛化数字与分隔、锚定整行、标题用有界通配，并校验候选能命中样例；`learn_rule(samples, text, user_rules)` 对每个候选（已存在的同 pattern/flags 用户规则复用，否则生成 `user-<hash>` 新规则）在全书上试切片，要求成功且确实使用该规则；取有效 section 最多者，并列取更早候选；全部失败 → `SAMPLE_INVALID` / `CHAPTER_FORMAT_FAILED`，不写规则/书。
+- 规则持久化：成功后若为新规则写入全局 `<data_dir>/novel/rules.json`（`source="user"`、`sample`、`createdAt` UTC）；规则库损坏不静默覆盖（`RULES_CORRUPT`）；用户规则 id 不得以 `builtin:` 开头或与内置 id 冲突、不得重复；`flags` 仅 `""`/`"i"`。
+- 回滚：学习后写规则 → 重新切片 → 若失败按期望字节条件恢复旧规则文件（仅在文件仍是本次写入内容时写回；否则报回滚失败）；写书失败同样条件回滚规则，不留下孤儿规则或半成品书。
+- `list_rules`：内置在前 + 用户规则；`remove_rule` 只允许用户规则（内置 `BUILTIN_RULE`，不存在 `RULE_NOT_FOUND`），移除时顺带清理所有书籍 `rulesUsed` 中的该规则 id，后续导入不再使用。
+- 所有用户规则全局生效：在一本书学到的自定义格式，对后续同格式书自动命中。
+
+## 5. `NovelLibrary` 与 CLI
+
+`NovelLibrary(data_dir)`（`novel/service.py`）是 CLI/HTTP/Agent 共用的业务门面；关键方法：
+`import_upload`, `list_books`（返回带 `.errors` 的 `BookList`）, `book_meta`, `validate_book`（共享读锁下逐个校验章节文件，供会话绑定预校验）, `chapters_payload`, `read`, `search`, `list_rules`, `remove_rule`, `remove_book`。
+
+- `list_books`：先 `cleanup_library`；逐个合法 id 目录尝试 `load_book`，坏书跳过并记录 `{id,code,message}`（消息不含数据目录）；非合法目录名忽略。
+- `remove_book`：校验合法 ID，允许删除损坏目录：先原子 rename 到 `.rm-<id>-<hex>` 再删除；不存在 `BOOK_NOT_FOUND`。
+- `search`（`novel/search.py`）：按行做子串匹配（默认 `casefold` 不区分大小写），返回 `bookId/bookTitle/query/caseSensitive/offset/limit/totalMatches/hasMore/matches[{chapter,title,kind,line,text}]`；`DEFAULT_SEARCH_LIMIT=50`、`MAX_SEARCH_LIMIT=200`；`offset>=0`、`limit` 1..200、空 query 报 `INVALID_ARGUMENTS`；全章读取失败 `BOOK_CORRUPT`。
+- CLI：`python -m bookfriend.novel [--data-dir DIR] [--json] <command>`（`import <file> [--title] [--author] [--encoding] [--chapter-sample SAMPLE]...`、`books`、`chapters <book_id>`、`read <book_id> <seq> [--start-line N] [--end-line M]`、`rules list`、`rules remove <rule_id>`）。
+  - 退出码 0 成功 / 2 可预期错误；`--json` 成功与错误 JSON 均以 UTF-8 写 stdout（Windows 非 TTY 管道同样可直接 `json.loads`）；`--json --help` 仍是 argparse 人类帮助；人类模式错误与交互提示走 stderr。
+  - `import` 无 `--json` 且匹配失败时交互提示粘贴第一章标题行（空行/EOF 取消 `CANCELLED` exit 2；样例失败继续提示）；`--json` 或给定 `--chapter-sample` 不交互。
+  - 导入 JSON：`{"book":{id,title,author,chapterCount,charCount,createdAt},"learnedRule": null | {id,pattern,source:"user",sample}}`（触发学习时即使复用已有同 pattern/flags 用户规则，也会返回该字段；成功切片时 `null`）。
+  - `books --json` 只输出 `{"books":[...]}`，不附带损坏书 `errors`（HTTP/Agent `list_books` 才附带；`store.list_books_report` 可取完整诊断）；坏书被跳过不阻塞 `books`。
+
+## 6. HTTP API（`novel_app/http.py`）
+
+- 全部 `/api/novel/*` 异常走统一信封 `{detail, error:{code,message,retryable,prompt?}}`；未知路径/方法 404/405 也返回信封 `NOT_FOUND`/`METHOD_NOT_ALLOWED`（405 保留 `Allow`）。所有处理在 `run_in_threadpool` 中调用 `NovelLibrary`（import 除外部分 async 读 body 后入线程池）。
+- `POST /api/novel/import?filename=&title=&author=&encoding=&sample=...`：请求体为原始 TXT 字节（非 multipart）；`filename` 必填非空；`sample` 可重复；路由层独立 body limit **32 MiB**（其他路由继承 `HARNESS_MAX_BODY_BYTES` 默认 8 MiB，超限 `413 REQUEST_TOO_LARGE`）。成功 `200 {"book":{summary},"learnedRule":null|{...}}`；需要格式 `422 NEEDS_CHAPTER_FORMAT`。
+- `GET /api/novel/books` → `{"books":[{id,title,author,chapterCount,charCount,createdAt}], "errors":[{id,code,message}]?}`（仅存在错误时带 `errors`）。
+- `GET /api/novel/books/{id}/chapters` → `{"book":{id,title,author,sourceName,sourceSha256,encoding,charCount,chapterCount,createdAt,rulesUsed,schemaVersion}, "chapters":[...]}`。
+- `GET /api/novel/books/{id}/chapters/{seq}?startLine=&endLine=` → 章节读取结果（见 §3.2）；非整数 `seq` 按 `CHAPTER_NOT_FOUND`，行号解析失败 `INVALID_ARGUMENTS`。
+- `GET /api/novel/rules` → `{"rules":[...]}`；`DELETE /api/novel/rules/{rule_id}` → `{"removed":{...}}`；`DELETE /api/novel/books/{id}` → `{"removed":{...}}`（不删除任何会话；关联会话查不到书后成为旧会话只读）。
+
+## 7. 会话绑定、模式与 Agent 工具（`novel_app/policy.py`、`domain.py`）
+
+- `build_novel_feature(settings)` 只创建一次 `NovelLibrary(settings.data_dir)`，共享给 `create_novel_domain`、`create_novel_router`、`NovelSessionPolicy`；返回 `LocalFeature(name="novel", domains, routers, body_limit_overrides={"/api/novel/import": 32MiB}, session_policy)`。`create_novel_domain(..., orchestration_enabled=settings.subagents_enabled)`。
+- 会话 metadata：`bookId`（可选，字符串，非空时 `NovelSessionPolicy.prepare_metadata` 调用 `library.validate_book`：书不存在 `404 BOOK_NOT_FOUND`，非法/损坏输入 `400 INVALID_REQUEST`；空白串移除字段）；`mode`（新会话缺省/空白为 `regular`；仅接受 `regular`/`research`，大小写与首尾空白规范化为小写；非法 400）。`view_fields` 纯计算返回 `{bookId: str|null, mode}`。
+- 旧会话无 `mode` → `research`（`metadata_novel_mode` 兼容规则）；无 `bookId` 为旧会话只读。
+- `tool_filter`：`regular` 模式隐藏 `subagent/send_message/list_agents/interrupt_agent/wait_agent/job_output/job_list/job_kill`，保留只读小说工具；`research` 不过滤（`None`）；`NovelSessionPolicy.bind_tools` 由 runtime 注入 registry 以动态计算 allowlist。
+- prompt context（`novel_app/domain.py`）：绑定书时注入单行清洗后的书名/作者/book_id/章节数/字数；未绑定提示先 `list_books`；子代理会话注入 `NOVEL_BASE_GUIDANCE` + `NOVEL_SUBAGENT_GUIDANCE`；根会话 `regular` 注入基础 + `NOVEL_REGULAR_GUIDANCE`（边说边查、不用子代理）；`research` 且启用子代理时注入基础 + `NOVEL_RESEARCH_MODE_INTRO` + `NOVEL_ORCHESTRATION_GUIDANCE` + `NOVEL_BRIEF_DELEGATION_GUIDANCE`；`research` 但编排被禁用时回退到常规指引。子代理继承父会话 `header.metadata`（包括 `bookId`）。
+- 4 个只读工具（均 `read_only=True, idempotent=True`；省略 `book_id` 时用当前会话绑定书；未绑定且未传则 `BOOK_NOT_SPECIFIED` 工具错误；`NovelError` 的参数类错误归 `INVALID_ARGS`，其他码保留）：
+  - `list_books`：参数 `{}`；返回书架列表/当前绑定 id/坏书 `errors`；渲染带绑定标记。
+  - `list_chapters`：参数 `book_id?`, `offset?`, `limit?`（默认 200，上限 500）；返回分页目录 `hasMore`；空页显示“当前页没有章节”，越界 offset 附加提示。
+  - `read_chapter`：参数 `book_id?`, `seq`（必填 int）, `start_line?`, `end_line?`；返回行号+完整原文；参数错误 `INVALID_ARGS`，坏章 `BOOK_CORRUPT`；不截断。
+  - `search_text`：参数 `book_id?`, `query`（必填非空）, `offset?`, `limit?`（默认 50，上限 200）, `case_sensitive?`；按行子串匹配并分页。
+- 工具卡片 `callView`：`list_books`/`查看书架`、`list_chapters`/`查看章节目录`、`read_chapter`/`读取章节`、`search_text`/`搜索正文`；前端工具标题映射在 `frontend/src/features/novel/novelConfig.ts`。
+
+## 8. 前端书友产品壳（摘要）
+
+- `frontend/src/App.tsx` 只渲染 `features/novel/NovelApp`；`NovelApp` 负责书架/`?book=<id>`/裸 `#<sessionId>`/旧会话分组只读/移除小说/草稿模式选择器/元数据创建（`{bookId, mode}`）/模型切换/导航 epoch 与 3s 首条握手回退。
+- `features/novel/` 还包含 `BookshelfPage.tsx`、`NovelUploadDialog.tsx`、`useNovelImport.ts`、`NovelRulesDialog.tsx`、`NovelModeSelector.tsx`、`novelConfig.ts`（模式标签/欢迎文案/工具标题/建议）、`ResearchActivity.tsx`（仅 research 且有子代理能力时显示）。通用壳与线程组件不得 import 本 feature。
+- 详情见 [frontend/README.md](../frontend/README.md)。
+
+## 9. 测试定位
+
+- `tests/test_novel_rules.py`：内置规则覆盖/误判防护/卷与前置切片/优先级/成功条件。
+- `tests/test_novel_import.py`：编码/BOM/显式编码、无保底、样例学习与全局反哺、规则移除、重导入覆盖、路径安全、长章读取无截断。
+- `tests/test_novel_cli.py`：CLI 人类/`--json` 输出、退出码、交互样例、UTF-8 管道、数据目录隔离。
+- `tests/test_novel_service.py`：`NovelLibrary`、服务层契约、HTTP/架构边界（`novel_app/http.py` 与 `local` 零 novel import）。
+- `tests/test_novel_api.py`：HTTP 端点、上传 32 MiB/默认 8 MiB、删除隔离、统一错误信封。
+- `tests/test_novel_modes.py`：模式规范化、旧会话默认、创建/持久化/非法模式、prompt 与工具面、常规“边说边查”脚本流程。
+- `tests/test_novel_data_safety.py`：坏书列表容错/删除、规则与数据目录锁/并发回滚、坏章/空页/参数/内置 ID 保护/清洗/原子清理/规则使用清理/正文章节预校验。
+
+## 10. 已知边界
+
+- 章节识别只靠正则：带说明文字的目录条目、仅 1 个标题/无前置的单章、连续卷标记、混合多格式一次最多学一条规则，均按上述接受边界处理。
+- `--json --help` 仍为 argparse 人类帮助；PDF/EPUB/多编码自动探测（仅 BOM → UTF-8 → GB18030）不在范围；整文件上传在内存/线程池处理，无进度百分比。
+- 无阅读器/章节浏览 UI、无阅读进度/防剧透/跨本比较/搜索框/引用证据体系（引用与证据体系留待后续）。
+- 单次读取不设上下文边界；`read_chapter` 返回完整请求范围，超长内容由 Agent 工具输出预算截断并落盘，模型需按提示分段读取。
+- 全局规则库为单文件 JSON，损坏时拒绝覆盖；`list_books` 为清理 artifact 持独占写锁。

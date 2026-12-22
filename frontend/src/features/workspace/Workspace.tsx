@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query";
 
 import { api, toApiError } from "@/api/client";
-import type { HealthPayload, SessionSummary } from "@/api/types";
+import type { HealthPayload, ModelRouteInfo, SessionSummary } from "@/api/types";
 import { ConfirmDialog } from "@/components/ui/AlertDialog";
 import { useToast } from "@/components/ui/Toast";
 import { ApprovalTray } from "@/components/tool/ApprovalTray";
@@ -45,6 +45,8 @@ export interface WorkspaceProps {
   healthLoading: boolean;
   healthError: string | null;
   onRetryHealth: () => void;
+  onSelectModel: (route: ModelRouteInfo) => void;
+  modelSwitchBusy?: boolean;
 
   controller: ThreadController;
   draftValue: string;
@@ -98,6 +100,8 @@ export function Workspace({
   healthLoading,
   healthError,
   onRetryHealth,
+  onSelectModel,
+  modelSwitchBusy = false,
   controller,
   draftValue,
   onDraftChange,
@@ -468,6 +472,8 @@ export function Workspace({
           healthLoading={healthLoading}
           healthError={healthError}
           onRetryHealth={onRetryHealth}
+          onSelectModel={onSelectModel}
+          modelSwitchBusy={modelSwitchBusy}
           connection={controller.connection}
           sessionId={activeSessionId}
           activeTab={inspectorTab}

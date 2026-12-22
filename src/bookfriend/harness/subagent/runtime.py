@@ -13,6 +13,7 @@ from typing import Any, Callable, Mapping, Sequence
 from ..agent.loop import Agent, AgentLoop
 from ..agent.types import AgentCancelCause, AgentOptions
 from ..callbacks import note_failure, run_callback
+from ..llm.fallback import RoutePlan
 from ..llm.types import TextBlock
 from ..session.types import SessionAlreadyOwnedError
 from ..session import (
@@ -382,6 +383,7 @@ class SubagentRuntime:
         self._slots: dict[str, set[str]] = {}
         self._names = NameReservations()
         self._closed = False
+        self._route_plan: RoutePlan | None = None
         self._wait_seen: dict[str, set[str]] = {}
         self._settling: dict[str, threading.Event] = {}
         self._session_listeners: list[Callable[[Session], None]] = []
@@ -512,6 +514,22 @@ class SubagentRuntime:
     def active_total(self) -> int:
         with self._lock:
             return sum(len(pool) for pool in self._slots.values())
+
+    def _sync_agent_route(self, agent: Agent) -> None:
+        plan = self._route_plan
+        if plan is None or agent.busy or agent.options.route_plan is plan:
+            return
+        agent.set_route_plan(plan)
+
+    def set_route_plan(self, route_plan: RoutePlan) -> None:
+        if not isinstance(route_plan, RoutePlan):
+            raise TypeError("route_plan must be a RoutePlan")
+        with self._lock:
+            self._route_plan = route_plan
+            agents = list(self._agents.values())
+        for agent in agents:
+            if not agent.busy:
+                agent.set_route_plan(route_plan)
 
     def active_for_root(self, root_id: str) -> int:
         with self._lock:
@@ -1390,6 +1408,7 @@ class SubagentRuntime:
                         closing = act.closing or act.closed
                     if not closing:
                         try:
+                            self._sync_agent_route(act.agent)
                             self._deliver(act, message, delivery, sender)
                             done = True
                         except SubagentError as error:
@@ -1412,6 +1431,7 @@ class SubagentRuntime:
                                     "was not accepted",
                                     "ACTIVATION_CLOSING",
                                 )
+                            self._sync_agent_route(target_agent)
                             self._deliver_agent(target_agent, message, delivery)
                         else:
                             act = self._restore(root, target_id)
