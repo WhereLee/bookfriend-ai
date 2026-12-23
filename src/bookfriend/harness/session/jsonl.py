@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 from typing import Callable, Sequence
 
-from ..standards import SESSION_ID_MAX_CHARS
+from ..standards import SESSION_ID_MAX_CHARS, SESSION_REPAIR_TAIL_BYTES
 from .events import parse_event_record
 from .persistence import SessionAccess, SessionHandle, SessionLease, SessionPersistence
 from .repair import OpenTurnCloseCause, OpenTurnRepair, open_turn_closers
@@ -377,6 +377,44 @@ class JsonlSessionPersistence(SessionPersistence):
                 lease.release()
             raise
 
+    def _tail_turn_closed(self, path: Path) -> bool:
+        try:
+            size = path.stat().st_size
+            if size <= 0:
+                return False
+            with path.open("rb") as handle:
+                position = size
+                buffer = b""
+                while True:
+                    chunk_size = min(SESSION_REPAIR_TAIL_BYTES, position)
+                    position -= chunk_size
+                    handle.seek(position)
+                    buffer = handle.read(chunk_size) + buffer
+                    if not buffer.endswith(b"\n"):
+                        return False
+                    lines = buffer.split(b"\n")
+                    start_index = 0 if position == 0 else 1
+                    for raw in reversed(lines[start_index:]):
+                        if not raw.strip():
+                            continue
+                        try:
+                            record = json.loads(raw.decode("utf-8"))
+                        except (UnicodeDecodeError, json.JSONDecodeError):
+                            return False
+                        if not isinstance(record, dict):
+                            return False
+                        event_type = record.get("type")
+                        if event_type == HEADER_TYPE:
+                            continue
+                        if event_type == "turn/end":
+                            return True
+                        if event_type == "turn/start":
+                            return False
+                    if position == 0:
+                        return True
+        except OSError:
+            return False
+
     def repair_open_turns(
         self,
         session_id: str,
@@ -394,6 +432,9 @@ class JsonlSessionPersistence(SessionPersistence):
         try:
             if not path.is_file():
                 return OpenTurnRepair(session_id, "missing")
+            self.read_header(session_id)
+            if self._tail_turn_closed(path):
+                return OpenTurnRepair(session_id, "clean")
             header, inherited, events, torn = self._read_file(path, session_id)
             closers = open_turn_closers(events, cause)
             if torn and not closers:

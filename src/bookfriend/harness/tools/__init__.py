@@ -30,6 +30,7 @@ from .errors import (
     ToolRuntimeError,
     ToolSchemaError,
 )
+from .artifacts import ArtifactStore
 from .pipeline import PreparedToolCall, ToolPipeline
 from .output import ToolOutputPolicy, bound_tool_output
 from .presentation import (
@@ -86,6 +87,7 @@ __all__ = [
     "ApprovalOutcome",
     "ApprovalProvider",
     "ApprovalRequest",
+    "ArtifactStore",
     "DOMAIN_COMPOSITION_ERROR",
     "DiffCallView",
     "DiffResultView",

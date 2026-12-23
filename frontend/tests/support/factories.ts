@@ -83,6 +83,7 @@ export function makeNovelBook(overrides: Partial<NovelBook> = {}): NovelBook {
   };
 }
 export function makeView(overrides: Partial<NovelSessionView> = {}): NovelSessionView {
+  const messages = overrides.messages ?? [];
   return {
     id: "session-1",
     title: "测试会话",
@@ -91,7 +92,11 @@ export function makeView(overrides: Partial<NovelSessionView> = {}): NovelSessio
     updatedAt: 1_700_000_060_000,
     status: "idle",
     busy: false,
-    messages: [],
+    messages,
+    messagesTotal: overrides.messagesTotal ?? messages.length,
+    hasEarlierMessages: overrides.hasEarlierMessages ?? false,
+    nextBefore: overrides.nextBefore ?? null,
+    messageWindow: overrides.messageWindow ?? 200,
     eventCount: 0,
     streamSeq: 3,
     liveText: "",

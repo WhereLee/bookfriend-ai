@@ -38,6 +38,7 @@ export interface ChatMessage {
   tool_call_id?: string;
   isError?: boolean;
   interrupted?: boolean;
+  anchorSeq?: number;
 }
 
 export type ToolCardKind = "diff" | "terminal" | "read" | "search" | "web" | "generic";
@@ -249,6 +250,10 @@ export interface SessionView {
   status: SessionStatus;
   busy: boolean;
   messages: ChatMessage[];
+  messagesTotal: number;
+  hasEarlierMessages: boolean;
+  nextBefore: number | null;
+  messageWindow: number;
   eventCount: number;
   streamSeq: number;
   liveText: string;
@@ -320,6 +325,18 @@ export interface HealthPayload {
 
 export interface SessionsPayload {
   sessions: SessionSummary[];
+}
+
+export interface SessionMessagesPage {
+  sessionId: string;
+  messages: ChatMessage[];
+  presentations: ToolPresentation[];
+  messagesTotal: number;
+  hasEarlierMessages: boolean;
+  nextBefore: number | null;
+  messageWindow: number;
+  eventCount: number;
+  streamSeq: number;
 }
 
 export interface SubagentDetail {

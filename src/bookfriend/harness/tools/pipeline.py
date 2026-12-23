@@ -750,6 +750,7 @@ class ToolPipeline:
             policy,
             call_id=result.call.id,
             tool_name=result.call.name,
+            session_id=getattr(self.agent, "id", None),
         )
         if bounded is None:
             return result

@@ -30,8 +30,8 @@ from .features import SessionPolicy
 
 from .runtime_support import (
     _ModelRouteChoice,
-    _SessionState,
 )
+from .session_runtime import SessionSlot as _SessionState
 
 log = logging.getLogger(__name__)
 

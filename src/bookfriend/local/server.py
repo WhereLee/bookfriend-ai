@@ -708,6 +708,16 @@ def create_app(
     def get_session(session_id: str) -> dict:
         return runtime.get_session(session_id)
 
+    @app.get("/api/sessions/{session_id}/messages")
+    def get_session_messages(
+        session_id: str,
+        before: int | None = None,
+        limit: int | None = None,
+    ) -> dict:
+        return runtime.get_session_messages(
+            session_id, before=before, limit=limit
+        )
+
     @app.post("/api/sessions/{session_id}/messages", status_code=202)
     def send_message(session_id: str, body: SendMessageRequest) -> dict:
         if not body.text.strip():
@@ -736,7 +746,7 @@ def create_app(
 
     @app.get("/api/sessions/{session_id}/subagents")
     def list_subagents(session_id: str) -> dict:
-        runtime.get_session(session_id)
+        runtime.require_session_access(session_id)
         return runtime.subagents_info(session_id)
 
     @app.get("/api/sessions/{session_id}/subagents/{child_id}")
@@ -745,7 +755,7 @@ def create_app(
 
     @app.get("/api/sessions/{session_id}/jobs")
     def list_jobs(session_id: str) -> dict:
-        runtime.get_session(session_id)
+        runtime.require_session_access(session_id)
         return runtime.jobs_info(session_id)
 
     @app.post("/api/sessions/{session_id}/jobs/{job_id}/kill")
@@ -765,12 +775,24 @@ def create_app(
     @app.get("/api/sessions/{session_id}/events")
     async def session_events(session_id: str, request: Request) -> StreamingResponse:
         subscriber, unsubscribe = runtime.subscribe(session_id)
+        loop = asyncio.get_running_loop()
+        wake = asyncio.Event()
+
+        def notify() -> None:
+            try:
+                loop.call_soon_threadsafe(wake.set)
+            except RuntimeError:
+                pass
+
+        subscriber.set_wake(notify)
         try:
             snapshot = runtime.get_session(session_id)
         except Exception:
+            subscriber.set_wake(None)
             unsubscribe()
             raise
         snapshot_seq = snapshot.get("streamSeq", 0)
+        idle_wait = max(effective_settings.sse_poll_s, 0.001)
 
         async def stream() -> AsyncIterator[str]:
             try:
@@ -790,19 +812,26 @@ def create_app(
                             )
                         )
                         break
-                    if await request.is_disconnected():
-                        break
                     try:
                         payload = subscriber.get_nowait()
                     except queue.Empty:
-                        if (
-                            time.monotonic() - last_ping
-                            >= effective_settings.sse_heartbeat_s
-                        ):
-                            yield ": ping\n\n"
-                            last_ping = time.monotonic()
-                        await asyncio.sleep(effective_settings.sse_poll_s)
-                        continue
+                        wake.clear()
+                        try:
+                            payload = subscriber.get_nowait()
+                        except queue.Empty:
+                            if await request.is_disconnected():
+                                break
+                            if (
+                                time.monotonic() - last_ping
+                                >= effective_settings.sse_heartbeat_s
+                            ):
+                                yield ": ping\n\n"
+                                last_ping = time.monotonic()
+                            try:
+                                await asyncio.wait_for(wake.wait(), timeout=idle_wait)
+                            except asyncio.TimeoutError:
+                                pass
+                            continue
                     if (
                         payload.get("type") != "closed"
                         and isinstance(payload.get("seq"), int)
@@ -813,6 +842,7 @@ def create_app(
                     if payload.get("type") == "closed":
                         break
             finally:
+                subscriber.set_wake(None)
                 unsubscribe()
 
         return StreamingResponse(

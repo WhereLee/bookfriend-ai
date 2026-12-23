@@ -20,6 +20,10 @@ const stateOf = (target: SessionView, overrides: Partial<ThreadState> = {}): Thr
   loadError: null,
   streamSeq: target.streamSeq,
   viewSeq: target.streamSeq,
+  loadingEarlier: false,
+  earlierHasMore: target.hasEarlierMessages ?? false,
+  earlierBefore: target.nextBefore ?? null,
+  earlierVersion: 0,
   ...overrides,
 });
 const user = (text = "继续推进"): ChatMessage => makeUserMessage(text);

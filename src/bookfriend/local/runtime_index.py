@@ -1,9 +1,6 @@
 from __future__ import annotations
 
-import json
 import logging
-import os
-import uuid
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -24,13 +21,14 @@ from .runtime_support import (
     _events_need_resume,
     _session_summary,
 )
+from .session_index import SessionIndexEntry, file_signature
 
 log = logging.getLogger(__name__)
 
 
 class RuntimeIndexMixin:
     def _session_index_path(self, session_id: str) -> Path:
-        return self._session_index_dir / f"{session_id}.json"
+        return self._session_index.path(session_id)
 
     def _summarize_session_events(
         self,
@@ -55,59 +53,36 @@ class RuntimeIndexMixin:
         updated_at = events[-1].time if events else header.created_at
         return title, needs_resume, len(events), updated_at
 
-    def _write_session_index_payload(
-        self,
-        session_id: str,
-        signature: tuple[int, int],
-        title: str,
-        needs_resume: bool,
-        event_count: int,
-        updated_at: int,
-    ) -> None:
-        try:
-            self._session_index_dir.mkdir(parents=True, exist_ok=True)
-            payload = {
-                "signature": [signature[0], signature[1]],
-                "title": title,
-                "needsResume": needs_resume,
-                "eventCount": event_count,
-                "updatedAt": updated_at,
-            }
-            temp = self._session_index_dir / (
-                f".{session_id}.{uuid.uuid4().hex[:8]}.tmp"
-            )
-            temp.write_text(
-                json.dumps(payload, ensure_ascii=False),
-                encoding="utf-8",
-            )
-            os.replace(temp, self._session_index_path(session_id))
-        except OSError:
-            log.warning(
-                "failed to persist session summary index for %s",
-                session_id,
-                exc_info=True,
-            )
-
     def _write_session_index(self, session: Any) -> None:
         try:
-            signature = self.persistence.file_signature(session.id)
+            with self._lock:
+                state = self._states.get(session.id)
+            if state is not None:
+                title, needs_resume, event_count, updated_at = (
+                    self._slot_summary(state)
+                )
+            else:
+                events = session.persisted_events
+                title, needs_resume, event_count, updated_at = (
+                    self._summarize_session_events(
+                        session.header,
+                        session.inherited_event_count,
+                        events,
+                    )
+                )
+            with self._file_lock:
+                signature = file_signature(self.persistence.path(session.id))
             if signature is None:
                 return
-            events = session.persisted_events
-            title, needs_resume, event_count, updated_at = (
-                self._summarize_session_events(
-                    session.header,
-                    session.inherited_event_count,
-                    events,
-                )
-            )
-            self._write_session_index_payload(
+            self._session_index.write(
                 session.id,
                 signature,
-                title,
-                needs_resume,
-                event_count,
-                updated_at,
+                SessionIndexEntry(
+                    title=title,
+                    needs_resume=needs_resume,
+                    event_count=event_count,
+                    updated_at=updated_at,
+                ),
             )
         except Exception:
             log.warning(
@@ -116,48 +91,22 @@ class RuntimeIndexMixin:
                 exc_info=True,
             )
 
-    def _read_session_index(
-        self, session_id: str, signature: tuple[int, int]
-    ) -> tuple[str, bool, int, int] | None:
-        try:
-            payload = json.loads(
-                self._session_index_path(session_id).read_text(
-                    encoding="utf-8"
-                )
-            )
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-            return None
-        if (
-            not isinstance(payload, dict)
-            or payload.get("signature") != [signature[0], signature[1]]
-        ):
-            return None
-        title = payload.get("title")
-        needs_resume = payload.get("needsResume")
-        event_count = payload.get("eventCount")
-        updated_at = payload.get("updatedAt")
-        if (
-            not isinstance(title, str)
-            or not isinstance(needs_resume, bool)
-            or not isinstance(event_count, int)
-            or isinstance(event_count, bool)
-            or event_count < 0
-            or not isinstance(updated_at, int)
-            or isinstance(updated_at, bool)
-        ):
-            return None
-        return title, needs_resume, event_count, updated_at
-
     def _unloaded_listing(
         self, header: SessionHeader, session_id: str
     ) -> tuple[str, bool, int, int] | None:
+        path = self.persistence.path(session_id)
         with self._file_lock:
-            signature = self.persistence.file_signature(session_id)
+            signature = file_signature(path)
         if signature is None:
             return None
-        indexed = self._read_session_index(session_id, signature)
+        indexed = self._session_index.read(session_id, signature)
         if indexed is not None:
-            return indexed
+            return (
+                indexed.title,
+                indexed.needs_resume,
+                indexed.event_count,
+                indexed.updated_at,
+            )
         started_signature = signature
         with self._file_lock:
             try:
@@ -186,16 +135,19 @@ class RuntimeIndexMixin:
                 )
             finally:
                 handle.close()
-        latest = self.persistence.file_signature(session_id)
+        with self._file_lock:
+            latest = file_signature(path)
         if latest == started_signature:
             title, needs_resume, event_count, updated_at = listing
-            self._write_session_index_payload(
+            self._session_index.write(
                 session_id,
                 latest,
-                title,
-                needs_resume,
-                event_count,
-                updated_at,
+                SessionIndexEntry(
+                    title=title,
+                    needs_resume=needs_resume,
+                    event_count=event_count,
+                    updated_at=updated_at,
+                ),
             )
         return listing
 
@@ -235,16 +187,20 @@ class RuntimeIndexMixin:
                 state = self._states.get(session_id)
                 extra = self._policy_view_fields(header)
             if state is not None:
-                view = self._session_view(state)
+                title, needs_resume, event_count, updated_at = (
+                    self._slot_summary(state)
+                )
+                with self._lock:
+                    status = state.status
                 out.append(
                     _session_summary(
-                        session_id=view["id"],
-                        title=view["title"],
-                        created_at=view["createdAt"],
-                        updated_at=view["updatedAt"],
-                        event_count=view["eventCount"],
-                        status=view["status"],
-                        needs_resume=view["needsResume"],
+                        session_id=session_id,
+                        title=title,
+                        created_at=header.created_at,
+                        updated_at=updated_at,
+                        event_count=event_count,
+                        status=status,
+                        needs_resume=needs_resume,
                         extra=extra,
                     )
                 )

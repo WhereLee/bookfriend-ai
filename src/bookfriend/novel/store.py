@@ -821,12 +821,30 @@ def cleanup_library(data_dir: str | Path = "data") -> list[dict[str, Any]]:
         return errors
 
 
+def _needs_cleanup(data_dir: str | Path) -> bool:
+    novel = novel_root(data_dir)
+    try:
+        if any(novel.glob(f".{_RULES_FILE_NAME}.*.tmp")):
+            return True
+        library = novel / _LIBRARY_DIR_NAME
+        if not library.is_dir():
+            return False
+        return any(
+            _artifact_parts(entry.name) is not None
+            for entry in library.iterdir()
+        )
+    except OSError:
+        return False
+
+
 def list_books(data_dir: str | Path = "data") -> BookList:
-    with _data_dir_lock(data_dir):
+    errors: list[dict[str, Any]] = []
+    if _needs_cleanup(data_dir):
+        errors.extend(cleanup_library(data_dir))
+    with _data_dir_lock(data_dir, shared=True):
         library = library_root(data_dir)
         if not library.is_dir():
-            return BookList()
-        errors: list[dict[str, Any]] = cleanup_library(data_dir)
+            return BookList([], errors)
         summaries: list[dict[str, Any]] = []
         try:
             entries = sorted(library.iterdir(), key=lambda item: item.name)
@@ -839,7 +857,7 @@ def list_books(data_dir: str | Path = "data") -> BookList:
             if not entry.is_dir() or not BOOK_ID_RE.fullmatch(entry.name):
                 continue
             try:
-                book = load_book(entry.name, data_dir)
+                book = _read_book_payload(entry, entry.name)
             except NovelError as exc:
                 errors.append(
                     {

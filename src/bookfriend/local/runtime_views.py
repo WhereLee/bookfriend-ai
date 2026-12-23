@@ -15,6 +15,7 @@ from ..harness.meter import TokenMeter, estimate_messages
 from ..harness.session import (
     SessionHeader,
 )
+from ..harness.session.read_model import SessionProjection
 from ..harness.session.titles import (
     normalise_title,
     title_from_events,
@@ -30,15 +31,17 @@ from .config import (
 )
 from .errors import (
     LocalError,
+    LocalValidationError,
     job_error_code,
 )
 
 from .runtime_support import (
-    _SessionState,
     _blocks_text,
+    _catalog_entry,
     _message_text,
     view_derived_fields,
 )
+from .session_runtime import SessionSlot as _SessionState
 
 log = logging.getLogger(__name__)
 
@@ -139,22 +142,11 @@ class RuntimeViewsMixin:
         entries: list[dict[str, Any]] = []
         seen: set[str] = set()
         for event in events:
-            if event.type != "subagent/catalog":
+            entry = _catalog_entry(event)
+            if entry is None or entry["childId"] in seen:
                 continue
-            data = event.data
-            child_id = data.get("childId")
-            if not isinstance(child_id, str) or not child_id or child_id in seen:
-                continue
-            seen.add(child_id)
-            entries.append(
-                {
-                    "childId": child_id,
-                    "name": data.get("name") or child_id,
-                    "label": data.get("label") or "",
-                    "mode": data.get("mode") or "continuable",
-                    "createdAt": data.get("childCreatedAt") or 0,
-                }
-            )
+            seen.add(entry["childId"])
+            entries.append(entry)
         return entries
 
     def _summarize_child_events(
@@ -281,17 +273,21 @@ class RuntimeViewsMixin:
         self,
         session_id: str,
         events: Sequence[Any] | None = None,
+        *,
+        catalog: Sequence[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         if self.subagents is None:
             return {"enabled": False, "capacity": None, "subagents": []}
-        if events is None:
-            try:
-                events = self._read_events(session_id)
-            except Exception:
-                events = []
+        if catalog is None:
+            if events is None:
+                try:
+                    events = self._read_events(session_id)
+                except Exception:
+                    events = []
+            catalog = self._catalog_entries(events)
         children = [
             self._subagent_summary(session_id, entry)
-            for entry in self._catalog_entries(events)
+            for entry in catalog
         ]
         capacity = self.subagents.capacity_snapshot()
         capacity["forSession"] = self.subagents.active_for_root(session_id)
@@ -318,7 +314,7 @@ class RuntimeViewsMixin:
         job_id: str,
         reason: str | None = None,
     ) -> dict[str, Any]:
-        self._ensure_state(session_id)
+        self.require_session_access(session_id)
         if self.jobs is None:
             raise LocalError(
                 "background jobs are disabled",
@@ -406,45 +402,45 @@ class RuntimeViewsMixin:
         finally:
             handle.close()
 
+    def _view_title(
+        self, header: SessionHeader, projection: SessionProjection
+    ) -> str:
+        max_chars = self.settings.title_max_chars
+        title = normalise_title(header.metadata.get("title") or "", max_chars)
+        if title:
+            return title
+        raw = projection.title_text or ""
+        if raw:
+            title = normalise_title(raw, max_chars)
+            if title:
+                return title
+        return "New chat"
+
     def _session_view(self, state: _SessionState) -> dict[str, Any]:
         session = state.handle.session
+        window = self.settings.session_message_window
         with self._lock:
             stream_seq = self._stream_seq
-            published = state.published_event_count
             live_text = state.live_text
             status = state.status
-            cached = (
-                (
-                    state.view_messages,
-                    state.view_presentations or [],
-                    state.view_usage or {},
-                    state.view_draft,
-                )
-                if state.view_seq == published and state.view_messages is not None
-                else None
+            projection = state.projection
+            if not isinstance(projection, SessionProjection):
+                projection = SessionProjection(session.snapshot()[1])
+                state.projection = projection
+            event_count = projection.event_count
+            page = projection.page(limit=window)
+            messages = [
+                {**message, "anchorSeq": anchor}
+                for message, anchor in zip(page.messages, page.anchors)
+            ]
+            presentations = projection.presentations_for(
+                page.messages, include_running=True
             )
-        if cached is not None:
-            messages, presentations, usage, draft = cached
-            _, all_events = session.snapshot()
-            events = all_events[:published]
-            event_count = len(events)
-            if event_count != published:
-                cached = None
-        if cached is None:
-            event_count, events, raw_messages = session.snapshot_at(published)
-            messages = annotate_interrupted_messages(events, raw_messages)
-            presentations = presentations_from_events(events)
-            usage = usage_from_events(events)
-            draft = interrupted_draft_from_events(events)
-            with self._lock:
-                if event_count >= state.view_seq:
-                    state.view_messages = messages
-                    state.view_presentations = presentations
-                    state.view_usage = usage
-                    state.view_draft = draft
-                    state.view_seq = event_count
-        title = self._title(session.header, lambda: events)
-        updated_at = events[-1].time if events else session.header.created_at
+            usage = projection.usage()
+            draft = projection.interrupted_draft()
+            updated_at = projection.updated_at or session.header.created_at
+            catalog = tuple(state.catalog_entries)
+        title = self._view_title(session.header, projection)
         pending = self._pending_items(state)
         fields = view_derived_fields(
             self.settings,
@@ -460,6 +456,10 @@ class RuntimeViewsMixin:
             "status": status,
             "busy": busy,
             "messages": messages,
+            "messagesTotal": page.total,
+            "hasEarlierMessages": page.has_earlier,
+            "nextBefore": page.next_before,
+            "messageWindow": window,
             "eventCount": event_count,
             "streamSeq": stream_seq,
             "liveText": live_text,
@@ -470,7 +470,7 @@ class RuntimeViewsMixin:
             "circuit": self.circuit_metrics(),
             "instructions": self.instructions_info(),
             "jobs": self.jobs_info(session.id),
-            "subagents": self.subagents_info(session.id, events),
+            "subagents": self.subagents_info(session.id, catalog=catalog),
             "pendingInputs": pending,
             "needsResume": (
                 not busy
@@ -490,4 +490,80 @@ class RuntimeViewsMixin:
             if key not in view:
                 view[key] = value
         return view
+
+    def get_session_messages(
+        self,
+        session_id: str,
+        *,
+        before: int | None = None,
+        limit: int | None = None,
+    ) -> dict[str, Any]:
+        window = self.settings.session_message_window
+        if before is not None and (
+            isinstance(before, bool) or not isinstance(before, int) or before < 0
+        ):
+            raise LocalValidationError("before must be a non-negative integer")
+        if limit is None:
+            page_limit = window
+        elif (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not (1 <= limit <= window)
+        ):
+            raise LocalValidationError(
+                f"limit must be between 1 and {window}"
+            )
+        else:
+            page_limit = limit
+        with self._registry.lease(session_id) as state:
+            with self._lock:
+                projection = state.projection
+                if not isinstance(projection, SessionProjection):
+                    projection = SessionProjection(
+                        state.handle.session.snapshot()[1]
+                    )
+                    state.projection = projection
+                page = projection.page(limit=page_limit, before=before)
+                presentations = projection.presentations_for(
+                    page.messages, include_running=False
+                )
+                event_count = projection.event_count
+                stream_seq = self._stream_seq
+                resolved_id = state.handle.id
+                window = self.settings.session_message_window
+        messages = [
+            {**message, "anchorSeq": anchor}
+            for message, anchor in zip(page.messages, page.anchors)
+        ]
+        return {
+            "sessionId": resolved_id,
+            "messages": messages,
+            "presentations": presentations,
+            "messagesTotal": page.total,
+            "hasEarlierMessages": page.has_earlier,
+            "nextBefore": page.next_before,
+            "messageWindow": window,
+            "eventCount": event_count,
+            "streamSeq": stream_seq,
+        }
+
+    def _slot_summary(
+        self, state: _SessionState
+    ) -> tuple[str, bool, int, int]:
+        session = state.handle.session
+        with self._lock:
+            projection = state.projection
+            if not isinstance(projection, SessionProjection):
+                projection = SessionProjection(session.snapshot()[1])
+                state.projection = projection
+            event_count = projection.event_count
+            updated_at = projection.updated_at or session.header.created_at
+            title = self._view_title(session.header, projection)
+            status = state.status
+        pending = self._pending_items(state)
+        busy = state.agent.busy if state.agent is not None else False
+        needs_resume = (
+            not busy and status != "running" and bool(pending)
+        )
+        return title, needs_resume, event_count, updated_at
 

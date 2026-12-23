@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -43,15 +44,18 @@ from ..harness.session import (
     now_ms,
 )
 from ..harness.session.jsonl import JsonlSessionHandle
+from ..harness.session.read_model import SessionProjection
 from ..harness.session.titles import (
     normalise_title,
 )
 from ..harness.session.types import (
     SessionNotFoundError,
 )
+from ..harness.jobs import ACTIVE_STATUSES
 from ..harness.subagent import SubagentRuntime
 from ..harness.tools import (
     ApprovalProvider,
+    ArtifactStore,
     PostToolDecision,
     PreToolDecision,
     ToolRegistry,
@@ -79,10 +83,8 @@ from .runtime_events import RuntimeEventsMixin
 from .runtime_index import RuntimeIndexMixin
 from .runtime_routing import RuntimeRoutingMixin
 from .runtime_support import (
-    _Subscription as _Subscription,
     _default_pre_execute as _default_pre_execute,
     _ModelRouteChoice as _ModelRouteChoice,
-    _SessionState as _SessionState,
     _build_adapter as _build_adapter,
     _build_llm as _build_llm,
     _partial_text as _partial_text,
@@ -93,8 +95,12 @@ from .runtime_support import (
     _json_object as _json_object,
     _events_need_resume as _events_need_resume,
     _session_summary as _session_summary,
+    _catalog_entry as _catalog_entry,
 )
 from .runtime_views import RuntimeViewsMixin
+from .session_index import SessionIndexStore
+from .session_runtime import SessionRegistry, SessionSlot as _SessionState
+from .sse import SubscriptionBuffer as _Subscription
 
 log = logging.getLogger(__name__)
 
@@ -125,8 +131,9 @@ class LocalRuntime(
         self._lock = threading.RLock()
         self._lifecycle = threading.RLock()
         self._file_lock = threading.Lock()
-        self._states: dict[str, _SessionState] = {}
-        self._deleting: set[str] = set()
+        self._registry = SessionRegistry(self)
+        self._states: dict[str, _SessionState] = self._registry.slots
+        self._deleting: set[str] = self._registry.deleting
         self._subscribers: dict[str, set[_Subscription]] = {}
         self._stream_seq = 0
         self._data_version = 0
@@ -153,8 +160,20 @@ class LocalRuntime(
         self._effective = self.settings.effective_profile()
         self._data_dir = Path(self.settings.data_dir)
         self._data_dir.mkdir(parents=True, exist_ok=True)
-        self._session_index_dir = self._data_dir / "session-index"
+        self._session_index = SessionIndexStore(self._data_dir / "session-index")
         self.persistence = JsonlSessionPersistence(self._data_dir / "sessions")
+        self.artifacts = ArtifactStore(
+            self._data_dir / "artifacts",
+            max_total_bytes=(
+                self.settings.artifacts_max_bytes
+                if self.settings.artifacts_max_bytes > 0
+                else None
+            ),
+        )
+        try:
+            self.artifacts.cleanup_orphans(set(self.persistence.list_ids()))
+        except Exception:
+            log.warning("failed to clean orphan artifacts", exc_info=True)
         self._repairs = self.persistence.repair_all_open_turns()
         if llm is not None:
             if route_plan is None:
@@ -181,7 +200,7 @@ class LocalRuntime(
             output_budget = self._effective.prune_budget_tokens
         self.tool_output_policy = ToolOutputPolicy(
             max_tokens=output_budget,
-            spill_dir=self._data_dir / "artifacts",
+            artifact_store=self.artifacts,
         )
         self.prompt = SystemPrompt(default_text=self.settings.system_prompt)
         if self.settings.instructions:
@@ -258,8 +277,26 @@ class LocalRuntime(
             model=route.model,
         )
 
+    def _build_projection(
+        self, session: Any
+    ) -> tuple[SessionProjection, list[dict[str, Any]], set[str]]:
+        events = session.snapshot()[1]
+        projection = SessionProjection(events)
+        catalog: list[dict[str, Any]] = []
+        catalog_ids: set[str] = set()
+        for event in events:
+            entry = _catalog_entry(event)
+            if entry is None or entry["childId"] in catalog_ids:
+                continue
+            catalog_ids.add(entry["childId"])
+            catalog.append(entry)
+        return projection, catalog, catalog_ids
+
     def _build_state(self, handle: JsonlSessionHandle) -> _SessionState:
         session_id = handle.id
+        projection, catalog, catalog_ids = self._build_projection(
+            handle.session
+        )
         unsubscribe = handle.session.add_listener(
             lambda events: self._on_events(session_id, events)
         )
@@ -277,6 +314,9 @@ class LocalRuntime(
                 live_text=_partial_text(handle.session),
                 published_event_count=handle.session.seq,
                 route_plan=self.route_plan,
+                projection=projection,
+                catalog_entries=catalog,
+                catalog_ids=catalog_ids,
             )
         route = self.route_plan.routes[0]
         meter = TokenMeter()
@@ -329,6 +369,9 @@ class LocalRuntime(
             live_text=_partial_text(handle.session),
             published_event_count=handle.session.seq,
             route_plan=self.route_plan,
+            projection=projection,
+            catalog_entries=catalog,
+            catalog_ids=catalog_ids,
         )
 
     def _reject_subagent_session(self, header: SessionHeader | None) -> None:
@@ -339,31 +382,190 @@ class LocalRuntime(
                 code="SUBAGENT_SESSION_READ_ONLY",
             )
 
-    def _ensure_state(self, session_id: str) -> _SessionState:
+    def _load_session_slot(self, session_id: str) -> _SessionState:
+        self.persistence.path(session_id)
+        header: SessionHeader | None = None
+        try:
+            header = self.persistence.read_header(session_id)
+        except Exception:
+            header = None
+        self._reject_subagent_session(header)
+        handle = self.persistence.open(session_id, access="write")
+        try:
+            return self._build_state(handle)
+        except Exception:
+            try:
+                handle.close()
+            except Exception:
+                pass
+            raise
+
+    def _discard_slot(self, slot: _SessionState) -> None:
+        try:
+            slot.unsubscribe()
+        except Exception:
+            pass
+        if slot.agent is not None:
+            try:
+                slot.agent.dispose(keep_inbox=True)
+            except Exception:
+                pass
+        try:
+            slot.handle.close()
+        except Exception:
+            pass
+
+    def _require_header(self, session_id: str) -> SessionHeader:
+        self.persistence.path(session_id)
         with self._lock:
             if self._closed:
                 raise RuntimeError("runtime is closed")
             if session_id in self._deleting:
                 raise SessionNotFoundError(session_id)
             state = self._states.get(session_id)
-            if state is not None:
-                return state
+            header = state.handle.session.header if state is not None else None
+        if header is None:
+            if not self.persistence.path(session_id).is_file():
+                raise SessionNotFoundError(session_id)
+            header = self.persistence.read_header(session_id)
+        self._reject_subagent_session(header)
+        return header
+
+    def require_session_access(self, session_id: str) -> SessionHeader:
+        return self._require_header(session_id)
+
+    def _slot_pinned(self, session_id: str, slot: _SessionState) -> bool:
+        if slot.lifecycle != "ready" or slot.active_leases > 0:
+            return True
+        if slot.status == "running":
+            return True
+        agent = slot.agent
+        if agent is not None:
             try:
-                header = self.persistence.stat(session_id).header
+                if agent.busy or agent.inbox.has_pending:
+                    return True
             except Exception:
-                header = None
-            self._reject_subagent_session(header)
-            handle = self.persistence.open(session_id, access="write")
+                return True
+        with self._lock:
+            subscribers = self._subscribers.get(session_id)
+            if subscribers:
+                return True
+        try:
+            if self.approval_broker.pending(session_id):
+                return True
+        except Exception:
+            return True
+        if self.subagents is not None:
             try:
-                state = self._build_state(handle)
+                if self.subagents.active_for_root(session_id):
+                    return True
             except Exception:
+                return True
+        if self.jobs is not None:
+            try:
+                for job in self.jobs.list(session_id):
+                    if job.status in ACTIVE_STATUSES:
+                        return True
+            except Exception:
+                return True
+        return False
+
+    def _maybe_evict_idle(self) -> None:
+        max_loaded = self.settings.session_max_loaded
+        ttl = self.settings.session_idle_unload_s
+        if max_loaded == 0 and ttl == 0:
+            return
+        with self._lifecycle:
+            now = time.monotonic()
+            with self._lock:
+                if self._closed:
+                    return
+                entries = [
+                    (slot.last_used, session_id, slot)
+                    for session_id, slot in self._states.items()
+                    if slot.lifecycle == "ready"
+                ]
+            candidates = [
+                item
+                for item in entries
+                if not self._slot_pinned(item[1], item[2])
+            ]
+            candidates.sort(key=lambda item: item[0])
+            selected: list[tuple[str, _SessionState]] = []
+            selected_ids: set[str] = set()
+            if ttl > 0:
+                for last_used, session_id, slot in candidates:
+                    if now - last_used >= ttl:
+                        selected.append((session_id, slot))
+                        selected_ids.add(session_id)
+            if max_loaded > 0:
+                remaining = len(entries) - len(selected)
+                if remaining > max_loaded:
+                    for _last_used, session_id, slot in candidates:
+                        if remaining <= max_loaded:
+                            break
+                        if session_id in selected_ids:
+                            continue
+                        selected.append((session_id, slot))
+                        selected_ids.add(session_id)
+                        remaining -= 1
+            if not selected:
+                return
+            evicted: list[tuple[str, _SessionState]] = []
+            with self._lock:
+                for session_id, slot in selected:
+                    if self._states.get(session_id) is not slot:
+                        continue
+                    if slot.active_leases > 0 or slot.lifecycle != "ready":
+                        continue
+                    if self._subscribers.get(session_id):
+                        continue
+                    detached = self._registry.detach(session_id)
+                    if detached is None:
+                        continue
+                    self._registry.begin_closing(session_id, detached)
+                    self._data_version += 1
+                    evicted.append((session_id, detached))
+            self._list_cache_version = -1
+            for session_id, slot in evicted:
                 try:
-                    handle.close()
+                    self._unload_slot(slot)
+                finally:
+                    self._registry.end_closing(session_id)
+                    with self._lock:
+                        self._data_version += 1
+                        self._list_cache_version = -1
+
+    def _unload_slot(self, slot: _SessionState) -> None:
+        try:
+            self._release_child_listeners(parent_id=slot.handle.id)
+            try:
+                slot.unsubscribe()
+            except Exception:
+                pass
+            if slot.agent is not None:
+                self._cancel_agent_orchestration(slot.agent)
+                try:
+                    slot.agent.dispose(keep_inbox=True)
                 except Exception:
-                    pass
-                raise
-            self._states[session_id] = state
-            return state
+                    log.warning(
+                        "failed to dispose unloaded session %s",
+                        slot.handle.id,
+                        exc_info=True,
+                    )
+            try:
+                self._write_session_index(slot.handle.session)
+            except Exception:
+                pass
+        finally:
+            try:
+                slot.handle.close()
+            except Exception:
+                log.warning(
+                    "failed to close unloaded session %s",
+                    slot.handle.id,
+                    exc_info=True,
+                )
 
     def create_session(
         self,
@@ -413,41 +615,30 @@ class LocalRuntime(
             except OSError:
                 log.warning("failed to remove orphan session %s", session_id, exc_info=True)
             raise
+        try:
+            self._registry.register(session_id, state)
+        except Exception:
+            self._discard_slot(state)
+            try:
+                self.persistence.path(session_id).unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
         with self._lock:
-            if self._closed:
-                try:
-                    state.unsubscribe()
-                except Exception:
-                    pass
-                if state.agent is not None:
-                    try:
-                        state.agent.dispose(keep_inbox=False)
-                    except Exception:
-                        pass
-                try:
-                    state.handle.close()
-                except Exception:
-                    pass
-                try:
-                    self.persistence.path(session_id).unlink(missing_ok=True)
-                except OSError:
-                    pass
-                raise RuntimeError("runtime is closed")
-            self._states[session_id] = state
             self._data_version += 1
         self._write_session_index(handle.session)
-        return self._session_view(state)
+        view = self._session_view(state)
+        self._maybe_evict_idle()
+        return view
 
     def get_session(self, session_id: str) -> dict[str, Any]:
-        with self._lifecycle:
-            with self._lock:
-                state = self._ensure_state(session_id)
-            return self._session_view(state)
+        with self._registry.lease(session_id) as state:
+            view = self._session_view(state)
+        self._maybe_evict_idle()
+        return view
 
     def submit(self, session_id: str, text: str) -> dict[str, Any]:
-        with self._lifecycle:
-            with self._lock:
-                state = self._ensure_state(session_id)
+        with self._registry.lease(session_id) as state:
             if not self.model_configured:
                 raise ModelNotConfiguredError(
                     "model is not configured; set HARNESS_API_KEY and "
@@ -462,26 +653,32 @@ class LocalRuntime(
                     "pending inputs require an explicit resume before sending a new message"
                 )
             state.agent.followup(new_user_message(message))
+        self._maybe_evict_idle()
         return {"accepted": True, "sessionId": session_id}
 
     def cancel(self, session_id: str) -> bool:
-        state = self._ensure_state(session_id)
-        if state.agent is None:
-            return False
-        cause = AgentCancelCause("user")
-        cancelled = state.agent.cancel(cause)
-        descendants = 0
-        if self.subagents is not None:
-            try:
-                descendants = self.subagents.cancel_descendants(
-                    state.agent, cause=cause
-                )
-            except Exception:
-                log.warning(
-                    "failed to cancel subagents for %s", session_id, exc_info=True
-                )
-        self.approval_broker.cancel_session(session_id)
-        return bool(cancelled or descendants)
+        with self._registry.lease(session_id) as state:
+            if state.agent is None:
+                result = False
+            else:
+                cause = AgentCancelCause("user")
+                cancelled = state.agent.cancel(cause)
+                descendants = 0
+                if self.subagents is not None:
+                    try:
+                        descendants = self.subagents.cancel_descendants(
+                            state.agent, cause=cause
+                        )
+                    except Exception:
+                        log.warning(
+                            "failed to cancel subagents for %s",
+                            session_id,
+                            exc_info=True,
+                        )
+                self.approval_broker.cancel_session(session_id)
+                result = bool(cancelled or descendants)
+        self._maybe_evict_idle()
+        return result
 
     def resolve_approval(
         self,
@@ -489,7 +686,7 @@ class LocalRuntime(
         approval_id: str,
         decision: str,
     ) -> dict[str, Any]:
-        self._ensure_state(session_id)
+        self._require_header(session_id)
         if decision not in {"allow", "reject"}:
             raise LocalValidationError("decision must be 'allow' or 'reject'")
         outcome = self.approval_broker.resolve(session_id, approval_id, decision)
@@ -506,9 +703,7 @@ class LocalRuntime(
         }
 
     def resume(self, session_id: str) -> dict[str, Any]:
-        with self._lifecycle:
-            with self._lock:
-                state = self._ensure_state(session_id)
+        with self._registry.lease(session_id) as state:
             if not self.model_configured:
                 raise ModelNotConfiguredError("model is not configured")
             assert state.agent is not None
@@ -525,56 +720,87 @@ class LocalRuntime(
             raise CompactionUnavailableError(
                 "compaction is disabled; set HARNESS_COMPACT_ENABLED=on"
             )
-        state = self._ensure_state(session_id)
-        if state.agent is None:
-            raise ModelNotConfiguredError("session has no active agent")
-        if state.agent.busy:
-            raise SessionBusyError("agent is busy; wait for the current turn to finish")
-        try:
-            result = state.agent.compact_now()
-        except AgentBusyError as exc:
-            raise SessionBusyError(str(exc)) from exc
-        except CompactionEngineMissingError as exc:
-            raise CompactionUnavailableError(str(exc)) from exc
-        except AgentError as exc:
-            raise CompactionFailureError(str(exc)) from exc
-        except CompactionError as exc:
-            raise compaction_error(str(exc), exc.code) from exc
-        except LlmError as exc:
-            raise compaction_error(str(exc), "summary") from exc
-        with self._lock:
-            state.context_key = None
-            state.view_seq = -1
+        with self._registry.lease(session_id) as state:
+            if state.agent is None:
+                raise ModelNotConfiguredError("session has no active agent")
+            if state.agent.busy:
+                raise SessionBusyError("agent is busy; wait for the current turn to finish")
+            try:
+                result = state.agent.compact_now()
+            except AgentBusyError as exc:
+                raise SessionBusyError(str(exc)) from exc
+            except CompactionEngineMissingError as exc:
+                raise CompactionUnavailableError(str(exc)) from exc
+            except AgentError as exc:
+                raise CompactionFailureError(str(exc)) from exc
+            except CompactionError as exc:
+                raise compaction_error(str(exc), exc.code) from exc
+            except LlmError as exc:
+                raise compaction_error(str(exc), "summary") from exc
+            with self._lock:
+                state.context_key = None
+                state.view_seq = -1
+            compacted = result is not None
+        self._maybe_evict_idle()
         return {
-            "compacted": result is not None,
+            "compacted": compacted,
             "sessionId": session_id,
         }
+
+    def _artifact_owner_ids(
+        self, session_id: str, state: _SessionState | None
+    ) -> list[str]:
+        ids = [session_id]
+        try:
+            if state is not None:
+                ids.extend(
+                    entry["childId"] for entry in state.catalog_entries
+                )
+            elif self.persistence.path(session_id).is_file():
+                handle = self.persistence.open(session_id, access="read")
+                try:
+                    ids.extend(
+                        entry["childId"]
+                        for entry in self._catalog_entries(handle.session.events)
+                    )
+                finally:
+                    handle.close()
+        except Exception:
+            pass
+        return list(dict.fromkeys(ids))
 
     def delete_session(self, session_id: str) -> bool:
         with self._lifecycle:
             return self._delete_session_locked(session_id)
 
     def _delete_session_locked(self, session_id: str) -> bool:
+        path = self.persistence.path(session_id)
+        self._registry.wait_for_load(session_id)
+        self._registry.wait_not_closing(session_id)
         with self._lock:
+            if self._closed:
+                raise RuntimeError("runtime is closed")
             if session_id in self._deleting:
                 raise SessionNotFoundError(session_id)
             state = self._states.get(session_id)
-            if state is not None:
-                header = state.handle.session.header
-            else:
-                try:
-                    header = self.persistence.stat(session_id).header
-                except Exception:
-                    header = None
-            self._reject_subagent_session(header)
-            path = self.persistence.path(session_id)
-            if state is None and not path.is_file():
+            header = state.handle.session.header if state is not None else None
+        if header is None:
+            if not path.is_file():
                 raise SessionNotFoundError(session_id)
-            self._deleting.add(session_id)
+            header = self.persistence.read_header(session_id)
+        self._reject_subagent_session(header)
+        with self._lock:
+            if session_id in self._deleting:
+                raise SessionNotFoundError(session_id)
             state = self._states.pop(session_id, None)
+            if state is not None:
+                state.lifecycle = "closing"
+            self._deleting.add(session_id)
             subscribers = tuple(self._subscribers.pop(session_id, ()))
             self._data_version += 1
             self._list_cache_version = -1
+            self._registry.notify_all()
+        artifact_owners = self._artifact_owner_ids(session_id, state)
         try:
             self._release_child_listeners(parent_id=session_id)
             self.approval_broker.cancel_session(session_id)
@@ -594,6 +820,7 @@ class LocalRuntime(
                             session_id,
                             exc_info=True,
                         )
+                self._registry.wait_for_leases(state)
                 try:
                     state.handle.close()
                 except Exception:
@@ -610,29 +837,33 @@ class LocalRuntime(
                 raise LocalError(
                     "failed to delete session", code="AGENT_ERROR"
                 ) from exc
-            try:
-                self._session_index_path(session_id).unlink(missing_ok=True)
-            except OSError:
-                log.warning(
-                    "failed to remove session summary index %s",
-                    session_id,
-                    exc_info=True,
-                )
+            self._session_index.remove(session_id)
+            for owner_id in artifact_owners:
+                try:
+                    self.artifacts.delete_session(owner_id)
+                except Exception:
+                    log.warning(
+                        "failed to remove artifacts for %s",
+                        owner_id,
+                        exc_info=True,
+                    )
             return True
         finally:
             with self._lock:
                 self._deleting.discard(session_id)
                 self._data_version += 1
                 self._list_cache_version = -1
+                self._registry.notify_all()
 
     def subscribe(
         self, session_id: str
     ) -> tuple[_Subscription, Callable[[], None]]:
-        with self._lifecycle:
+        with self._registry.lease(session_id):
             with self._lock:
                 if self._closed:
                     raise RuntimeError("runtime is closed")
-                self._ensure_state(session_id)
+                if session_id in self._deleting:
+                    raise SessionNotFoundError(session_id)
                 subscriber = _Subscription(self.settings.sse_queue_max_events)
                 self._subscribers.setdefault(session_id, set()).add(subscriber)
 
@@ -655,8 +886,6 @@ class LocalRuntime(
             if self._closed:
                 return
             self._closed = True
-        self.approval_broker.cancel_all()
-        with self._lock:
             states = list(self._states.values())
             self._states.clear()
             self._deleting.clear()
@@ -665,10 +894,16 @@ class LocalRuntime(
             self._subagent_summary_cache.clear()
             self._data_version += 1
             self._list_cache_version = -1
+            self._registry.notify_all()
+        self.approval_broker.cancel_all()
         for subscribers in subscriber_buses:
             self._close_subscribers(tuple(subscribers))
         for state in states:
-            state.unsubscribe()
+            state.lifecycle = "closing"
+            try:
+                state.unsubscribe()
+            except Exception:
+                pass
             if state.agent is not None:
                 self._cancel_agent_orchestration(state.agent)
                 try:
@@ -677,6 +912,7 @@ class LocalRuntime(
                     log.warning(
                         "failed to dispose agent for %s", state.handle.id, exc_info=True
                     )
+            self._registry.wait_for_leases(state)
             try:
                 self._write_session_index(state.handle.session)
             except Exception:

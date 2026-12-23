@@ -360,6 +360,8 @@ class Agent:
     def run_maintenance(self, job: Callable[[CancelToken], Any]) -> Any:
         done = threading.Event()
         with self._lock:
+            if self._disposed:
+                raise AgentDisposed(f'agent "{self.id}" has been disposed')
             if not isinstance(self._phase, IdlePhase):
                 raise AgentBusyError(f'agent "{self.id}" already has active work')
             maintenance = MaintenancePhase(

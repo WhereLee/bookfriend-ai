@@ -148,7 +148,7 @@ def test_local_tool_output_budget_spills_and_truncates(tmp_path: Path) -> None:
         data = result_event.data
         assert data["truncated"] is True and data["originalTokens"] > 128 and data["omittedChars"] > 0
         spill_path = Path(data["spillPath"])
-        assert spill_path.is_file() and spill_path.parent == tmp_path / "artifacts"
+        assert spill_path.is_file() and spill_path.parent == tmp_path / "artifacts" / session_id
         assert spill_path.read_text(encoding="utf-8") == "Z" * 5000
         text = data["message"]["content"][0]["text"]
         assert "tool output truncated" in text and "full output:" in text

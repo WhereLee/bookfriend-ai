@@ -82,12 +82,12 @@ frontend/
 
 ## 线程控制器与 SSE 协议（`features/thread/`）
 
-- `useThread(sessionId)`：先 `GET /api/sessions/{id}` 得初始视图，再打开 `EventSource /api/sessions/{id}/events`（`snapshot` 也可触发切换 live）。`stream.ts` 解析并过滤帧类型：`snapshot`、`live`、`event`、`status`、`approval`、`approval_resolved`、`job_event`、`subagent_event`、`error`、`warning`、`closed`。
+- `useThread(sessionId)`：先 `GET /api/sessions/{id}` 得初始视图（含尾部消息窗口、`messagesTotal`、`hasEarlierMessages`、`nextBefore`、`messageWindow`、消息 `anchorSeq`），再打开 `EventSource /api/sessions/{id}/events`（`snapshot` 也可触发切换 live）。`loadEarlier()` 调用 `GET /api/sessions/{id}/messages?before=` 取更早一页并合并；`stream.ts` 解析并过滤帧类型：`snapshot`、`live`、`event`、`status`、`approval`、`approval_resolved`、`job_event`、`subagent_event`、`error`、`warning`、`closed`。
 - 帧效果：`live` 增量交给 reducer（`kind:"text"` 累积 `liveText`、`kind:"reasoning"` 累积 `liveReasoning`、`kind:"tool"` 更新 `liveTools`）；持久化事件（`user/message`、`assistant/message`、`assistant/attempt`、`tool/call`、`tool/result`、`turn/start|end`、`compaction/start|summary|end`、`session/end-seed`）合流 60ms 后触发一次 `GET` 刷新（`performRefresh` 串行/合并，切换会话用 epoch 丢弃过期响应）；`subagent_event` 仅在摘要相关事件（`session`、`subagent/start|end`、`assistant/message`、`turn/end`）时刷新父快照；`status`/`approval`/`approval_resolved`/`job_event` 按各自防抖刷新并失效 `sessions` 查询。断线重连退避 `1s → 8s`；`SSE_OVERFLOW` 转 warning toast 并 250ms 重连；`closed` 停止并显示“连接已关闭/重新连接”；`error`/`warning` 显示 toast（approval `409 APPROVAL_NOT_PENDING` 自动收敛本地 pending 并提示“审批已失效”）。
-- **双水位 reducer**（`threadReducer.ts`）：状态 `{view, liveText, liveReasoning, liveTools, loading, loadError, streamSeq, viewSeq}`。`initial`/`snapshot` 用 snapshot 重置 live 缓冲并初始化两水位；带 `seq` 的帧若 `seq <= streamSeq` 丢弃；`refresh` 结果若 `streamSeq < viewSeq` 丢弃，若领先于本地 `streamSeq` 则采纳其 `liveText` 并抬升两水位，若本地帧领先则保留本地 `status/busy/pendingApprovals` 与 live 文本、其余字段采纳并推进 `viewSeq`；`status` 非 running 清理 live；`liveTools` 按 `index` 合并，`presentations` 已含同 `callId`、非 running 或 `clear` 时清理。
-- **写入动作**：发送/取消/恢复/压缩/审批/终止任务均有独立 busy 集合；`409 APPROVAL_NOT_PENDING` 视为陈旧并刷新；写失败 toast + 刷新。`Approve` 调 `POST .../approvals/{id}`；`resume` 返回 `resumed:false` 时 info 提示；`compact` 成功 toast；kill job 成功 toast。
+- **双水位与分页 reducer**（`threadReducer.ts`）：状态 `{view, liveText, liveReasoning, liveTools, loading, loadError, streamSeq, viewSeq, loadingEarlier, earlierHasMore, earlierBefore, earlierVersion}`。`initial`/`snapshot` 用 snapshot 重置 live 缓冲并重置分页元数据；带 `seq` 的帧若 `seq <= streamSeq` 丢弃；`refresh` 结果若 `streamSeq < viewSeq` 丢弃，若领先于本地 `streamSeq` 则采纳其 `liveText` 并抬升两水位，若本地帧领先则保留本地 `status/busy/pendingApprovals` 与 live 文本、其余字段采纳并推进 `viewSeq`；有 `anchorSeq` 时 `refresh` 保留已加载旧页、按 `messagesTotal`/新尾部首锚点填补间隙并在 compaction 使旧前缀失效时丢弃旧页；`earlier_start`/`earlier`/`earlier_error` 以锚点去重前插旧页、合并 presentations 并更新游标/`earlierVersion`；`status` 非 running 清理 live；`liveTools` 按 `index` 合并，`presentations` 已含同 `callId`、非 running 或 `clear` 时清理。
+- **写入动作**：发送/取消/恢复/压缩/审批/终止任务/加载更早消息均有独立 busy 集合；`409 APPROVAL_NOT_PENDING` 视为陈旧并刷新；写失败 toast + 刷新。`Approve` 调 `POST .../approvals/{id}`；`resume` 返回 `resumed:false` 时 info 提示；`compact` 成功 toast；kill job 成功 toast。
 - **首条消息/草稿/恢复**：`useDraft` 按会话 key 持久化草稿；`Composer` 最大高度 220px，`Enter` 发送、`Shift+Enter` 换行、`Ctrl/Cmd+Enter` 强制发送、IME 组合输入（`isComposing`/`keyCode 229`）不提交，触屏（`pointer:coarse`）Enter 换行；禁用原因由 `lib/sessionState.ts` 计算（模型未配置、加载/失败、连接非 live、发送中、只读等）。`needsResume` 时 `PendingInputsBar` 显示待恢复输入与显式“恢复执行”，不自动 resume；运行中发送进入队列并提示“排队发送/已排队 N 条”。`interrupted` 消息与 `interruptedDraft` 统一标为“已中断的回复（未完成）”。
-- **长历史与滚动**：`MESSAGE_WINDOW = 200`；默认只挂载最近 200 条，按钮“显示更早的 N 条消息（还有 M 条）”向上扩展并保持锚点；用户上翻超过 96px 取消贴底，新内容累计“有新消息 · N”/“回到底部”按钮；发送/切换会话/显式回到底部重新贴底。取消贴底后只在读者实际向下滚到近底才重新贴底，流式内容结算/高度收缩不会重新吸附。
+- **长历史与滚动**：服务端默认返回尾部 `HARNESS_SESSION_MESSAGE_WINDOW=200` 条窗口；`MESSAGE_WINDOW = 200` 同时用于本地渲染窗口——已加载消息多于窗口时先本地展开，否则通过 `loadEarlier()` 按游标加载更早页，保持滚动锚点；`useStickToBottom` 以 `historyVersion` 区分旧页前插（不记为“新消息”）与新尾部消息。用户上翻超过 96px 取消贴底，新内容累计“有新消息 · N”/“回到底部”按钮；发送/切换会话/显式回到底部重新贴底。取消贴底后只在读者实际向下滚到近底才重新贴底，流式内容结算/高度收缩不会重新吸附。
 - **思考过程**：流式期无 `liveText` 时 `ReasoningBlock` 自动展开（可手动收起，后续 reasoning 不重开）；`liveText` 出现即自动折叠到回答期（可手动开合）；最终消息的 reasoning 块默认折叠。重连/刷新不重放实时 reasoning（最终消息保留完整折叠块）；折叠内容不挂载。
 - **工具调用行**：`ToolCard` 采用参考 dsh 的安静无边框单行 disclosure（状态图标 + 标题 + 参数摘要 + 非被动副作用提示），不再使用整块外框；仅审批/错误自动展开，完成后以 `grid-template-rows` 过渡折叠；详情首次展开才挂载，折叠后保留挂载以平滑收起（`aria-expanded`/`aria-controls`、`inert` 隐藏）。
 - **引用悬浮**：正文中的 `[显示文本](cite:章序号:行号[-结束行])` 由通用 `Markdown` 白名单识别并通过 `CitationLink`/`CitationContext` 渲染；书友层 `NovelCitationProvider` 懒加载并缓存章节列表，`NovelCitation` 在 hover/键盘聚焦/点击时用 Radix Popover 显示《书名》、章节标题、行号或行范围；无效/缺失章节降级为“引用出处无法定位”。`MessageItem`/`InterruptedDraft` 的复制先经 `stripCitationLinks` 去掉 marker；旧消息的纯文本括号引用保持原样。
@@ -121,7 +121,7 @@ frontend/
 
 ## 测试策略
 
-- **Vitest**（`frontend/tests/`，`*.test.{ts,tsx}` 测试文件 + `setup.ts` + `support/{app.tsx,factories.ts,fixtures.ts}`）：流协议/事件效果、reducer 双水位/迟到帧/审批/live reasoning/live tools、API 共享核心与错误归一（含模型切换、novel 413/422/网络/abort/prompt）、`features/novel/novelUtils` 校验/标题/格式化/URL、`messageWindow`/`visibleInterruptedDraft`、会话状态/禁用原因矩阵、Markdown 安全、ToolViews、审批区、Composer、Sidebar/Topbar/Inspector/Thread、AppFlows（3s 回退、导航清理、草稿保护、首条握手等）、`NovelImport`（上传/兜底/规则/移除小说/旧会话/书架）、`NovelApp`（路由/深链/旧会话只读/删除/旧会话分组/书库失败深链/radiogroup/导航 epoch/模型切换）、`ResearchActivity`。
+- **Vitest**（`frontend/tests/`，`*.test.{ts,tsx}` 测试文件 + `setup.ts` + `support/{app.tsx,factories.ts,fixtures.ts}`）：流协议/事件效果、reducer 双水位/迟到帧/审批/live reasoning/live tools、历史分页合并/刷新保留旧页/compaction 重置/`loadEarlier`（`threadPagingReducer.test.ts`、`ThreadPaging.test.tsx`）、API 共享核心与错误归一（含模型切换、novel 413/422/网络/abort/prompt）、`features/novel/novelUtils` 校验/标题/格式化/URL、`messageWindow`/`visibleInterruptedDraft`、会话状态/禁用原因矩阵、Markdown 安全、ToolViews、审批区、Composer、Sidebar/Topbar/Inspector/Thread、AppFlows（3s 回退、导航清理、草稿保护、首条握手等）、`NovelImport`（上传/兜底/规则/移除小说/旧会话/书架）、`NovelApp`（路由/深链/旧会话只读/删除/旧会话分组/书库失败深链/radiogroup/导航 epoch/模型切换）、`ResearchActivity`。
 - **Playwright E2E**（`frontend/e2e/`，`*.spec.ts`）：`interaction.spec.ts`（审批允许/拒绝+续答、慢流中断保留并续聊、发送失败保留草稿重试+思考过程展开/折叠）、`novel-mode.spec.ts`（默认常规、调研选择器、刷新持久化、子代理页签 axe）、`quality.spec.ts`（浅深主题、长标题、移动端、界面基调、模型路由切换、多处 axe）、`shell.spec.ts`（自定义格式学习/复用/规则移除/移除小说确认框 axe/旧会话只读/有书深链/移动端）、`tool-progress.spec.ts`（工具参数生成中准备行→正式工具卡）。
 - **fixture**（`e2e/fixture_server.py`）：真实 FastAPI + `LocalRuntime` + SSE + `build_novel_feature`（共享 `NovelLibrary`）+ 脚本化 `FixtureAdapter`（providers `fixture`/`fixture-alt`）与 `save_note` 非只读 fixture 工具；触发词覆盖 Markdown/思考过程/慢流取消/子代理/慢速 `search_text` 参数/审批；`FailFirstSend` 包装首个含“请模拟发送失败”的 `POST .../messages` 返回 500 信封。`playwright.config.ts` 单 worker、`retries` CI=1、45s 超时、`E2E_PORT` 默认 8231、`reuseExistingServer:false`、固定 `E2E_DATA_DIR`（默认 `%TEMP%\bookfriend-e2e-data`，basename 以 `bookfriend-e2e-` 开头时启动前清旧/正常退出/global-teardown 兜底清理；不写仓库/`.env`/`data/`）。
 
@@ -138,14 +138,14 @@ frontend/
 - 新增 API 字段/端点：先改 `api/types.ts` 与测试 factories，再改 reducer/组件/测试；同步 `docs/architecture.md`/`README.md` 的 API 列表。
 - 新增工具结果视图：在 `components/tool/ToolViews.tsx` 增加解析与渲染，在 `ToolViews.test.tsx` 加正反例（含不安全 URL/截断），更新 `lib/labels.ts` 摘要；不得注入 HTML。
 - 新增交互/组件：优先复用 `components/ui` 与语义 token；组件测试放 `frontend/tests/`（不要放到 `src/`）；涉及真实流/审批/滚动/移动端/axe 时扩展 `e2e/`（E2E 预算/数量变化同步 `docs/verification.md`）。
-- 改 SSE/视图字段：同时检查 `stream.ts`、`threadReducer.ts`、`useThread.ts` 与 `tests/test_local_http_sse.py`/`tests/test_local_view_model.py`；保持“快照 + 双水位刷新守卫 + seq 增量 + 合流刷新”，不要在每帧做全量 GET。
+- 改 SSE/视图字段：同时检查 `stream.ts`、`threadReducer.ts`、`useThread.ts` 与 `tests/test_local_http_sse.py`/`tests/test_local_view_model.py`/`tests/test_local_read_model.py`；保持“快照 + 双水位刷新守卫 + seq 增量 + 合流刷新 + `anchorSeq` 历史合并”，不要在每帧做全量 GET。
 - 改主题/token：检查深浅两套主题、代码块、工具卡、审批卡与 axe 扫描；不要引入远程字体/CDN。
 - 改思考过程/流式 reasoning：`live` 的 `reasoning` 累积到 `liveReasoning`，`liveText` 只收 `text`；`clearLive`/非 running 必须同时清空两者；`refresh` 对称处理；`StreamingMessage`/`ReasoningBlock` 展开/折叠状态与 `Thread` 的 `streamVersion` 同步；补 reducer/Thread 测试并跑 E2E。
 - 改前端后命令：`pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm e2e`，确认 `git diff` 中 `src/bookfriend/local/web/` 已同步。
 
 ## 已知边界
 
-- 无会话重命名/PATCH API（标题由后端从首条用户消息派生）；快照全量无分页（前端仅 200 条窗口挂载）；首帧/重连 JSON 随历史线性增长。
+- 无会话重命名/PATCH API（标题由后端从首条用户消息派生）；历史消息经服务端尾部窗口 + `before` 游标分页加载，首帧/重连 JSON 与窗口大小相关但仍包含全局摘要字段；浏览器内 `Ctrl+F` 仅能搜索已加载页（更早消息需加载）。
 - 子代理记录是打开时拉取的只读快照，不支持输入/继续，无实时子代理流；任务页无完整输出/退出码读取接口。
 - SSE 断线期间禁用 Composer；断线窗口内服务端快速错误帧不会在重连快照中重放；`closed` 需手动重连。
 - 实时 reasoning 仅生成中显示；重连/刷新不重放；折叠内容不挂载；无全局“始终不自动展开/折叠”偏好。

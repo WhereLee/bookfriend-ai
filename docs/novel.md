@@ -21,7 +21,7 @@
 - `book_id = <slug>-<raw_sha256 前 8 位小写>`；`slug` 取 title 小写 ASCII `[a-z0-9-]` 截断 55 字符，为空则 `book`；必须匹配 `^[a-z0-9][a-z0-9-]{2,63}$`。重新导入同一 `book_id` 原子覆盖。
 - 校验：`title`/`author` 清洗控制字符/换行/双向文本类字符，折叠空白，上限 `MAX_TITLE_CHARS=200`、`MAX_AUTHOR_CHARS=120`；`sourceName` 去路径、去非法字符，超 255 保留后缀；标识/路径解析阻止目录穿越与符号链接越界。
 - 写入：章节与 `book.json` 先写入同目录临时目录（`.tmp-<id>-*`），逐文件 fsync，回读校验后再替换目标；被替换目标进入 `.bak-<id>-*`；`cleanup_library` 清理 `.tmp-*`/`.rm-*`、在目标缺失时恢复 `.bak-*`、清理 `.rules.json.*.tmp`，并收集错误；`rules.json` 与列表索引类小文件用临时文件 + `os.replace` 原子写。
-- 锁：`store.py` 按规范化 `data_dir` 维护进程内读写锁 + 跨进程共享/独占文件锁（Windows `LockFileEx`/`UnlockFileEx`；Unix `fcntl.flock`；锁文件在系统临时目录 `bookfriend-novel-locks/<hash>.lock`）。读路径 `load_book`/`book_meta`/`validate_book`/`read`/`search`/`load_user_rules`/`list_rules` 持共享读；`import_bytes`/`save_book`/`remove_book`/`save_user_rules`/`remove_rule`/`cleanup_library`/`list_books`（会清理 artifact）持独占写。锁获取/IO 失败统一 `STORAGE_ERROR`。同进程持共享读时不可升级写锁；写锁内嵌读允许，写锁禁止嵌套读以保持跨进程语义。自动测试覆盖同进程并发读写与锁错误路径；跨进程锁目前是代码实现边界（无自动测试中的多进程探针）。
+- 锁：`store.py` 按规范化 `data_dir` 维护进程内读写锁 + 跨进程共享/独占文件锁（Windows `LockFileEx`/`UnlockFileEx`；Unix `fcntl.flock`；锁文件在系统临时目录 `bookfriend-novel-locks/<hash>.lock`）。读路径 `load_book`/`book_meta`/`validate_book`/`read`/`search`/`load_user_rules`/`list_rules` 与稳定状态下的 `list_books` 持共享读；`import_bytes`/`save_book`/`remove_book`/`save_user_rules`/`remove_rule`/`cleanup_library` 持独占写；`list_books` 仅当检测到书库残留 artifact/规则临时文件时才先取得独占写锁执行 `cleanup_library`，随后以共享读扫描（读写互斥仍阻止其穿越正在进行的导入）。锁获取/IO 失败统一 `STORAGE_ERROR`。同进程持共享读时不可升级写锁；写锁内嵌读允许，写锁禁止嵌套读以保持跨进程语义。自动测试覆盖同进程并发读写与锁错误路径，以及 `tests/test_novel_cross_process_lock.py` 跨进程独占锁阻塞/释放探针。
 
 ## 2. 导入、编码与错误
 
@@ -84,9 +84,9 @@ CLI 额外会报 `FILE_NOT_FOUND`、`CANCELLED`。
 `NovelLibrary(data_dir)`（`novel/service.py`）是 CLI/HTTP/Agent 共用的业务门面；关键方法：
 `import_upload`, `list_books`（返回带 `.errors` 的 `BookList`）, `book_meta`, `validate_book`（共享读锁下逐个校验章节文件，供会话绑定预校验）, `chapters_payload`, `read`, `search`, `list_rules`, `remove_rule`, `remove_book`。
 
-- `list_books`：先 `cleanup_library`；逐个合法 id 目录尝试 `load_book`，坏书跳过并记录 `{id,code,message}`（消息不含数据目录）；非合法目录名忽略。
+- `list_books`：检测到残留 artifact/规则临时文件时先 `cleanup_library`（独占写），随后在共享读锁下逐个合法 id 目录调用 `_read_book_payload`，坏书跳过并记录 `{id,code,message}`（消息不含数据目录）；非合法目录名忽略。
 - `remove_book`：校验合法 ID，允许删除损坏目录：先原子 rename 到 `.rm-<id>-<hex>` 再删除；不存在 `BOOK_NOT_FOUND`。
-- `search`（`novel/search.py`）：按行做子串匹配（默认 `casefold` 不区分大小写），返回 `bookId/bookTitle/query/caseSensitive/offset/limit/totalMatches/hasMore/matches[{chapter,title,kind,line,text}]`；`DEFAULT_SEARCH_LIMIT=50`、`MAX_SEARCH_LIMIT=200`；`offset>=0`、`limit` 1..200、空 query 报 `INVALID_ARGUMENTS`；全章读取失败 `BOOK_CORRUPT`。
+- `search`（`novel/search.py`）：按行做子串匹配（默认 `casefold` 不区分大小写），返回 `bookId/bookTitle/query/caseSensitive/offset/limit/totalMatches/hasMore/matches[{chapter,title,kind,line,text}]`；`DEFAULT_SEARCH_LIMIT=50`、`MAX_SEARCH_LIMIT=200`；`offset>=0`、`limit` 1..200、空 query 报 `INVALID_ARGUMENTS`；全章读取失败 `BOOK_CORRUPT`（包括已缓存书在外部文件被改坏时指纹失效重建）。`NovelLibrary.search` 使用 `BookTextCache`（`novel/cache.py`）：LRU 上限 `SEARCH_CACHE_MAX_BOOKS=4`、`SEARCH_CACHE_MAX_CHARS=4_000_000`；查询缓存 `SEARCH_QUERY_CACHE_MAX_ENTRIES=8`、单查询最多缓存 `SEARCH_QUERY_CACHE_MAX_MATCHES=2000` 条匹配；指纹 = `book.json` 规范化 JSON + 各章文件 `(mtime_ns,size)`，不符即从盘重读校验；导入/删书清缓存。
 - CLI：`python -m bookfriend.novel [--data-dir DIR] [--json] <command>`（`import <file> [--title] [--author] [--encoding] [--chapter-sample SAMPLE]...`、`books`、`chapters <book_id>`、`read <book_id> <seq> [--start-line N] [--end-line M]`、`rules list`、`rules remove <rule_id>`）。
   - 退出码 0 成功 / 2 可预期错误；`--json` 成功与错误 JSON 均以 UTF-8 写 stdout（Windows 非 TTY 管道同样可直接 `json.loads`）；`--json --help` 仍是 argparse 人类帮助；人类模式错误与交互提示走 stderr。
   - `import` 无 `--json` 且匹配失败时交互提示粘贴第一章标题行（空行/EOF 取消 `CANCELLED` exit 2；样例失败继续提示）；`--json` 或给定 `--chapter-sample` 不交互。
@@ -132,6 +132,8 @@ CLI 额外会报 `FILE_NOT_FOUND`、`CANCELLED`。
 - `tests/test_novel_api.py`：HTTP 端点、上传 32 MiB/默认 8 MiB、删除隔离、统一错误信封。
 - `tests/test_novel_modes.py`：模式规范化、旧会话默认、创建/持久化/非法模式、prompt 与工具面、常规“边说边查”脚本流程。
 - `tests/test_novel_data_safety.py`：坏书列表容错/删除、规则与数据目录锁/并发回滚、坏章/空页/参数/内置 ID 保护/清洗/原子清理/规则使用清理/正文章节预校验。
+- `tests/test_novel_search_cache.py`：搜索行/查询缓存复用、分页、文件变化失效、`BOOK_CORRUPT` 校验、LRU/查询缓存上限。
+- `tests/test_novel_cross_process_lock.py`：跨进程独占锁阻塞与子进程释放后获取。
 
 ## 10. 已知边界
 

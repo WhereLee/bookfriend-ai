@@ -49,7 +49,11 @@ UNTRUSTED_CONTENT_SECTION = (
 DEFAULT_MAX_BODY_BYTES = 8 * 1024 * 1024
 DEFAULT_SSE_QUEUE_MAX_EVENTS = 1024
 DEFAULT_SSE_HEARTBEAT_S = 10.0
-DEFAULT_SSE_POLL_S = 0.05
+DEFAULT_SSE_POLL_S = 0.5
+DEFAULT_SESSION_MAX_LOADED = 16
+DEFAULT_SESSION_IDLE_UNLOAD_S = 1800.0
+DEFAULT_SESSION_MESSAGE_WINDOW = 200
+DEFAULT_ARTIFACTS_MAX_BYTES = 512 * 1024 * 1024
 DEFAULT_SHUTDOWN_GRACE_S = 5.0
 DEFAULT_SUBAGENT_MAX_ACTIVE = 8
 DEFAULT_SUBAGENT_MAX_DEPTH = 1
@@ -325,6 +329,10 @@ class LocalSettings:
     sse_queue_max_events: int = DEFAULT_SSE_QUEUE_MAX_EVENTS
     sse_heartbeat_s: float = DEFAULT_SSE_HEARTBEAT_S
     sse_poll_s: float = DEFAULT_SSE_POLL_S
+    session_max_loaded: int = DEFAULT_SESSION_MAX_LOADED
+    session_idle_unload_s: float = DEFAULT_SESSION_IDLE_UNLOAD_S
+    session_message_window: int = DEFAULT_SESSION_MESSAGE_WINDOW
+    artifacts_max_bytes: int = DEFAULT_ARTIFACTS_MAX_BYTES
     max_body_bytes: int = DEFAULT_MAX_BODY_BYTES
 
     def __post_init__(self) -> None:
@@ -368,6 +376,27 @@ class LocalSettings:
             value = _finite(getattr(self, name), name)
             if value <= 0:
                 raise ValueError(f"{name} must be positive")
+        if (
+            isinstance(self.session_max_loaded, bool)
+            or not isinstance(self.session_max_loaded, int)
+            or self.session_max_loaded < 0
+        ):
+            raise ValueError("session_max_loaded must be a non-negative integer")
+        idle_unload = _finite(self.session_idle_unload_s, "session_idle_unload_s")
+        if idle_unload < 0:
+            raise ValueError("session_idle_unload_s must be non-negative")
+        if (
+            isinstance(self.session_message_window, bool)
+            or not isinstance(self.session_message_window, int)
+            or self.session_message_window <= 0
+        ):
+            raise ValueError("session_message_window must be a positive integer")
+        if (
+            isinstance(self.artifacts_max_bytes, bool)
+            or not isinstance(self.artifacts_max_bytes, int)
+            or self.artifacts_max_bytes < 0
+        ):
+            raise ValueError("artifacts_max_bytes must be a non-negative integer")
         if self.temperature is not None:
             _finite(self.temperature, "temperature")
             if self.temperature < 0:
@@ -590,6 +619,29 @@ class LocalSettings:
                 "HARNESS_SSE_POLL_S",
                 DEFAULT_SSE_POLL_S,
                 minimum=0.001,
+            ),
+            session_max_loaded=_int(
+                env,
+                "HARNESS_SESSION_MAX_LOADED",
+                DEFAULT_SESSION_MAX_LOADED,
+                minimum=0,
+            ),
+            session_idle_unload_s=_float(
+                env,
+                "HARNESS_SESSION_IDLE_UNLOAD_S",
+                DEFAULT_SESSION_IDLE_UNLOAD_S,
+                minimum=0.0,
+            ),
+            session_message_window=_int(
+                env,
+                "HARNESS_SESSION_MESSAGE_WINDOW",
+                DEFAULT_SESSION_MESSAGE_WINDOW,
+            ),
+            artifacts_max_bytes=_int(
+                env,
+                "HARNESS_ARTIFACTS_MAX_BYTES",
+                DEFAULT_ARTIFACTS_MAX_BYTES,
+                minimum=0,
             ),
             max_body_bytes=_int(
                 env,
@@ -828,11 +880,15 @@ def _third_from_env(env: Mapping[str, str]) -> ModelEndpoint | None:
 
 
 __all__ = [
+    "DEFAULT_ARTIFACTS_MAX_BYTES",
     "DEFAULT_MAX_BODY_BYTES",
     "DEFAULT_SHUTDOWN_GRACE_S",
     "DEFAULT_SSE_HEARTBEAT_S",
     "DEFAULT_SSE_POLL_S",
     "DEFAULT_SSE_QUEUE_MAX_EVENTS",
+    "DEFAULT_SESSION_IDLE_UNLOAD_S",
+    "DEFAULT_SESSION_MAX_LOADED",
+    "DEFAULT_SESSION_MESSAGE_WINDOW",
     "DEFAULT_SYSTEM_PROMPT",
     "EffectiveModelProfile",
     "LOOPBACK_HOSTS",

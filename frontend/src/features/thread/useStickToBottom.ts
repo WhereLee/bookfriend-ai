@@ -6,6 +6,7 @@ export interface StickToBottomOptions {
   anchorCount: number;
   streamVersion: string;
   auxiliaryKey?: string;
+  historyVersion?: number;
   resetKey: string;
   scrollRequest: number;
 }
@@ -14,6 +15,7 @@ export function useStickToBottom({
   anchorCount,
   streamVersion,
   auxiliaryKey = "",
+  historyVersion = 0,
   resetKey,
   scrollRequest,
 }: StickToBottomOptions) {
@@ -23,6 +25,7 @@ export function useStickToBottom({
   const [unseen, setUnseen] = useState(0);
   const anchorRef = useRef(anchorCount);
   const baselineRef = useRef(anchorCount);
+  const historyRef = useRef(historyVersion);
   const lastTopRef = useRef(0);
 
   useLayoutEffect(() => {
@@ -76,6 +79,11 @@ export function useStickToBottom({
   }, [resetKey]);
 
   useLayoutEffect(() => {
+    if (historyVersion !== historyRef.current) {
+      historyRef.current = historyVersion;
+      baselineRef.current = anchorCount;
+      return;
+    }
     const element = scrollRef.current;
     if (!element) return;
     if (pinnedRef.current) {
@@ -86,7 +94,7 @@ export function useStickToBottom({
     if (anchorCount > baselineRef.current) {
       setUnseen(anchorCount - baselineRef.current);
     }
-  }, [anchorCount, streamVersion, auxiliaryKey]);
+  }, [anchorCount, streamVersion, auxiliaryKey, historyVersion]);
 
   useLayoutEffect(() => {
     if (scrollRequest <= 0) return;

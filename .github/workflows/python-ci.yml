@@ -30,6 +30,22 @@ jobs:
       - name: Compile
         run: python -m compileall -q src/bookfriend tests
 
+  backend-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Ruff
+        run: ruff check src/bookfriend tests
+      - name: Pytest
+        run: python -m pytest -q
+      - name: Compile
+        run: python -m compileall -q src/bookfriend tests
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

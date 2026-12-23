@@ -19,10 +19,12 @@ from ..harness.tools import (
 )
 
 from .runtime_support import (
-    _Subscription,
+    _catalog_entry,
     _default_pre_execute,
     _error_payload,
 )
+from .sse import SubscriptionBuffer as _Subscription
+from ..harness.session.read_model import SessionProjection
 
 log = logging.getLogger(__name__)
 
@@ -254,6 +256,9 @@ class RuntimeEventsMixin:
                         bucket.discard(subscriber)
                         if not bucket:
                             self._subscribers.pop(session_id, None)
+                    notify = getattr(subscriber, "notify", None)
+                    if callable(notify):
+                        notify()
 
     def _close_subscribers(self, subscribers: Sequence[_Subscription]) -> None:
         if not subscribers:
@@ -266,6 +271,9 @@ class RuntimeEventsMixin:
                 subscriber.put_nowait(message)
             except queue.Full:
                 subscriber.overflow = True
+                notify = getattr(subscriber, "notify", None)
+                if callable(notify):
+                    notify()
 
     def _on_status(self, session_id: str, status: str) -> None:
         if status == "idle":
@@ -312,6 +320,33 @@ class RuntimeEventsMixin:
         payload["severity"] = "warning"
         self._publish(session_id, payload)
 
+    def _advance_projection(self, state: Any, events: list[Any]) -> None:
+        projection = state.projection
+        if not isinstance(projection, SessionProjection):
+            return
+        try:
+            for event in events:
+                if event.seq < projection.event_count:
+                    continue
+                projection.apply(event)
+        except Exception:
+            try:
+                count, prefix, _ = state.handle.session.snapshot_at(
+                    state.published_event_count
+                )
+                state.projection = SessionProjection(prefix[:count])
+            except Exception:
+                log.warning(
+                    "failed to rebuild session projection",
+                    exc_info=True,
+                )
+        for event in events:
+            entry = _catalog_entry(event)
+            if entry is None or entry["childId"] in state.catalog_ids:
+                continue
+            state.catalog_ids.add(entry["childId"])
+            state.catalog_entries.append(entry)
+
     def _on_events(self, session_id: str, events: list[Any]) -> None:
         session = None
         with self._lock:
@@ -329,6 +364,9 @@ class RuntimeEventsMixin:
                         state.live_text = ""
                     if event.seq + 1 > state.published_event_count:
                         state.published_event_count = event.seq + 1
+            if state is not None:
+                self._advance_projection(state, events)
+            for event in events:
                 self._publish(
                     session_id,
                     {

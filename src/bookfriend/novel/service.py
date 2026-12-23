@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from . import store
+from .cache import BookTextCache
 from .search import DEFAULT_SEARCH_LIMIT, search as _search_text
 
 
@@ -12,6 +13,7 @@ class NovelLibrary:
 
     def __init__(self, data_dir: str | Path = "data") -> None:
         self.data_dir = Path(data_dir)
+        self._search_cache = BookTextCache()
 
     def import_upload(
         self,
@@ -23,7 +25,7 @@ class NovelLibrary:
         encoding: str | None = None,
         samples: Sequence[str] | None = None,
     ) -> dict[str, Any]:
-        return store.import_bytes(
+        result = store.import_bytes(
             raw,
             filename,
             data_dir=self.data_dir,
@@ -32,6 +34,8 @@ class NovelLibrary:
             encoding=encoding,
             samples=samples,
         )
+        self._search_cache.clear()
+        return result
 
     def list_books(self) -> list[dict[str, Any]]:
         return store.list_books(self.data_dir)
@@ -76,6 +80,7 @@ class NovelLibrary:
             limit=limit,
             case_sensitive=case_sensitive,
             data_dir=self.data_dir,
+            cache=self._search_cache,
         )
 
     def list_rules(self) -> list[dict[str, Any]]:
@@ -85,7 +90,9 @@ class NovelLibrary:
         return store.remove_rule(rule_id, self.data_dir)
 
     def remove_book(self, book_id: str) -> dict[str, Any]:
-        return store.remove_book(book_id, self.data_dir)
+        result = store.remove_book(book_id, self.data_dir)
+        self._search_cache.invalidate(book_id)
+        return result
 
 
 __all__ = ["NovelLibrary"]

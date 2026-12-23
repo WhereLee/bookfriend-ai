@@ -9,6 +9,7 @@ import type {
   ResolveApprovalResult,
   ResumeResult,
   SendMessageResult,
+  SessionMessagesPage,
   SessionSummary,
   SessionView,
   SessionsPayload,
@@ -198,6 +199,12 @@ export const api = {
 
   getSession: (sessionId: string, signal?: AbortSignal) =>
     apiRequest<SessionView>(sessionPath(sessionId), { signal }),
+
+  getSessionMessages: (sessionId: string, before: number, signal?: AbortSignal) =>
+    apiRequest<SessionMessagesPage>(
+      sessionPath(sessionId, `/messages?before=${encodeURIComponent(String(before))}`),
+      { signal },
+    ),
 
   deleteSession: (sessionId: string) =>
     apiRequest<void>(sessionPath(sessionId), { method: "DELETE" }),

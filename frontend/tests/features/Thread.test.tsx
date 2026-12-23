@@ -29,6 +29,10 @@ function controllerFor(state: Partial<ThreadState> = {}): ThreadController {
       loadError: null,
       streamSeq: -1,
       viewSeq: -1,
+      loadingEarlier: false,
+      earlierHasMore: false,
+      earlierBefore: null,
+      earlierVersion: 0,
       ...state,
     },
     connection: "live",
@@ -38,11 +42,13 @@ function controllerFor(state: Partial<ThreadState> = {}): ThreadController {
     compact: vi.fn(async () => true),
     killJob: vi.fn(async () => true),
     resolveApproval: vi.fn(async () => true),
+    loadEarlier: vi.fn(async () => true),
     approvalBusyIds: new Set(),
     cancelBusy: false,
     resumeBusy: false,
     compactBusy: false,
     jobBusyIds: new Set(),
+    loadingEarlier: false,
   };
 }
 function threadProps(

@@ -25,11 +25,13 @@ export interface ThreadController {
   compact: () => Promise<boolean>;
   killJob: (jobId: string) => Promise<boolean>;
   resolveApproval: (approvalId: string, decision: ApprovalDecision) => Promise<boolean>;
+  loadEarlier: () => Promise<boolean>;
   approvalBusyIds: ReadonlySet<string>;
   cancelBusy: boolean;
   resumeBusy: boolean;
   compactBusy: boolean;
   jobBusyIds: ReadonlySet<string>;
+  loadingEarlier: boolean;
 }
 
 function withAdded(set: ReadonlySet<string>, value: string): Set<string> {
@@ -124,6 +126,7 @@ export function useThread(sessionId: string | null): ThreadController {
 
   const sessionIdRef = useRef<string | null>(sessionId);
   const viewRef = useRef<SessionView | null>(state.view);
+  const stateRef = useRef<ThreadState>(state);
   const refreshTimer = useRef<number | null>(null);
   const refreshScopeRef = useRef<RefreshScope>({ epoch: 0, running: false, queued: false });
   const sessionsTimer = useRef<number | null>(null);
@@ -132,7 +135,8 @@ export function useThread(sessionId: string | null): ThreadController {
   useEffect(() => {
     sessionIdRef.current = sessionId;
     viewRef.current = state.view;
-  }, [sessionId, state.view]);
+    stateRef.current = state;
+  }, [sessionId, state]);
 
   const invalidateSessions = useCallback(() => {
     if (sessionsTimer.current !== null) return;
@@ -606,6 +610,39 @@ export function useThread(sessionId: string | null): ThreadController {
     [approvalBusyBySession, pushToast, scheduleSessionRefresh],
   );
 
+  const loadEarlier = useCallback(async (): Promise<boolean> => {
+    const id = sessionIdRef.current;
+    const current = stateRef.current;
+    const before = current.earlierBefore;
+    if (!id || current.loadingEarlier || !current.earlierHasMore || before === null) return false;
+    const epoch = epochRef.current;
+    dispatch({ type: "earlier_start" });
+    try {
+      const page = await api.getSessionMessages(id, before);
+      if (sessionIdRef.current !== id || epochRef.current !== epoch) return false;
+      dispatch({ type: "earlier", page });
+      return true;
+    } catch (error) {
+      if (isAbortError(error)) {
+        if (sessionIdRef.current === id && epochRef.current === epoch) {
+          dispatch({ type: "earlier_error" });
+        }
+        return false;
+      }
+      const apiError = toApiError(error);
+      if (sessionIdRef.current !== id || epochRef.current !== epoch) return false;
+      dispatch({ type: "earlier_error" });
+      pushToast({
+        tone: "error",
+        title: "加载更早消息失败",
+        message: apiError.message,
+        detail: errorDetail(apiError),
+        dedupeKey: "earlier-messages-error",
+      });
+      return false;
+    }
+  }, [pushToast]);
+
   const cancelBusy = sessionId !== null && cancelSessions.has(sessionId);
   const resumeBusy = sessionId !== null && resumeSessions.has(sessionId);
   const compactBusy = sessionId !== null && compactSessions.has(sessionId);
@@ -624,11 +661,13 @@ export function useThread(sessionId: string | null): ThreadController {
       compact,
       killJob,
       resolveApproval,
+      loadEarlier,
       approvalBusyIds,
       cancelBusy,
       resumeBusy,
       compactBusy,
       jobBusyIds,
+      loadingEarlier: state.loadingEarlier,
     }),
     [
       state,
@@ -639,6 +678,7 @@ export function useThread(sessionId: string | null): ThreadController {
       compact,
       killJob,
       resolveApproval,
+      loadEarlier,
       approvalBusyIds,
       cancelBusy,
       resumeBusy,

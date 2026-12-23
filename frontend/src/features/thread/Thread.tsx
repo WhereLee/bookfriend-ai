@@ -166,6 +166,14 @@ export function Thread({
     [messages, presentations, pendingApprovals, interruptedDraft],
   );
   const { hiddenCount, visibleMessages } = messageWindow(projection.messages, visibleCount);
+  const earlierHasMore = state.earlierHasMore;
+  const loadingEarlier = controller.loadingEarlier;
+  const remainingEarlier = Math.max(0, (view?.messagesTotal ?? messages.length) - messages.length);
+  const serverPageSize = Math.min(
+    view?.messageWindow ?? MESSAGE_WINDOW,
+    Math.max(1, remainingEarlier || (view?.messageWindow ?? MESSAGE_WINDOW)),
+  );
+  const showEarlierButton = hiddenCount > 0 || earlierHasMore;
   const streaming = isThreadStreaming(state);
   const liveToolsVersion = state.liveTools
     .map((tool) => `${tool.index}:${tool.callId}:${tool.detail}:${tool.phase}:${tool.argsComplete}`)
@@ -180,6 +188,7 @@ export function Thread({
     anchorCount,
     streamVersion,
     auxiliaryKey,
+    historyVersion: state.earlierVersion,
     resetKey: sessionId ?? "draft",
     scrollRequest,
   });
@@ -191,13 +200,24 @@ export function Thread({
     pendingAnchor.current = null;
   }, [visibleCount, scrollRef]);
 
-  function showEarlier() {
-    if (!scrollRef.current) {
+  async function showEarlier() {
+    if (hiddenCount > 0) {
+      if (!scrollRef.current) {
+        setVisibleCount((current) => current + MESSAGE_WINDOW);
+        return;
+      }
+      pendingAnchor.current = scrollRef.current.scrollHeight;
       setVisibleCount((current) => current + MESSAGE_WINDOW);
       return;
     }
-    pendingAnchor.current = scrollRef.current.scrollHeight;
-    setVisibleCount((current) => current + MESSAGE_WINDOW);
+    if (!earlierHasMore || loadingEarlier) return;
+    if (scrollRef.current) pendingAnchor.current = scrollRef.current.scrollHeight;
+    const loaded = await controller.loadEarlier();
+    if (loaded) {
+      setVisibleCount((current) => current + MESSAGE_WINDOW);
+    } else {
+      pendingAnchor.current = null;
+    }
   }
 
   if (sessionId && state.loading) {
@@ -252,12 +272,32 @@ export function Thread({
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
       >
         <div className="mx-auto w-full max-w-[760px] px-4 pt-5 pb-8 sm:px-6 sm:pt-7">
-          {hiddenCount > 0 ? (
+          {showEarlierButton ? (
             <div className="mb-5 flex justify-center">
-              <Button variant="ghost" size="sm" onClick={showEarlier}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  void showEarlier();
+                }}
+                disabled={loadingEarlier}
+              >
                 <ChevronUp aria-hidden="true" className="size-3.5" />
-                显示更早的 {Math.min(MESSAGE_WINDOW, hiddenCount)} 条消息
-                <span className="text-fg-subtle">（还有 {hiddenCount} 条）</span>
+                {loadingEarlier ? (
+                  "正在加载更早的消息…"
+                ) : hiddenCount > 0 ? (
+                  <>
+                    显示更早的 {Math.min(MESSAGE_WINDOW, hiddenCount)} 条消息
+                    <span className="text-fg-subtle">（还有 {hiddenCount} 条）</span>
+                  </>
+                ) : (
+                  <>
+                    显示更早的 {serverPageSize} 条消息
+                    {remainingEarlier > 0 ? (
+                      <span className="text-fg-subtle">（还有 {remainingEarlier} 条）</span>
+                    ) : null}
+                  </>
+                )}
               </Button>
             </div>
           ) : null}

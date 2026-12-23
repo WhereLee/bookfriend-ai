@@ -1,4 +1,11 @@
-import type { LiveDelta, PendingApproval, SessionStatus, SessionView } from "@/api/types";
+import type {
+  ChatMessage,
+  LiveDelta,
+  PendingApproval,
+  SessionMessagesPage,
+  SessionStatus,
+  SessionView,
+} from "@/api/types";
 import type { ApiError } from "@/api/client";
 
 export interface LiveToolActivity {
@@ -24,6 +31,10 @@ export interface ThreadState {
   streamSeq: number;
   /** streamSeq of the most recently adopted view; older refreshes are ignored. */
   viewSeq: number;
+  loadingEarlier: boolean;
+  earlierHasMore: boolean;
+  earlierBefore: number | null;
+  earlierVersion: number;
 }
 
 export type ThreadAction =
@@ -31,6 +42,9 @@ export type ThreadAction =
   | { type: "initial"; view: SessionView }
   | { type: "snapshot"; view: SessionView }
   | { type: "refresh"; view: SessionView }
+  | { type: "earlier_start" }
+  | { type: "earlier"; page: SessionMessagesPage }
+  | { type: "earlier_error" }
   | { type: "live"; seq?: number; delta: LiveDelta }
   | { type: "event"; seq?: number; clearLive: boolean }
   | { type: "frame"; seq?: number }
@@ -47,6 +61,10 @@ export const initialThreadState: ThreadState = {
   loadError: null,
   streamSeq: -1,
   viewSeq: -1,
+  loadingEarlier: false,
+  earlierHasMore: false,
+  earlierBefore: null,
+  earlierVersion: 0,
 };
 
 function withApprovals(
@@ -76,7 +94,52 @@ function adoptView(view: SessionView): ThreadState {
     loadError: null,
     streamSeq: view.streamSeq,
     viewSeq: view.streamSeq,
+    loadingEarlier: false,
+    earlierHasMore: view.hasEarlierMessages ?? false,
+    earlierBefore: view.nextBefore ?? null,
+    earlierVersion: 0,
   };
+}
+
+function hasAnchors(messages: ChatMessage[]): boolean {
+  return messages.every(
+    (message) => typeof message.anchorSeq === "number" && Number.isFinite(message.anchorSeq),
+  );
+}
+
+interface MergedViewMessages {
+  messages: ChatMessage[];
+  keptOlder: boolean;
+}
+
+function mergeViewMessages(existing: ChatMessage[], incoming: SessionView): MergedViewMessages {
+  const incomingMessages = incoming.messages;
+  if (existing.length === 0 || incomingMessages.length === 0) {
+    return { messages: incomingMessages, keptOlder: false };
+  }
+  if (!hasAnchors(existing) || !hasAnchors(incomingMessages)) {
+    return { messages: incomingMessages, keptOlder: false };
+  }
+  if (!incoming.hasEarlierMessages) {
+    return { messages: incomingMessages, keptOlder: false };
+  }
+  const firstIncomingAnchor = incomingMessages[0]?.anchorSeq;
+  if (typeof firstIncomingAnchor !== "number") {
+    return { messages: incomingMessages, keptOlder: false };
+  }
+  const total = incoming.messagesTotal ?? incomingMessages.length;
+  const allowedOlder = Math.max(0, total - incomingMessages.length);
+  if (allowedOlder === 0) {
+    return { messages: incomingMessages, keptOlder: false };
+  }
+  let older = existing.filter(
+    (message) => typeof message.anchorSeq === "number" && message.anchorSeq < firstIncomingAnchor,
+  );
+  if (older.length > allowedOlder) older = older.slice(older.length - allowedOlder);
+  if (older.length === 0) {
+    return { messages: incomingMessages, keptOlder: false };
+  }
+  return { messages: [...older, ...incomingMessages], keptOlder: true };
 }
 
 function presentedCallIds(view: SessionView): Set<string> {
@@ -144,33 +207,42 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
       if (!state.view) return adoptView(view);
       // A view older than the last adopted one is a late/reconnected refresh: ignore it.
       if (incoming < state.viewSeq) return state;
-      // The view is ahead of every applied frame: adopt its live text and lift the floor
-      // so in-flight frames <= incoming are dropped instead of re-appended.
+      const merged = mergeViewMessages(state.view.messages, view);
+      const earlierHasMore = merged.keptOlder
+        ? state.earlierHasMore
+        : (view.hasEarlierMessages ?? false);
+      const earlierBefore = merged.keptOlder ? state.earlierBefore : (view.nextBefore ?? null);
+      const mergedView: SessionView = {
+        ...view,
+        messages: merged.messages,
+        hasEarlierMessages: earlierHasMore,
+        nextBefore: earlierBefore,
+      };
       if (incoming > state.streamSeq) {
         return {
           ...state,
-          view,
+          view: mergedView,
           liveText: view.liveText ?? "",
           liveReasoning: "",
-          liveTools: pruneLiveTools(state.liveTools, view, view.status === "running"),
+          liveTools: pruneLiveTools(state.liveTools, mergedView, view.status === "running"),
           loading: false,
           loadError: null,
           streamSeq: incoming,
           viewSeq: incoming,
+          earlierHasMore,
+          earlierBefore,
         };
       }
-      // Local frames are at or ahead of the view (viewSeq <= incoming <= streamSeq).
-      // When local frames lead, keep their status/busy/pendingApprovals; adopt the rest.
       const localAhead = incoming < state.streamSeq;
-      const effectiveStatus = localAhead ? state.view.status : view.status;
+      const effectiveStatus = localAhead ? state.view.status : mergedView.status;
       const nextView: SessionView = localAhead
         ? {
-            ...view,
+            ...mergedView,
             status: state.view.status,
             busy: state.view.busy,
             pendingApprovals: state.view.pendingApprovals,
           }
-        : view;
+        : mergedView;
       return {
         ...state,
         view: nextView,
@@ -180,6 +252,51 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
         loading: false,
         loadError: null,
         viewSeq: incoming,
+        earlierHasMore,
+        earlierBefore,
+      };
+    }
+    case "earlier_start":
+      return state.loadingEarlier ? state : { ...state, loadingEarlier: true };
+    case "earlier_error":
+      return state.loadingEarlier ? { ...state, loadingEarlier: false } : state;
+    case "earlier": {
+      if (!state.view) return { ...state, loadingEarlier: false };
+      const page = action.page;
+      const existing = state.view.messages;
+      const existingAnchors = new Set(
+        existing
+          .map((message) => message.anchorSeq)
+          .filter((anchor): anchor is number => typeof anchor === "number"),
+      );
+      const prepend = page.messages.filter(
+        (message) =>
+          typeof message.anchorSeq !== "number" || !existingAnchors.has(message.anchorSeq),
+      );
+      const messages = prepend.length > 0 ? [...prepend, ...existing] : existing;
+      const presentationByCall = new Map(
+        state.view.presentations.map((presentation) => [presentation.callId, presentation]),
+      );
+      for (const presentation of page.presentations) {
+        if (!presentationByCall.has(presentation.callId)) {
+          presentationByCall.set(presentation.callId, presentation);
+        }
+      }
+      const nextView: SessionView = {
+        ...state.view,
+        messages,
+        presentations: [...presentationByCall.values()],
+        messagesTotal: page.messagesTotal ?? state.view.messagesTotal,
+        hasEarlierMessages: page.hasEarlierMessages,
+        nextBefore: page.nextBefore,
+      };
+      return {
+        ...state,
+        view: nextView,
+        loadingEarlier: false,
+        earlierHasMore: page.hasEarlierMessages,
+        earlierBefore: page.nextBefore,
+        earlierVersion: prepend.length > 0 ? state.earlierVersion + 1 : state.earlierVersion,
       };
     }
     case "live": {

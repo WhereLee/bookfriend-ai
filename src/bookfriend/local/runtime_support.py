@@ -2,13 +2,10 @@ from __future__ import annotations
 
 import json
 import logging
-import queue
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 from ..harness.agent import (
-    Agent,
-    AgentLoop,
     InboxProjection,
 )
 from ..harness.compaction import (
@@ -37,11 +34,9 @@ from ..harness.llm.protocols import (
     normalize_protocol,
     protocol_route_id,
 )
-from ..harness.meter import TokenMeter
 from ..harness.session import (
     SessionHeader,
 )
-from ..harness.session.jsonl import JsonlSessionHandle
 from ..harness.tools import (
     PreToolDecision,
 )
@@ -61,11 +56,6 @@ log = logging.getLogger(__name__)
 _ANTHROPIC_X_API_KEY_PROVIDERS = frozenset({"hy4", "hunyuan", "tokenhub"})
 
 
-class _Subscription(queue.Queue):
-    def __init__(self, maxsize: int) -> None:
-        super().__init__(maxsize=maxsize)
-        self.overflow = False
-
 def _default_pre_execute(execution: Any) -> PreToolDecision:
     definition = execution.definition
     if definition.read_only and not definition.requires_approval:
@@ -76,27 +66,6 @@ def _default_pre_execute(execution: Any) -> PreToolDecision:
 class _ModelRouteChoice:
     endpoint: ModelEndpoint
     route: Route
-
-@dataclass
-class _SessionState:
-    handle: JsonlSessionHandle
-    loop: AgentLoop | None
-    agent: Agent | None
-    meter: TokenMeter | None
-    unsubscribe: Callable[[], None]
-    status: str = "idle"
-    view_seq: int = -1
-    view_messages: list[dict[str, Any]] | None = None
-    context_key: tuple[Any, ...] | None = None
-    context_tokens: int | None = None
-    context_tool_key: tuple[tuple[str, int], ...] | None = None
-    context_tool_meter: TokenMeter | None = None
-    live_text: str = ""
-    view_presentations: list[dict[str, Any]] | None = None
-    view_usage: dict[str, Any] | None = None
-    view_draft: dict[str, Any] | None = None
-    published_event_count: int = 0
-    route_plan: RoutePlan | None = None
 
 def _build_adapter(
     endpoint: ModelEndpoint,
@@ -302,6 +271,22 @@ def _json_object(value: Any, label: str) -> dict[str, Any]:
     if not isinstance(decoded, dict):
         raise LocalValidationError(f"{label} must be a JSON object")
     return decoded
+
+def _catalog_entry(event: Any) -> dict[str, Any] | None:
+    if event.type != "subagent/catalog":
+        return None
+    data = event.data
+    child_id = data.get("childId")
+    if not isinstance(child_id, str) or not child_id:
+        return None
+    return {
+        "childId": child_id,
+        "name": data.get("name") or child_id,
+        "label": data.get("label") or "",
+        "mode": data.get("mode") or "continuable",
+        "createdAt": data.get("childCreatedAt") or 0,
+    }
+
 
 def _events_need_resume(
     header: SessionHeader,

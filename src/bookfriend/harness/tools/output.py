@@ -1,19 +1,17 @@
 from __future__ import annotations
 
-import re
-import uuid
 from dataclasses import dataclass
-from pathlib import Path
 
 from ..meter.estimate import estimate_text
 from ..standards import COMPACTION_PRUNE_HEAD_RATIO, COMPACTION_PRUNE_TAIL_RATIO
 from ..textfit import fit_head_tail
+from .artifacts import ArtifactStore
 
 
 @dataclass(frozen=True)
 class ToolOutputPolicy:
     max_tokens: int | None = None
-    spill_dir: Path | None = None
+    artifact_store: ArtifactStore | None = None
     head_ratio: float = COMPACTION_PRUNE_HEAD_RATIO
     tail_ratio: float = COMPACTION_PRUNE_TAIL_RATIO
 
@@ -32,8 +30,10 @@ class ToolOutputPolicy:
             raise ValueError(
                 "head_ratio and tail_ratio must be in [0, 1) and sum below 1"
             )
-        if self.spill_dir is not None:
-            object.__setattr__(self, "spill_dir", Path(self.spill_dir))
+        if self.artifact_store is not None and not isinstance(
+            self.artifact_store, ArtifactStore
+        ):
+            raise TypeError("artifact_store must be an ArtifactStore or None")
 
 
 @dataclass(frozen=True)
@@ -45,31 +45,23 @@ class TruncatedOutput:
     spill_error: str | None = None
 
 
-def _safe_name(value: str) -> str:
-    cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "_", value)
-    return cleaned[:80] or "output"
-
-
 def _write_spill(
     text: str,
     policy: ToolOutputPolicy,
     *,
+    session_id: str | None,
     call_id: str,
     tool_name: str,
 ) -> tuple[str | None, str | None]:
-    if policy.spill_dir is None:
+    store = policy.artifact_store
+    if store is None:
         return None, None
-    try:
-        policy.spill_dir.mkdir(parents=True, exist_ok=True)
-        name = (
-            f"{_safe_name(tool_name)}-{_safe_name(call_id)}-"
-            f"{uuid.uuid4().hex[:8]}.txt"
-        )
-        path = policy.spill_dir / name
-        path.write_text(text, encoding="utf-8")
-        return str(path), None
-    except OSError as exc:
-        return None, f"spill write failed: {exc}"
+    return store.write(
+        session_id,
+        call_id=call_id,
+        tool_name=tool_name,
+        text=text,
+    )
 
 
 def bound_tool_output(
@@ -78,6 +70,7 @@ def bound_tool_output(
     *,
     call_id: str,
     tool_name: str,
+    session_id: str | None = None,
 ) -> TruncatedOutput | None:
     original_tokens = estimate_text(text)
     if policy.max_tokens is None or original_tokens <= policy.max_tokens:
@@ -85,6 +78,7 @@ def bound_tool_output(
     spill_path, spill_error = _write_spill(
         text,
         policy,
+        session_id=session_id,
         call_id=call_id,
         tool_name=tool_name,
     )

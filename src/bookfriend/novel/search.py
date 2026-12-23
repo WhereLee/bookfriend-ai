@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 from typing import Any
 
 from . import store
+from .cache import BookTextCache, BookTextEntry
 from .errors import NovelError
 
 DEFAULT_SEARCH_LIMIT = 50
@@ -14,6 +17,81 @@ def _read_chapter_lines(book_dir: Path, chapter: dict[str, Any]) -> list[str]:
     return store._chapter_lines(book_dir, chapter)
 
 
+def _fingerprint(book: dict[str, Any], book_dir: Path) -> str:
+    digest = hashlib.sha256()
+    digest.update(
+        json.dumps(book, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    )
+    for chapter in book["chapters"]:
+        path = store._chapter_file_path(book_dir, chapter)
+        try:
+            stat = path.stat()
+        except OSError as exc:
+            raise NovelError(
+                "BOOK_CORRUPT", "书数据损坏（章节文件缺失）。"
+            ) from exc
+        digest.update(
+            f"{chapter['seq']}:{stat.st_mtime_ns}:{stat.st_size}".encode("ascii")
+        )
+    return digest.hexdigest()
+
+
+def _build_entry(
+    book: dict[str, Any],
+    book_dir: Path,
+    fingerprint: str,
+) -> BookTextEntry:
+    lines: list[dict[str, Any]] = []
+    char_count = 0
+    for chapter in book["chapters"]:
+        chapter_lines = _read_chapter_lines(book_dir, chapter)
+        for number, line in enumerate(chapter_lines, start=1):
+            lines.append(
+                {
+                    "chapter": chapter["seq"],
+                    "title": chapter["title"],
+                    "kind": chapter["kind"],
+                    "line": number,
+                    "text": line,
+                }
+            )
+            char_count += len(line)
+    return BookTextEntry(
+        book_id=book["id"],
+        fingerprint=fingerprint,
+        lines=tuple(lines),
+        char_count=char_count,
+    )
+
+
+def _scan_entry(
+    entry: BookTextEntry,
+    query: str,
+    *,
+    case_sensitive: bool,
+    cache: BookTextCache,
+) -> tuple[dict[str, Any], ...]:
+    key = (query, case_sensitive)
+    cached = entry.query_cache.get(key)
+    if cached is not None:
+        entry.query_cache.move_to_end(key)
+        return cached
+    needle = query if case_sensitive else query.casefold()
+    folded = None if case_sensitive else entry.folded_lines()
+    matches: list[dict[str, Any]] = []
+    for index, record in enumerate(entry.lines):
+        haystack = record["text"] if folded is None else folded[index]
+        if needle in haystack:
+            matches.append(dict(record))
+    result = tuple(matches)
+    if len(result) <= cache.max_query_matches:
+        entry.query_cache[key] = result
+        entry.query_cache.move_to_end(key)
+        while len(entry.query_cache) > cache.max_query_entries:
+            entry.query_cache.popitem(last=False)
+    return result
+
+
 def search(
     book_id: str,
     query: str,
@@ -22,6 +100,7 @@ def search(
     limit: int = DEFAULT_SEARCH_LIMIT,
     case_sensitive: bool = False,
     data_dir: str | Path = "data",
+    cache: BookTextCache | None = None,
 ) -> dict[str, Any]:
     if not isinstance(query, str) or query == "":
         raise NovelError("INVALID_ARGUMENTS", "搜索词不能为空。")
@@ -42,26 +121,45 @@ def search(
     with store._data_dir_lock(data_dir, shared=True):
         book = store.load_book(book_id, data_dir)
         book_dir = store._book_dir(data_dir, book_id)
-        needle = query if case_sensitive else query.casefold()
-        matches: list[dict[str, Any]] = []
-        total = 0
-        for chapter in book["chapters"]:
-            lines = _read_chapter_lines(book_dir, chapter)
-            for number, line in enumerate(lines, start=1):
-                haystack = line if case_sensitive else line.casefold()
-                if needle not in haystack:
-                    continue
-                if offset <= total < offset + limit:
-                    matches.append(
-                        {
-                            "chapter": chapter["seq"],
-                            "title": chapter["title"],
-                            "kind": chapter["kind"],
-                            "line": number,
-                            "text": line,
-                        }
-                    )
-                total += 1
+        entry: BookTextEntry | None = None
+        if cache is not None:
+            fingerprint = _fingerprint(book, book_dir)
+            entry = cache.get(book_id, fingerprint)
+            if entry is None:
+                entry = _build_entry(book, book_dir, fingerprint)
+                cache.put(entry)
+        if entry is not None:
+            active_cache = cache
+            assert active_cache is not None
+            all_matches = _scan_entry(
+                entry,
+                query,
+                case_sensitive=case_sensitive,
+                cache=active_cache,
+            )
+            total = len(all_matches)
+            matches = [dict(item) for item in all_matches[offset : offset + limit]]
+        else:
+            needle = query if case_sensitive else query.casefold()
+            matches = []
+            total = 0
+            for chapter in book["chapters"]:
+                lines = _read_chapter_lines(book_dir, chapter)
+                for number, line in enumerate(lines, start=1):
+                    haystack = line if case_sensitive else line.casefold()
+                    if needle not in haystack:
+                        continue
+                    if offset <= total < offset + limit:
+                        matches.append(
+                            {
+                                "chapter": chapter["seq"],
+                                "title": chapter["title"],
+                                "kind": chapter["kind"],
+                                "line": number,
+                                "text": line,
+                            }
+                        )
+                    total += 1
 
         return {
             "bookId": book["id"],
