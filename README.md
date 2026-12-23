@@ -6,7 +6,7 @@
 - 通用内核保持业务无关；书友长文本域在 `src/bookfriend/novel/`，装配在 `src/bookfriend/novel_app/`。
 - 旧 M2 阅读器/目录/overlay/`?view=novel` 已删除；旧无 `bookId` 会话保留为只读“旧会话”，有 `bookId` 的旧会话可从裸 `#<sessionId>` 自动定位。
 
-> 技术细节：[架构与工程地图](docs/architecture.md) · [书友域契约](docs/novel.md) · [数字与策略标准](docs/harness-standards.md) · [最近验证快照](docs/verification.md) · [设计概念](docs/设计概念.md) · [前端开发说明](frontend/README.md) · [开发指南/AGENTS](AGENTS.md)
+> 技术细节：[架构与工程地图](docs/architecture.md) · [书友域契约](docs/novel.md) · [数字与策略标准](docs/harness-standards.md) · [最近验证快照](docs/verification.md) · [设计概念](docs/设计概念.md) · [小说侧评测计划](docs/novel-eval-plan.md) · [前端开发说明](frontend/README.md) · [开发指南/AGENTS](AGENTS.md)
 
 ## 快速开始
 
@@ -40,9 +40,9 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源�
 | 路径 | 职责 |
 |---|---|
 | `src/bookfriend/harness/` | 通用 Agent 内核：`agent/`（Agent/AgentLoop、inbox、turn/step/attempt、流式阶段）、`session/`（append-only JSONL、事件校验/修复、surface、views/payloads、标题）、`llm/`（适配器、路由/回退/重试/熔断、usage）、`tools/`（注册、pipeline、审批、输出预算落盘、presentation）、`compaction/`、`context/`、`meter/`、`domain/`、`jobs/`、`subagent/`、`standards.py` |
-| `src/bookfriend/local/` | 本地通用运行壳：`config.py`（`LocalSettings`/env/模型能力校验）、`features.py`（`SessionPolicy`/`LocalFeature` 接缝）、`runtime.py`（会话/恢复/SSE/手动模型切换/编排装配/生命周期）、`approval.py`、`instructions.py`、`errors.py`、`server.py`（FastAPI/SSE/安全中间件/feature 校验/静态托管）、`web/`（前端构建产物）；不 import `novel`/`novel_app` |
+| `src/bookfriend/local/` | 本地通用运行壳：`config.py`（`LocalSettings`/env/模型能力校验）、`features.py`（`SessionPolicy`/`LocalFeature` 接缝）、`runtime.py`（`LocalRuntime` 核心：状态构建/会话生命周期/关闭；组合 `runtime_{support,events,routing,views,index}.py` mixin）、`approval.py`、`instructions.py`、`errors.py`、`server.py`（FastAPI/SSE/安全中间件/feature 校验/静态托管）、`web/`（前端构建产物）；不 import `novel`/`novel_app` |
 | `src/bookfriend/novel/` | 书友纯域（仅 stdlib/novel）：TXT 编码/解码、详细正则章节识别、用户样例学习与全局规则库、章节存储/读取/检索、坏书容错、共享读/独占写锁、CLI（`python -m bookfriend.novel`） |
-| `src/bookfriend/novel_app/` | 书友显式 feature：`feature.py`（唯一 `NovelLibrary` 共享）、`policy.py`/`mode.py`（metadata/mode/工具过滤/视图字段）、`domain.py`（4 个 Agent 工具 + prompt context）、`http.py`（`/api/novel/*`）、`errors.py` |
+| `src/bookfriend/novel_app/` | 书友显式 feature：`feature.py`（唯一 `NovelLibrary` 共享）、`policy.py`/`mode.py`（metadata/mode/工具过滤/视图字段）、`domain.py`（4 个只读 Agent 工具 + prompt context）、`http.py`（`/api/novel/*`）、`errors.py`、`eval.py`（小说侧评测器） |
 | `src/bookfriend/composition.py`、`__main__.py` | 生产组合根与 `bookfriend` CLI（uvicorn factory `bookfriend.composition:create_app`） |
 | `frontend/` | React 19 + TypeScript + Vite 8 + Tailwind CSS 4；`App.tsx` 只渲染 `features/novel/NovelApp`，通用壳 `features/workspace/`，线程/SSE 在 `features/thread/` |
 | `tests/` | pytest：内核、本地运行时/HTTP/SSE/安全/恢复/编排、书友域/API/模式、导入边界；当前规模与结果见 `docs/verification.md` |
@@ -54,8 +54,9 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源�
 - **会话**：事件以 append-only JSONL 存在 `<HARNESS_DATA_DIR>/sessions/`；标题取显式标题或第一条非 context 用户消息（80 字符上限）；启动时修复未闭合 turn；读模型是事件纯 fold。列表/视图在同一发布前缀上派生 `messages`、`presentations`、`usage`、`interruptedDraft`、`pendingInputs`、`needsResume`、`jobs`、`subagents`、`pendingApprovals`、`circuit`、`instructions` 等，并附 feature policy 的 `view_fields`。`<HARNESS_DATA_DIR>/session-index/` 持久化列表摘要索引（按文件签名失效；legacy/未命中/坏索引回退扫描）。
 - **恢复**：关闭/崩溃保留未完成/排队输入；`needsResume` 时必须显式 `POST /api/sessions/{id}/resume`；空闲且有 pending 时新消息返回 `409 PENDING_INPUTS`；运行中发送进入 follow-up 队列。取消/关闭的半成品写 `assistant/message(interrupted=true)`；硬崩溃后的 `assistant/stream` 由 repair 重建为 `interruptedDraft`；UI 统一显示“已中断的回复（未完成）”。
 - **SSE 双水位**：`GET /api/sessions/{id}/events` 首帧 `snapshot` 带 `eventCount=P`（已反映进视图的事件前缀长度）与 `streamSeq`（全局帧水位），以及 `liveText`/`pendingApprovals` 等完整视图；之后只推 `seq > snapshot.streamSeq` 的 `live`/`event`/`status`/`error`/`warning`/`approval`/`approval_resolved`/`job_event`/`subagent_event`/`closed` 帧。订阅队列有界（默认 1024），溢出返回 `SSE_OVERFLOW` 并断开重连。前端 reducer 用 `streamSeq`/`viewSeq` 做刷新守卫。关停见 `docs/architecture.md` 与 `docs/harness-standards.md`。
-- **模型与压缩**：每条启用路由必须显式声明 context window / max output tokens；主/备用路由都启用时取保守包络推导压缩阈值/保留量/摘要上限/剪枝预算。阈值触发自动压缩，也可 `POST .../compact`；结构化暖前缀摘要、证据保留、pinned user brief、pending 输入预压缩、工具结果 token 预算裁剪与落盘均在标准文档登记。
-- **手动模型切换**：已配置的主/备用路由可在网页 Inspector「模型与路由」或 `PUT /api/model`（`{provider,model,protocol}`）切换：所选路由置首、其余保留为失败回退；`GET /api/health` 顶层 `provider/model/protocol` 反映活动路由。选择原子持久化到 `<HARNESS_DATA_DIR>/model-selection.json`（仅 provider/model/protocol，无密钥），重启匹配时恢复；运行中回合/子代理保持当前路由到结束，空闲后/交付前自动同步。未知路由 `400 INVALID_REQUEST`，未配置模型 `503 MODEL_NOT_CONFIGURED`。
+- **模型与压缩**：每条启用路由（主路由 `HARNESS_*`、备用 `HARNESS_FALLBACK_*`、可选第三路由 `HARNESS_THIRD_*`，按此顺序形成回退链）必须显式声明 context window / max output tokens；启用多条时取保守包络推导压缩阈值/保留量/摘要上限/剪枝预算。阈值触发自动压缩，也可 `POST .../compact`；结构化暖前缀摘要、证据保留、pinned user brief、pending 输入预压缩、工具结果 token 预算裁剪与落盘均在标准文档登记。
+- **手动模型切换**：已配置的主/备用/第三路由可从输入框底部的模型选择器或 `PUT /api/model`（`{provider,model,protocol}`）切换：所选路由置首、其余按原顺序保留为失败回退；`GET /api/health` 顶层 `provider/model/protocol` 反映活动路由（`routes` 列出全部配置路由）。选择原子持久化到 `<HARNESS_DATA_DIR>/model-selection.json`（仅 provider/model/protocol，无密钥），重启匹配时恢复；运行中回合/子代理保持当前路由到结束，空闲后/交付前自动同步。未知路由 `400 INVALID_REQUEST`，未配置模型 `503 MODEL_NOT_CONFIGURED`。
+- **Hy4 flash 接入（Tencent Cloud TokenHub）**：`.env` 中 `HARNESS_PROVIDER=hy4`（别名 `hunyuan`/`tokenhub`）、`HARNESS_MODEL=hy4-flash`、`HARNESS_BASE_URL=https://tokenhub.tencentmaas.com/v1`（新加坡 `https://tokenhub-intl.tencentmaas.com/v1`；备用 `.cn` 域名，API Key 不跨站点）、`HARNESS_PROTOCOL=chat_completions`（也支持 `responses`、`anthropic_messages`）、`HARNESS_CONTEXT_WINDOW=1048576`、`HARNESS_MAX_OUTPUT_TOKENS=65536`；在根目录 `.env` 的 `HARNESS_API_KEY` 填 TokenHub API Key（不是 CAM SecretId/SecretKey；也可用 `TOKENHUB_API_KEY` 回退）。当前 `.env` 同时保留 DeepSeek 备用路由与 Mimo 第三路由，三条路由都出现在模型选择器里；请求失败日志包含 provider/model/code/status/request_id 与重试/回退原因。
 - **LLM 自保**：只有瞬态错误（`RATE_LIMIT/SERVER/TIMEOUT/TRANSPORT/EMPTY_RESPONSE/STREAM_CLOSED`）默认自动回退；终态错误（AUTH/QUOTA/INVALID_REQUEST/CONTENT_REFUSED/CONTEXT_WINDOW_EXCEEDED 等）不自动换路由。请求/流超时、重试退避、熔断（默认 3 次/30s）、工具超时、取消均为运行时自保，不是配额。
 - **工具与审批**：`ToolDefinition` 声明 `read_only/idempotent/destructive/open_world/requires_approval`；默认放行只读工具与本地编排/控制工具（`subagent` 控制组、`job_*`），其余非只读工具走网页审批区（允许一次/拒绝），未注入 approval provider 时 pipeline fail-closed。`cancel`/`delete_session`/`close` 清理 pending；审批经 `pendingApprovals`/`approval`/`approval_resolved` 重连恢复。工具输出超预算并落盘 `<HARNESS_DATA_DIR>/artifacts/`，事件记录 `truncated/originalTokens/omittedChars/spillPath`；工具 `callView/resultView/meta` 供前端卡片消费。
 - **instructions**：启动时加载 `HARNESS_INSTRUCTIONS_FILES` 到 system prompt 的 `local-instructions` section；空=自动发现启动目录 `AGENTS.md`（缺失跳过），`off` 禁用，显式列表相对启动目录；显式缺失/非 UTF-8/超 `HARNESS_INSTRUCTIONS_MAX_BYTES`（默认 65536 字节）启动失败；health 只返回元数据；修改需重启。
@@ -82,7 +83,7 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源�
 
 - **书架 → 单本对话**：书架列出本地小说（标题/作者/章节数/字数），支持上传 TXT、查看/移除用户规则、行尾「小说操作」移除小说（确认弹窗；失败保留原书并提示；成功后先剔除缓存再刷新）、无 `bookId` 旧会话“旧会话”分组只读查看/删除。章节识别失败时在弹窗内提示粘贴“第一章标题行原文”，学习成功才全局入库并建书；规则在后续同格式书自动复用。
 - **两种会话模式**（创建时固定）：新会话默认 `regular`（常规：主 Agent 自己 `search_text`/`list_chapters`/`read_chapter`，隐藏子代理/任务工具，无 ResearchActivity）；`research`（调研：保留子代理编排，主 Agent 梳理最终回答，显示 ResearchActivity/子代理记录）。旧无 `mode` 会话按 `research`；子代理继承父会话 `bookId`/metadata。
-- **书友 Agent 工具**：`list_books`、`list_chapters`、`read_chapter`、`search_text`（只读/幂等；省略 `book_id` 默认绑定书；`read_chapter` 默认整章+1-based 闭区间行范围、无固定截断；分页上限见 `docs/novel.md`）。
+- **书友 Agent 工具**：`list_books`、`list_chapters`、`read_chapter`、`search_text`（只读/幂等；省略 `book_id` 默认绑定书；`read_chapter` 默认整章+1-based 闭区间行范围、无固定截断；分页/上限见 `docs/novel.md`）。
 - **数据**：`<data_dir>/novel/library/<book_id>/book.json` + `chapters/NNNN.txt`、全局 `<data_dir>/novel/rules.json`；坏书单本容错（列表响应带 `errors`）、坏章统一 `BOOK_CORRUPT`、读写锁为同进程读写 + 跨进程共享/独占文件锁；标题/作者清洗并限长 200/120；用户规则不得占用内置 ID。完整契约见 `docs/novel.md`。
 - **CLI**：`python -m bookfriend.novel --help`（`import`、`books`、`chapters`、`read`、`rules list|remove`；`--json` stdout 统一 UTF-8，`--json --help` 仍为人类帮助）。与网页共用同一数据目录/全局规则库。
 
@@ -92,8 +93,12 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源�
 
 ```bash
 python -m pytest tests -q
+python -m coverage run -m pytest tests -q && python -m coverage report
 ruff check src/bookfriend tests
 python -m compileall -q src tests
+
+# 小说侧评测（真实模型；题库/报告在 data/ 本地，不入库）
+python -m bookfriend.novel_app.eval --cases data/novel/eval/shediao-10.jsonl --book-id <book_id>
 
 cd frontend
 pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build
@@ -102,7 +107,7 @@ pnpm e2e        # 默认系统 Chrome；PLAYWRIGHT_BROWSER=firefox|webkit|chromi
 
 - 自动测试使用 scripted/fake adapter、本机回环假 provider 或 `frontend/e2e/fixture_server.py`，**不调用真实付费 LLM、不访问外网**；真实模型/浏览器验收需本地 `.env` 手工执行，结果记录在 `docs/verification.md`（不记录密钥）。
 - 最近一次测试/构建规模与结果只维护在 `docs/verification.md`（避免多文档计数漂移）；修改测试或构建后更新该文件。
-- CI：`.github/workflows/python-ci.yml` 的 `backend`、`frontend`（含 `git diff --exit-code -- ../src/bookfriend/local/web` 构建产物新鲜度检查）、`e2e`（Chromium + 报告/结果始终上传）。
+- CI：`.github/workflows/python-ci.yml` 的 `backend`（ruff、覆盖率门禁 `fail_under=70`、compileall）、`frontend`（含 `git diff --exit-code -- ../src/bookfriend/local/web` 构建产物新鲜度检查）、`e2e`（Chromium + 报告/结果始终上传）。
 
 ## 筛选边界（借鉴/排除）
 

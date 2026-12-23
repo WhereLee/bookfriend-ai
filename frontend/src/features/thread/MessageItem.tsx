@@ -6,6 +6,7 @@ import { Markdown } from "@/components/markdown/Markdown";
 import { ReasoningBlock } from "@/components/markdown/ReasoningBlock";
 import { ToolCard, ToolChip } from "@/components/tool/ToolCard";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { stripCitationLinks } from "@/lib/citations";
 import { cn } from "@/lib/cn";
 import {
   contentBlocks,
@@ -82,6 +83,7 @@ function AssistantMessageItem({
 }) {
   const interrupted = message.interrupted === true;
   const text = messageText(message);
+  const copyText = stripCitationLinks(text);
   const reasoning = reasoningText(message);
   const calls = toolCallBlocks(message);
   const blocks = contentBlocks(message);
@@ -149,9 +151,9 @@ function AssistantMessageItem({
           ) : null}
         </header>
         <div className="min-w-0 space-y-0.5">{rendered}</div>
-        {text ? (
+        {copyText ? (
           <footer className="mt-1 flex items-center gap-1">
-            <CopyButton text={text} label="复制回复" className="min-h-7" />
+            <CopyButton text={copyText} label="复制回复" className="min-h-7" />
           </footer>
         ) : null}
       </div>

@@ -10,7 +10,8 @@ from bookfriend.novel.service import NovelLibrary
 
 from .errors import novel_error_response
 
-UPLOAD_PATH = "/api/novel/import"
+API_PREFIX = "/api/novel"
+UPLOAD_PATH = f"{API_PREFIX}/import"
 UPLOAD_BODY_LIMIT_BYTES = 32 * 1024 * 1024
 
 
@@ -72,7 +73,7 @@ def create_novel_router(library: NovelLibrary) -> APIRouter:
         except NovelError as exc:
             return novel_error_response(exc)
 
-    @router.get("/api/novel/books")
+    @router.get(f"{API_PREFIX}/books")
     def list_books() -> Any:
         try:
             books = library.list_books()
@@ -84,14 +85,14 @@ def create_novel_router(library: NovelLibrary) -> APIRouter:
         except NovelError as exc:
             return novel_error_response(exc)
 
-    @router.get("/api/novel/books/{book_id}/chapters")
+    @router.get(f"{API_PREFIX}/books/{{book_id}}/chapters")
     def list_chapters(book_id: str) -> Any:
         try:
             return library.chapters_payload(book_id)
         except NovelError as exc:
             return novel_error_response(exc)
 
-    @router.get("/api/novel/books/{book_id}/chapters/{seq}")
+    @router.get(f"{API_PREFIX}/books/{{book_id}}/chapters/{{seq}}")
     def read_chapter(
         book_id: str,
         seq: str,
@@ -111,21 +112,21 @@ def create_novel_router(library: NovelLibrary) -> APIRouter:
         except NovelError as exc:
             return novel_error_response(exc)
 
-    @router.get("/api/novel/rules")
+    @router.get(f"{API_PREFIX}/rules")
     def list_rules() -> Any:
         try:
             return {"rules": library.list_rules()}
         except NovelError as exc:
             return novel_error_response(exc)
 
-    @router.delete("/api/novel/rules/{rule_id}")
+    @router.delete(f"{API_PREFIX}/rules/{{rule_id}}")
     def delete_rule(rule_id: str) -> Any:
         try:
             return {"removed": library.remove_rule(rule_id)}
         except NovelError as exc:
             return novel_error_response(exc)
 
-    @router.delete("/api/novel/books/{book_id}")
+    @router.delete(f"{API_PREFIX}/books/{{book_id}}")
     def delete_book(book_id: str) -> Any:
         try:
             return {"removed": library.remove_book(book_id)}
@@ -136,6 +137,7 @@ def create_novel_router(library: NovelLibrary) -> APIRouter:
 
 
 __all__ = [
+    "API_PREFIX",
     "UPLOAD_BODY_LIMIT_BYTES",
     "UPLOAD_PATH",
     "create_novel_router",

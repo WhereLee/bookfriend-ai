@@ -170,6 +170,7 @@ def classify_http_status(
     *,
     headers: Mapping[str, str] | None = None,
     provider_retry_after_ms: int | None = None,
+    request_id: str | None = None,
 ) -> LlmError:
     headers = headers or {}
     lowered = detail.lower()
@@ -181,19 +182,21 @@ def classify_http_status(
         code = RATE_LIMIT
     elif is_context_window_exceeded(detail):
         code = CONTEXT_WINDOW_EXCEEDED
+    elif status == 451 or "content_filter" in lowered:
+        code = CONTENT_REFUSED
     elif status in (400, 413) or "invalid_request_error" in lowered:
         code = INVALID_REQUEST
     elif status >= 500 or "api_error" in lowered or "overloaded_error" in lowered:
         code = SERVER
     else:
         code = f"HTTP_{status}"
-    request_id = None
+    header_request_id = None
     for key in ("request-id", "x-request-id", "x-deepseek-request-id"):
         for header, value in headers.items():
             if header.lower() == key and value:
-                request_id = value
+                header_request_id = value
                 break
-        if request_id is not None:
+        if header_request_id is not None:
             break
     return LlmError.create(
         detail or f"provider request failed with HTTP {status}",
@@ -204,7 +207,7 @@ def classify_http_status(
             if provider_retry_after_ms is not None
             else retry_after_ms(headers)
         ),
-        request_id=request_id,
+        request_id=request_id or header_request_id,
     )
 
 

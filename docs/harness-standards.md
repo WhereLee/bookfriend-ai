@@ -54,7 +54,7 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 
 ### 2.3 手动模型切换
 
-- `PUT /api/model`（`{provider, model, protocol?}`）或 Inspector 点击路由：在 `settings.configured_endpoints()` 中按 provider+model+归一化 protocol 精确匹配；匹配不上 `400 INVALID_REQUEST`；未配置模型 `503 MODEL_NOT_CONFIGURED`；同一当前活动路由幂等返回（不写文件）。
+- `PUT /api/model`（`{provider, model, protocol?}`）或输入框底部模型选择器：在 `settings.configured_endpoints()` 中按 provider+model+归一化 protocol 精确匹配；匹配不上 `400 INVALID_REQUEST`；未配置模型 `503 MODEL_NOT_CONFIGURED`；同一当前活动路由幂等返回（不写文件）。
 - 新 `RoutePlan`：所选路由置首，其余原有路由按顺序保留为失败回退；`allow_fallback_codes` 保持；有效上下文/压缩包络始终按全部配置路由的保守包络，不随选择重算。
 - 持久化 `<HARNESS_DATA_DIR>/model-selection.json`：仅 `{provider, model, protocol}`（无密钥），临时文件+`os.replace` 原子写；读失败/格式坏/路由已不存在则忽略并回退默认主路由。
 - 生效：已加载空闲根会话立即更新 `Agent.set_route_plan`（busy 时抛 `AgentBusyError`）、重建 compaction engine、清上下文/视图缓存；运行中回合/子代理保持当前路由到结束，在 `_on_status("idle")` / 子代理下一次交付前同步；新会话直接使用当前 `route_plan`。子代理 `SubagentRuntime.set_route_plan` 只同步非 busy 成员。
@@ -111,7 +111,7 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 - SSE：`GET /api/sessions/{id}/events` 首帧 `snapshot` = 完整 SessionView（含 `eventCount=P` 已发布事件前缀长度、`streamSeq` 全局帧水位、`liveText`、`pendingApprovals`、`presentations`、`usage`、`interruptedDraft`、`jobs`、`subagents`、`pendingInputs`、`needsResume`、`contextTokens`、`circuit`、`instructions`、feature view fields）；后续帧带全局递增 `seq`（所有会话共享 `_stream_seq` 计数，`id:` 行同 seq）；SSE 只发送 `type=="closed"` 或 `seq > snapshot.streamSeq` 的帧。
 - 帧类型：`live`（`delta`：text/reasoning 增量或 `kind:"tool"` 工具准备进度）、`event`（持久化事件记录）、`status`（running/idle）、`error`/`warning`、`approval`/`approval_resolved`、`job_event`、`subagent_event`、`closed`。队列 `HARNESS_SSE_QUEUE_MAX_EVENTS`（默认 1024），满则标记 overflow 并移除订阅者，SSE 输出 `SSE_OVERFLOW` 帧（retryable）后断开；心跳 `HARNESS_SSE_HEARTBEAT_S`（10s），轮询 `HARNESS_SSE_POLL_S`（0.05s）。请求断开/取消时 `unsubscribe()`。
 - 关停：`DEFAULT_SHUTDOWN_GRACE_S=5.0`（CLI/fixture 的 uvicorn `timeout_graceful_shutdown` 兜底）；`create_app` 暴露 `app.state.shutdown_event`；`LocalServer.shutdown` 在等连接前 `request_shutdown(app)` 置位；lifespan 在主线程链式接管 `SIGINT`/`SIGTERM` 先置事件，退出时恢复信号并调用幂等 `runtime.close()`；SSE 生成器看到事件后先发 `closed` 帧退出。直接 `uvicorn bookfriend.composition:create_app --factory` 的信号关停可用，但仅程序化 `should_exit`、无信号且无 timeout 时原生 uvicorn 仍可能在 lifespan 前等待 SSE（嵌入方用 `LocalServer` 或显式 `shutdown_event.set()`）。
-- 错误信封：`{"detail": message, "error": {"code","message","retryable","prompt"?}}`（`prompt` 仅 novel `NEEDS_CHAPTER_FORMAT`）；`RequestValidationError` → `400 INVALID_REQUEST`；`LocalError` 按 `ERROR_CATALOG`；会话异常映射 `SESSION_NOT_FOUND`(404)/`INVALID_SESSION`(400)/`SESSION_BUSY`(409)/`SESSION_CORRUPT`(422)/`SESSION_VERSION_UNSUPPORTED`(422)；`/api/novel` 前缀未知路径/方法 404/405 用统一信封 `NOT_FOUND`/`METHOD_NOT_ALLOWED`（405 保留 `Allow`）；其他未知路径走默认 404/405。
+- 错误信封：`{"detail": message, "error": {"code","message","retryable","prompt"?}}`（`prompt` 仅 novel `NEEDS_CHAPTER_FORMAT`）；`RequestValidationError` → `400 INVALID_REQUEST`；`LocalError` 按 `ERROR_CATALOG`；会话异常映射 `SESSION_NOT_FOUND`(404)/`INVALID_SESSION`(400)/`SESSION_BUSY`(409)/`SESSION_CORRUPT`(422)/`SESSION_VERSION_UNSUPPORTED`(422)；路径命中 feature 声明的 `error_prefixes`（novel 为 `/api/novel`）时，未知路径/方法 404/405 用统一信封 `NOT_FOUND`/`METHOD_NOT_ALLOWED`（405 保留 `Allow`）；其他未知路径走默认 404/405。
 - 会话列表与视图字段：`SessionView` 见 [architecture.md](architecture.md)；`eventCount` 与 `streamSeq` 双水位及前端 `streamSeq`/`viewSeq` 刷新守卫是契约；`liveText` 在 `assistant/message`/`assistant/attempt`/`turn/start`/`turn/end` 时清空。
 
 ## 7. 本地编排默认值

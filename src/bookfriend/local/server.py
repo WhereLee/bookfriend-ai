@@ -41,8 +41,7 @@ from .features import LocalFeature, SessionPolicy
 from .runtime import LocalRuntime, view_derived_fields
 
 WEB_DIR = Path(__file__).with_name("web")
-_NOVEL_API_PREFIX = "/api/novel"
-_NOVEL_ROUTE_ERRORS: dict[int, tuple[str, str]] = {
+_PREFIX_ROUTE_ERRORS: dict[int, tuple[str, str]] = {
     404: ("NOT_FOUND", "接口不存在。"),
     405: ("METHOD_NOT_ALLOWED", "接口不支持该请求方法。"),
 }
@@ -408,11 +407,13 @@ def _prepare_features(
     list[Any],
     dict[str, int],
     SessionPolicy | None,
+    tuple[str, ...],
 ]:
     feature_list: list[LocalFeature] = []
     domains: list[DomainPack] = []
     routers: list[Any] = []
     overrides: dict[str, int] = {}
+    error_prefixes: list[str] = []
     policy: SessionPolicy | None = None
     names: set[str] = set()
     domain_ids: set[str] = set()
@@ -475,7 +476,28 @@ def _prepare_features(
             if path in overrides:
                 raise ValueError(f"duplicate body limit override for {path}")
             overrides[path] = limit
-    return feature_list, domains, routers, overrides, policy
+        if not isinstance(feature.error_prefixes, tuple):
+            raise ValueError(
+                f"feature {feature.name!r} error_prefixes must be a tuple"
+            )
+        for prefix in feature.error_prefixes:
+            if (
+                not isinstance(prefix, str)
+                or not prefix.startswith("/")
+                or prefix == "/"
+                or prefix.endswith("/")
+            ):
+                raise ValueError(
+                    f"feature {feature.name!r} has an invalid error prefix"
+                )
+            if prefix in error_prefixes:
+                raise ValueError(f"duplicate error prefix: {prefix}")
+            error_prefixes.append(prefix)
+    return feature_list, domains, routers, overrides, policy, tuple(error_prefixes)
+
+
+def _path_under_prefix(path: str, prefix: str) -> bool:
+    return path == prefix or path.startswith(f"{prefix}/")
 
 
 def create_app(
@@ -483,8 +505,8 @@ def create_app(
     settings: LocalSettings | None = None,
     features: Sequence[LocalFeature] = (),
 ) -> FastAPI:
-    _feature_list, domains, routers, overrides, policy = _prepare_features(
-        features
+    _feature_list, domains, routers, overrides, policy, error_prefixes = (
+        _prepare_features(features)
     )
     owned_runtime = runtime is None
     if runtime is not None:
@@ -558,12 +580,11 @@ def create_app(
         request: Request, exc: StarletteHTTPException
     ) -> Response:
         path = request.url.path
-        novel_error = _NOVEL_ROUTE_ERRORS.get(exc.status_code)
-        if novel_error is not None and (
-            path == _NOVEL_API_PREFIX
-            or path.startswith(f"{_NOVEL_API_PREFIX}/")
+        routed_error = _PREFIX_ROUTE_ERRORS.get(exc.status_code)
+        if routed_error is not None and any(
+            _path_under_prefix(path, prefix) for prefix in error_prefixes
         ):
-            code, message = novel_error
+            code, message = routed_error
             return JSONResponse(
                 status_code=exc.status_code,
                 content={

@@ -12,7 +12,7 @@ import type { NovelImportResult } from "@/api/novel";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Spinner } from "@/components/ui/Spinner";
-import { formatBytes } from "@/lib/novel";
+import { formatBytes } from "@/features/novel/novelUtils";
 import { useNovelImport } from "./useNovelImport";
 
 export interface NovelUploadDialogProps {

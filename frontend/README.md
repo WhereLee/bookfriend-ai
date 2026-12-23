@@ -49,8 +49,8 @@ frontend/
 │  │  ├─ client.ts            # 共享 apiRequest/fetch 核心、ApiError 归一、全部通用端点
 │  │  └─ novel.ts             # 书友类型与 API（复用 apiRequest；上传/书籍/规则）
 │  ├─ features/
-│  │  ├─ novel/               # 书友产品壳：NovelApp、novelConfig、NovelModeSelector、BookshelfPage、
-│  │  │                       # NovelUploadDialog、useNovelImport、NovelRulesDialog、ResearchActivity
+│  │  ├─ novel/               # 书友产品壳：NovelApp、novelConfig、novelUtils、NovelModeSelector、
+│  │  │                       # BookshelfPage、NovelUploadDialog、useNovelImport、NovelRulesDialog、ResearchActivity
 │  │  ├─ workspace/           # 通用壳：Workspace + BootScreen；不 import novel，不硬编码书友文案
 │  │  ├─ thread/              # useThread、stream、threadReducer、Thread、StreamingMessage、MessageItem、
 │  │  │                       # InterruptedDraft、Composer、PendingInputsBar、Welcome、useStickToBottom
@@ -62,14 +62,14 @@ frontend/
 │  │  ├─ markdown/            # Markdown、CodeBlock、ReasoningBlock（安全渲染）
 │  │  └─ tool/                # ToolCard、ToolViews（diff/read/search/terminal/web/generic）、ApprovalTray、SideEffectBadges
 │  ├─ hooks/                  # useDraft、useTheme、useMediaQuery 等
-│  ├─ lib/                    # 纯工具：constants、sessionState、threadView、messages、labels、format、storage、
-│  │                          # clipboard、json、cn、novel
+│  ├─ lib/                    # 纯工具（feature 无关）：constants、sessionState、threadView、messages、
+│  │                          # labels、format、storage、clipboard、json、cn
 │  └─ styles/index.css        # Tailwind 4、token/双主题、组件/Markdown/工具/响应式样式
 ├─ tests/                     # Vitest 测试 + setup/support（factories/fixtures/app harness）
 └─ e2e/                       # Playwright：spec + helpers.ts + fixture_server.py + global-teardown.ts + fixtures/
 ```
 
-分层约束（ESLint `no-restricted-imports` 拦截含相对/别名路径）：`components/`、`hooks/`、`lib/`、`features/{thread,sessions,runtime,workspace}/`、`api/{client,types}.ts` 不得 import `api/novel`、`features/novel`、`lib/novel`（或 `**/novel`）。`api/` 只做 HTTP/类型与错误归一；视图组件不直接 `fetch`。React Query 管 `health`/`sessions`/`novel-books`/子代理详情；线程状态由 `useThread` 单一控制器拥有；`threadReducer`、`stream`、`sessionState`、`threadView` 为纯函数。`Inspector` 只读 props；仅 `SubagentDialog` 在模态打开时用 `useQuery(["subagent", …])` 拉取只读快照。
+分层约束（ESLint `no-restricted-imports` 拦截含相对/别名路径）：`components/`、`hooks/`、`lib/`、`features/{thread,sessions,runtime,workspace}/`、`api/{client,types}.ts` 不得 import `api/novel`、`features/novel` 或任何 novel 模块（含 `**/novel`）；novel 专用辅助函数放 `features/novel/`。`api/` 只做 HTTP/类型与错误归一；视图组件不直接 `fetch`。React Query 管 `health`/`sessions`/`novel-books`/子代理详情；线程状态由 `useThread` 单一控制器拥有；`threadReducer`、`stream`、`sessionState`、`threadView` 为纯函数。`Inspector` 只读 props；仅 `SubagentDialog` 在模态打开时用 `useQuery(["subagent", …])` 拉取只读快照。
 
 ## 书友产品壳（`features/novel/`）
 
@@ -78,7 +78,7 @@ frontend/
 - **书架/上传/规则**（`BookshelfPage`、`NovelUploadDialog`、`useNovelImport`、`NovelRulesDialog`）：上传 `.txt`（≤32 MiB）→ 若 `422 NEEDS_CHAPTER_FORMAT` 进入第二步“需要第一章标题写法”样例输入（成功才学习规则、入库、刷新书架）；规则弹窗展示内置规则与用户规则（仅用户规则可移除，失败保留并提示）；行尾「小说操作」可移除小说（确认弹窗；成功先自动剔除缓存行再刷新，刷新失败不复活旧行；不删会话）；书架有 skip link 与焦点迁移。
 - **对话与模式**：进入书后复用通用 `Workspace` 壳。草稿态显示 `NovelModeSelector`（radiogroup、方向键/Home/End、单一 Tab 停靠，默认 `regular`）；新会话按会话固定模式（`metadata:{bookId, mode}`），旧无 mode 会话按 `research`。`regular` 隐藏 ResearchActivity、子代理/任务工具；`research` 保留只读子代理记录与 `ResearchActivity`（研究进展栏，可折叠，点击打开 `SubagentDialog`）。`NovelApp` 还通过 props 向通用壳提供模式标签/欢迎文案/工具准备标题/建议（`novelConfig.ts`）。
 - **首条消息握手与导航守卫**：首次发送才 `POST /api/sessions`（懒创建，草稿保存在 `local-harness:draft:novel-new:<bookId>`）。创建后 `pendingSend` 等待该会话 SSE 连接 `live` 且 snapshot 就绪后再 `POST /messages`；3s 未就绪由 `fallbackTimerRef` 单飞回退发送。`navigationEpochRef` 在离开/返回书架/切换会话时递增并清定时器：创建中或等待握手时导航离开，不劫持新导航，发送文本写回目标会话草稿（若原草稿仍是刚发文本才清空）；发送失败同样恢复原草稿并显示错误 toast。
-- **模型切换**：Inspector「模型与路由」列出 `health.routes`；点击非当前路由调 `api.selectModel` → 更新 `["health"]` 缓存并 toast；当前会话 `status === "running"` 或 `view.busy` 时禁用（`modelSwitchBusy` 防重复）；失败显示错误码/可重试/HTTP 状态。
+- **模型切换**：输入框底部 `ModelSelect`（参考 dsh composer 模型 seat / opencode 可搜索模型列表）展示当前模型并打开按供应商分组的菜单（路由 >3 时搜索，当前项选中标记，运行中/切换中禁用）；点击调用 `api.selectModel` 后更新 `["health"]` 并 toast，失败显示错误码/可重试/HTTP 状态。Inspector「模型与路由」只读展示路由与能力，不再作为切换入口。
 
 ## 线程控制器与 SSE 协议（`features/thread/`）
 
@@ -87,8 +87,10 @@ frontend/
 - **双水位 reducer**（`threadReducer.ts`）：状态 `{view, liveText, liveReasoning, liveTools, loading, loadError, streamSeq, viewSeq}`。`initial`/`snapshot` 用 snapshot 重置 live 缓冲并初始化两水位；带 `seq` 的帧若 `seq <= streamSeq` 丢弃；`refresh` 结果若 `streamSeq < viewSeq` 丢弃，若领先于本地 `streamSeq` 则采纳其 `liveText` 并抬升两水位，若本地帧领先则保留本地 `status/busy/pendingApprovals` 与 live 文本、其余字段采纳并推进 `viewSeq`；`status` 非 running 清理 live；`liveTools` 按 `index` 合并，`presentations` 已含同 `callId`、非 running 或 `clear` 时清理。
 - **写入动作**：发送/取消/恢复/压缩/审批/终止任务均有独立 busy 集合；`409 APPROVAL_NOT_PENDING` 视为陈旧并刷新；写失败 toast + 刷新。`Approve` 调 `POST .../approvals/{id}`；`resume` 返回 `resumed:false` 时 info 提示；`compact` 成功 toast；kill job 成功 toast。
 - **首条消息/草稿/恢复**：`useDraft` 按会话 key 持久化草稿；`Composer` 最大高度 220px，`Enter` 发送、`Shift+Enter` 换行、`Ctrl/Cmd+Enter` 强制发送、IME 组合输入（`isComposing`/`keyCode 229`）不提交，触屏（`pointer:coarse`）Enter 换行；禁用原因由 `lib/sessionState.ts` 计算（模型未配置、加载/失败、连接非 live、发送中、只读等）。`needsResume` 时 `PendingInputsBar` 显示待恢复输入与显式“恢复执行”，不自动 resume；运行中发送进入队列并提示“排队发送/已排队 N 条”。`interrupted` 消息与 `interruptedDraft` 统一标为“已中断的回复（未完成）”。
-- **长历史与滚动**：`MESSAGE_WINDOW = 200`；默认只挂载最近 200 条，按钮“显示更早的 N 条消息（还有 M 条）”向上扩展并保持锚点；用户上翻超过 96px 取消贴底，新内容累计“有新消息 · N”/“回到底部”按钮；发送/切换会话/显式回到底部重新贴底。
+- **长历史与滚动**：`MESSAGE_WINDOW = 200`；默认只挂载最近 200 条，按钮“显示更早的 N 条消息（还有 M 条）”向上扩展并保持锚点；用户上翻超过 96px 取消贴底，新内容累计“有新消息 · N”/“回到底部”按钮；发送/切换会话/显式回到底部重新贴底。取消贴底后只在读者实际向下滚到近底才重新贴底，流式内容结算/高度收缩不会重新吸附。
 - **思考过程**：流式期无 `liveText` 时 `ReasoningBlock` 自动展开（可手动收起，后续 reasoning 不重开）；`liveText` 出现即自动折叠到回答期（可手动开合）；最终消息的 reasoning 块默认折叠。重连/刷新不重放实时 reasoning（最终消息保留完整折叠块）；折叠内容不挂载。
+- **工具调用行**：`ToolCard` 采用参考 dsh 的安静无边框单行 disclosure（状态图标 + 标题 + 参数摘要 + 非被动副作用提示），不再使用整块外框；仅审批/错误自动展开，完成后以 `grid-template-rows` 过渡折叠；详情首次展开才挂载，折叠后保留挂载以平滑收起（`aria-expanded`/`aria-controls`、`inert` 隐藏）。
+- **引用悬浮**：正文中的 `[显示文本](cite:章序号:行号[-结束行])` 由通用 `Markdown` 白名单识别并通过 `CitationLink`/`CitationContext` 渲染；书友层 `NovelCitationProvider` 懒加载并缓存章节列表，`NovelCitation` 在 hover/键盘聚焦/点击时用 Radix Popover 显示《书名》、章节标题、行号或行范围；无效/缺失章节降级为“引用出处无法定位”。`MessageItem`/`InterruptedDraft` 的复制先经 `stripCitationLinks` 去掉 marker；旧消息的纯文本括号引用保持原样。
 
 ## 界面基调与设计系统（去 AI 味）
 
@@ -103,7 +105,7 @@ frontend/
 ## 安全模型
 
 - **Markdown**：`react-markdown` + `remark-gfm` + `rehype-highlight`（仅语法着色）；**不启用 `rehype-raw`**，`skipHtml` 丢弃 HTML；不解析原始 HTML。
-- **URL 白名单**（`Markdown.tsx` 的 `urlTransform`/`safeUrl`）：仅 `http:`、`https:`、`mailto:`、`tel:` 与 `#` 片段；`javascript:`/`data:` 等链接渲染为纯文本；允许的外链统一 `target="_blank" rel="noopener noreferrer"`。
+- **URL 白名单**（`Markdown.tsx` 的 `urlTransform`/`safeUrl`）：仅 `http:`、`https:`、`mailto:`、`tel:`、`#` 片段，以及严格匹配 `cite:<seq>:<line>[-<end>]` 的受控引用协议；`cite:` 只交给引用组件解析/展示，不产生导航；`javascript:`/`data:` 等链接渲染为纯文本；允许的外链统一 `target="_blank" rel="noopener noreferrer"`。
 - **远程图片不自动加载**：Markdown/工具视图中的图片只渲染为“图片：alt”链接 chip；工具视图 `safeExternalUrl` 仅允许 `http(s)://`。
 - **无 `dangerouslySetInnerHTML`、`eval`、`document.write`、`innerHTML` 或动态 HTML 拼接**；工具参数/结果/错误用 `<pre>` 文本节点渲染；`index.html` 唯一内联脚本仅读取固定 `localStorage` 主题 key。
 - **无远程字体/CDN/分析/遥测**；只访问同源 `/api` 与 `/static`；FastAPI 侧 Host/Origin/`Sec-Fetch-Site`/body 限制同样覆盖静态资源。
@@ -119,7 +121,7 @@ frontend/
 
 ## 测试策略
 
-- **Vitest**（`frontend/tests/`，`*.test.{ts,tsx}` 测试文件 + `setup.ts` + `support/{app.tsx,factories.ts,fixtures.ts}`）：流协议/事件效果、reducer 双水位/迟到帧/审批/live reasoning/live tools、API 共享核心与错误归一（含模型切换、novel 413/422/网络/abort/prompt）、`lib/novel` 校验/标题/格式化/URL、`messageWindow`/`visibleInterruptedDraft`、会话状态/禁用原因矩阵、Markdown 安全、ToolViews、审批区、Composer、Sidebar/Topbar/Inspector/Thread、AppFlows（3s 回退、导航清理、草稿保护、首条握手等）、`NovelImport`（上传/兜底/规则/移除小说/旧会话/书架）、`NovelApp`（路由/深链/旧会话只读/删除/旧会话分组/书库失败深链/radiogroup/导航 epoch/模型切换）、`ResearchActivity`。
+- **Vitest**（`frontend/tests/`，`*.test.{ts,tsx}` 测试文件 + `setup.ts` + `support/{app.tsx,factories.ts,fixtures.ts}`）：流协议/事件效果、reducer 双水位/迟到帧/审批/live reasoning/live tools、API 共享核心与错误归一（含模型切换、novel 413/422/网络/abort/prompt）、`features/novel/novelUtils` 校验/标题/格式化/URL、`messageWindow`/`visibleInterruptedDraft`、会话状态/禁用原因矩阵、Markdown 安全、ToolViews、审批区、Composer、Sidebar/Topbar/Inspector/Thread、AppFlows（3s 回退、导航清理、草稿保护、首条握手等）、`NovelImport`（上传/兜底/规则/移除小说/旧会话/书架）、`NovelApp`（路由/深链/旧会话只读/删除/旧会话分组/书库失败深链/radiogroup/导航 epoch/模型切换）、`ResearchActivity`。
 - **Playwright E2E**（`frontend/e2e/`，`*.spec.ts`）：`interaction.spec.ts`（审批允许/拒绝+续答、慢流中断保留并续聊、发送失败保留草稿重试+思考过程展开/折叠）、`novel-mode.spec.ts`（默认常规、调研选择器、刷新持久化、子代理页签 axe）、`quality.spec.ts`（浅深主题、长标题、移动端、界面基调、模型路由切换、多处 axe）、`shell.spec.ts`（自定义格式学习/复用/规则移除/移除小说确认框 axe/旧会话只读/有书深链/移动端）、`tool-progress.spec.ts`（工具参数生成中准备行→正式工具卡）。
 - **fixture**（`e2e/fixture_server.py`）：真实 FastAPI + `LocalRuntime` + SSE + `build_novel_feature`（共享 `NovelLibrary`）+ 脚本化 `FixtureAdapter`（providers `fixture`/`fixture-alt`）与 `save_note` 非只读 fixture 工具；触发词覆盖 Markdown/思考过程/慢流取消/子代理/慢速 `search_text` 参数/审批；`FailFirstSend` 包装首个含“请模拟发送失败”的 `POST .../messages` 返回 500 信封。`playwright.config.ts` 单 worker、`retries` CI=1、45s 超时、`E2E_PORT` 默认 8231、`reuseExistingServer:false`、固定 `E2E_DATA_DIR`（默认 `%TEMP%\bookfriend-e2e-data`，basename 以 `bookfriend-e2e-` 开头时启动前清旧/正常退出/global-teardown 兜底清理；不写仓库/`.env`/`data/`）。
 

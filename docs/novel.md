@@ -112,9 +112,10 @@ CLI 额外会报 `FILE_NOT_FOUND`、`CANCELLED`。
 - 4 个只读工具（均 `read_only=True, idempotent=True`；省略 `book_id` 时用当前会话绑定书；未绑定且未传则 `BOOK_NOT_SPECIFIED` 工具错误；`NovelError` 的参数类错误归 `INVALID_ARGS`，其他码保留）：
   - `list_books`：参数 `{}`；返回书架列表/当前绑定 id/坏书 `errors`；渲染带绑定标记。
   - `list_chapters`：参数 `book_id?`, `offset?`, `limit?`（默认 200，上限 500）；返回分页目录 `hasMore`；空页显示“当前页没有章节”，越界 offset 附加提示。
-  - `read_chapter`：参数 `book_id?`, `seq`（必填 int）, `start_line?`, `end_line?`；返回行号+完整原文；参数错误 `INVALID_ARGS`，坏章 `BOOK_CORRUPT`；不截断。
-  - `search_text`：参数 `book_id?`, `query`（必填非空）, `offset?`, `limit?`（默认 50，上限 200）, `case_sensitive?`；按行子串匹配并分页。
+  - `read_chapter`：参数 `book_id?`, `seq`（必填 int）, `start_line?`, `end_line?`；返回行号+完整原文；渲染明确标出章节标题、章序号与行号；参数错误 `INVALID_ARGS`，坏章 `BOOK_CORRUPT`；不截断。
+  - `search_text`：参数 `book_id?`, `query`（必填非空）, `offset?`, `limit?`（默认 50，上限 200）, `case_sensitive?`；按行子串匹配并分页。结果逐行标明章节标题、行号、章序号与匹配序号，附下一 `offset` 与剩余匹配数、越界 offset 提示，并提醒涉及因果/时间顺序/师承时用 `read_chapter` 读相邻行确认。
 - 工具卡片 `callView`：`list_books`/`查看书架`、`list_chapters`/`查看章节目录`、`read_chapter`/`读取章节`、`search_text`/`搜索正文`；前端工具标题映射在 `frontend/src/features/novel/novelConfig.ts`。
+- 引用渲染：正文中的 `[显示文本](cite:章序号:起始行[-结束行])` 由通用 `Markdown`/`CitationLink` 解析，`NovelCitationProvider` 用现有 `GET /api/novel/books/{book_id}/chapters` 缓存章节映射并在 `NovelCitation` 中显示悬浮/聚焦/点击来源卡（不直接暴露行号）；无 provider、旧格式文本或无效引用降级为纯文本；“复制回复”通过 `stripCitationLinks` 去掉引用标记。
 
 ## 8. 前端书友产品壳（摘要）
 

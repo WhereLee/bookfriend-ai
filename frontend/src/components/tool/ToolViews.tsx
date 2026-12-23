@@ -434,11 +434,9 @@ export function ToolErrorBody({
   const message =
     (typeof error === "string" ? error : record?.message) || fallbackText || "工具执行失败";
   return (
-    <div className="border-danger/25 bg-danger-soft rounded-lg border px-3 py-2.5">
-      <pre className="tool-pre text-danger border-0 bg-transparent p-0">{message}</pre>
-      {record?.code ? (
-        <span className="text-danger mt-1.5 inline-flex font-mono text-xs">{record.code}</span>
-      ) : null}
+    <div className="tool-error-note">
+      <pre className="tool-error-message">{message}</pre>
+      {record?.code ? <span className="tool-error-code">{record.code}</span> : null}
     </div>
   );
 }

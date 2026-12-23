@@ -23,6 +23,7 @@ export function useStickToBottom({
   const [unseen, setUnseen] = useState(0);
   const anchorRef = useRef(anchorCount);
   const baselineRef = useRef(anchorCount);
+  const lastTopRef = useRef(0);
 
   useLayoutEffect(() => {
     anchorRef.current = anchorCount;
@@ -32,6 +33,7 @@ export function useStickToBottom({
     const element = scrollRef.current;
     if (!element) return;
     element.scrollTo({ top: element.scrollHeight, behavior });
+    lastTopRef.current = element.scrollTop;
     pinnedRef.current = true;
     baselineRef.current = anchorRef.current;
     setPinned(true);
@@ -41,20 +43,36 @@ export function useStickToBottom({
   const handleScroll = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
-    const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
+    const top = element.scrollTop;
+    const previousTop = lastTopRef.current;
+    lastTopRef.current = top;
+    const distance = element.scrollHeight - top - element.clientHeight;
     const nearBottom = distance <= SCROLL_PIN_THRESHOLD;
-    if (nearBottom === pinnedRef.current) return;
-    pinnedRef.current = nearBottom;
-    setPinned(nearBottom);
+    if (nearBottom) {
+      // Re-pin only when the reader actually moved down to the floor. Content
+      // shrinkage (e.g. the streaming message folding into the persisted one)
+      // can clamp scrollTop to the new floor without any reader intent.
+      if (pinnedRef.current || top <= previousTop + 1) return;
+      pinnedRef.current = true;
+      setPinned(true);
+      baselineRef.current = anchorRef.current;
+      setUnseen(0);
+      return;
+    }
+    if (!pinnedRef.current || top >= previousTop - 1) return;
+    pinnedRef.current = false;
+    setPinned(false);
     baselineRef.current = anchorRef.current;
-    if (nearBottom) setUnseen(0);
   }, []);
 
   useLayoutEffect(() => {
     pinnedRef.current = true;
     baselineRef.current = anchorRef.current;
     const element = scrollRef.current;
-    if (element) element.scrollTop = element.scrollHeight;
+    if (element) {
+      element.scrollTop = element.scrollHeight;
+      lastTopRef.current = element.scrollTop;
+    }
   }, [resetKey]);
 
   useLayoutEffect(() => {
@@ -62,6 +80,7 @@ export function useStickToBottom({
     if (!element) return;
     if (pinnedRef.current) {
       element.scrollTop = element.scrollHeight;
+      lastTopRef.current = element.scrollTop;
       return;
     }
     if (anchorCount > baselineRef.current) {

@@ -48,8 +48,6 @@ export interface InspectorPanelProps {
   healthLoading: boolean;
   healthError: string | null;
   onRetryHealth: () => void;
-  onSelectModel?: (route: ModelRouteInfo) => void;
-  modelSwitchBusy?: boolean;
   connection: ConnectionState;
   sessionId: string | null;
   activeTab: InspectorTab;
@@ -131,8 +129,6 @@ function OverviewTab({
   healthLoading,
   healthError,
   onRetryHealth,
-  onSelectModel,
-  modelSwitchBusy = false,
   connection,
   sessionId,
   subagentsEnabled = true,
@@ -143,8 +139,6 @@ function OverviewTab({
   | "healthLoading"
   | "healthError"
   | "onRetryHealth"
-  | "onSelectModel"
-  | "modelSwitchBusy"
   | "connection"
   | "sessionId"
   | "subagentsEnabled"
@@ -189,35 +183,12 @@ function OverviewTab({
               <div className="mb-2 space-y-2">
                 {health.routes.map((route, index) => {
                   const active = isActiveModelRoute(health, route);
-                  const running = Boolean(view?.busy) || view?.status === "running";
-                  const disabled = active || modelSwitchBusy || running;
-                  const actionLabel = active
-                    ? "使用中"
-                    : modelSwitchBusy
-                      ? "切换中…"
-                      : running
-                        ? "运行中"
-                        : "切换";
                   return (
                     <div key={`${route.provider}:${route.model}:${index}`}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!disabled) onSelectModel?.(route);
-                        }}
-                        disabled={disabled}
-                        aria-pressed={active}
-                        aria-label={
-                          active
-                            ? `当前模型 ${route.provider} / ${route.model}`
-                            : `切换模型到 ${route.provider} / ${route.model}`
-                        }
-                        title={!active && running ? "当前会话运行中，无法切换模型" : undefined}
+                      <div
                         className={cn(
-                          "focus-visible:ring-accent flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none",
-                          active
-                            ? "bg-surface-strong text-fg"
-                            : "text-fg-muted hover:bg-surface-hover hover:text-fg disabled:hover:text-fg-muted disabled:cursor-not-allowed disabled:hover:bg-transparent",
+                          "flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-xs",
+                          active ? "bg-surface-strong text-fg" : "text-fg-muted",
                         )}
                       >
                         <span className="text-fg-subtle w-8 shrink-0 text-xs">
@@ -226,8 +197,7 @@ function OverviewTab({
                         <span className="min-w-0 flex-1 truncate font-mono text-xs">
                           {route.provider} / {route.model}
                         </span>
-                        <span className="text-fg-subtle shrink-0 text-xs">{actionLabel}</span>
-                      </button>
+                      </div>
                       <div className="text-fg-subtle mt-0.5 pl-9 text-xs">
                         {route.protocol} · 窗口 {formatNumber(route.contextWindow ?? undefined)} ·
                         输出 {formatNumber(route.maxOutputTokens ?? undefined)}
@@ -235,11 +205,9 @@ function OverviewTab({
                     </div>
                   );
                 })}
-                {health.routes.length > 1 ? (
-                  <p className="text-fg-subtle pt-0.5 text-xs leading-5">
-                    切换后新请求优先使用所选模型，其余路由保留为失败回退。
-                  </p>
-                ) : null}
+                <p className="text-fg-subtle pt-0.5 text-xs leading-5">
+                  在输入框底部切换模型；切换后新请求优先使用所选模型，其余路由保留为失败回退。
+                </p>
               </div>
             ) : (
               <EmptyHint>尚未配置模型路由。</EmptyHint>
@@ -737,8 +705,6 @@ export function InspectorPanel(props: InspectorPanelProps) {
             healthLoading={props.healthLoading}
             healthError={props.healthError}
             onRetryHealth={props.onRetryHealth}
-            onSelectModel={props.onSelectModel}
-            modelSwitchBusy={props.modelSwitchBusy}
             connection={props.connection}
             sessionId={props.sessionId}
             subagentsEnabled={subagentsEnabled}

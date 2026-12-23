@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/ui/AlertDialog";
 import { useToast } from "@/components/ui/Toast";
 import { ApprovalTray } from "@/components/tool/ApprovalTray";
 import { Inspector, type InspectorTab } from "@/features/runtime/Inspector";
+import { ModelSelect } from "@/features/runtime/ModelSelect";
 import { SubagentDialog } from "@/features/runtime/SubagentDialog";
 import { MobileSidebar, Sidebar, type SidebarProps } from "@/features/sessions/Sidebar";
 import { Topbar } from "@/features/sessions/Topbar";
@@ -459,6 +460,15 @@ export function Workspace({
             modelConfigured={modelConfigured}
             inputDisabled={composerState.inputDisabled}
             disabledReason={composerState.disabledReason}
+            modelControl={
+              <ModelSelect
+                health={health}
+                busy={modelSwitchBusy}
+                running={Boolean(view?.busy) || view?.status === "running"}
+                disabled={readOnly}
+                onSelectModel={onSelectModel}
+              />
+            }
           />
         </main>
 
@@ -472,8 +482,6 @@ export function Workspace({
           healthLoading={healthLoading}
           healthError={healthError}
           onRetryHealth={onRetryHealth}
-          onSelectModel={onSelectModel}
-          modelSwitchBusy={modelSwitchBusy}
           connection={controller.connection}
           sessionId={activeSessionId}
           activeTab={inspectorTab}

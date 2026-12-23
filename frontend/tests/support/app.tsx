@@ -179,6 +179,27 @@ export function mockAppApi(
     })),
   );
   vi.spyOn(novelApi, "listNovelBooks").mockResolvedValue([testBook]);
+  vi.spyOn(novelApi, "listNovelChapters").mockResolvedValue({
+    book: testBook,
+    chapters: [
+      {
+        seq: 35,
+        title: "第35章 铁枪庙中",
+        kind: "chapter",
+        volume: null,
+        lineCount: 500,
+        charCount: 12_000,
+      },
+      {
+        seq: 36,
+        title: "第36章 大军西征",
+        kind: "chapter",
+        volume: null,
+        lineCount: 447,
+        charCount: 11_000,
+      },
+    ],
+  });
   window.history.replaceState(null, "", `/?book=${encodeURIComponent(TEST_BOOK_ID)}`);
   vi.spyOn(api, "getSession").mockImplementation((sessionId) => {
     const view = views[sessionId];

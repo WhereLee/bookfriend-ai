@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import random as random_module
 import uuid
 from dataclasses import dataclass, field
@@ -45,6 +46,7 @@ from ..standards import (
 )
 
 MAX_EXPONENT = LLM_RETRY_MAX_EXPONENT
+log = logging.getLogger(__name__)
 
 
 def chunk_has_content(chunk: StreamChunk) -> bool:
@@ -251,21 +253,42 @@ class RetryExecutor:
             if cancel.cancelled:
                 return
             if content_seen:
+                log.warning(
+                    "LLM stream failed after content provider=%s model=%s code=%s status=%s request_id=%s retry=%s: %s",
+                    provider, model, failure.code, failure.status,
+                    failure.request_id, current.retry, failure.message[:300],
+                )
                 return
             effective_max = policy.max_retries
             if policy.mode == "normal":
                 if failure.code not in policy.retryable_codes:
+                    log.warning(
+                        "LLM call failed provider=%s model=%s code=%s status=%s request_id=%s retry=%s: %s",
+                        provider, model, failure.code, failure.status,
+                        failure.request_id, current.retry, failure.message[:300],
+                    )
                     return
                 if failure.code == TIMEOUT:
                     effective_max = min(
                         policy.max_retries, policy.timeout_max_retries
                     )
                 if current.retry >= effective_max:
+                    log.warning(
+                        "LLM retries exhausted provider=%s model=%s code=%s status=%s request_id=%s retry=%s/%s: %s",
+                        provider, model, failure.code, failure.status,
+                        failure.request_id, current.retry, effective_max,
+                        failure.message[:300],
+                    )
                     return
             retry = current.retry + 1
             retry_id = current.retry_id or uuid.uuid4().hex
             delay_ms = self._delay_ms(policy, failure, retry, random)
             if delay_ms is None:
+                log.warning(
+                    "LLM provider retry-after exceeds policy cap provider=%s model=%s code=%s request_id=%s retry_after_ms=%s",
+                    provider, model, failure.code, failure.request_id,
+                    failure.provider_retry_after_ms,
+                )
                 return
             schedule = RetrySchedule(
                 retry_id=retry_id,
@@ -278,6 +301,13 @@ class RetryExecutor:
             )
             if on_scheduled is not None:
                 on_scheduled(schedule)
+            log.warning(
+                "LLM retry scheduled provider=%s model=%s retry=%s/%s delay_ms=%s code=%s status=%s request_id=%s: %s",
+                provider, model, retry,
+                "inf" if schedule.max_retries is None else schedule.max_retries,
+                delay_ms, failure.code, failure.status, failure.request_id,
+                failure.message[:300],
+            )
             yield schedule
             if cancel.wait(delay_ms / 1000):
                 return

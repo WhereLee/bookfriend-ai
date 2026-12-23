@@ -7,22 +7,22 @@
 - **本地单用户通用 Agent harness + 本地网页工作台**。不是多用户在线服务，不接 Java 平台/网关/配额，不复用旧 `bookfriend-web`、旧小说/书库业务或旧 `V1-06` 契约。
 - **当前网页产品形态是“书友”**：书架 → 单本对话；新会话可选常规（`regular`，边说边查、隐藏子代理/任务工具）或调研（`research`，多子代理查证后主代理梳理）。旧无 `bookId` 会话只读保留，有 `bookId` 的旧会话由裸 `#<sessionId>` 自动定位。M2 的阅读器/overlay/`?view=novel` 已删除，不要加回。
 - **通用内核保持业务无关**：长文本能力放 `novel/`，装配放 `novel_app/`；能放外层就不要写进 `harness/`。
-- Python >= 3.10（本机 3.13），运行时依赖仅 FastAPI/Uvicorn，开发依赖 pytest/httpx/ruff（见 `pyproject.toml`）。前端 React 19 + TypeScript + Vite 8 + Tailwind CSS 4，Node >= 22.12、pnpm 11。
+- Python >= 3.10（本机 3.13），运行时依赖仅 FastAPI/Uvicorn，开发依赖 pytest/httpx/ruff/coverage（见 `pyproject.toml`）。前端 React 19 + TypeScript + Vite 8 + Tailwind CSS 4，Node >= 22.12、pnpm 11。
 
 ## 目录与职责
 
 | 路径 | 职责 |
 |---|---|
 | `src/bookfriend/harness/` | 通用内核：`agent/`（turn/step/attempt、inbox、流式阶段）、`session/`（append-only JSONL、surface/views/payloads、修复、标题）、`llm/`（适配器、路由/回退/重试/熔断、usage）、`tools/`（注册、pipeline、审批、输出预算/落盘、presentation）、`compaction/`、`context/`、`meter/`、`domain/`、`jobs/`、`subagent/`、`standards.py` |
-| `src/bookfriend/local/` | 本地通用壳：`config.py`（`LocalSettings`/env 校验）、`features.py`（`SessionPolicy`/`LocalFeature` 接缝）、`runtime.py`（会话/事件/SSE/恢复/模型切换/编排装配/生命周期）、`approval.py`、`instructions.py`、`errors.py`、`server.py`（HTTP/SSE/安全边界/feature 校验/静态托管）、`web/`（构建产物） |
+| `src/bookfriend/local/` | 本地通用壳：`config.py`（`LocalSettings`/env 校验）、`features.py`（`SessionPolicy`/`LocalFeature` 接缝）、`runtime.py`（`LocalRuntime` 核心：状态构建/会话生命周期/关闭；组合 `runtime_support.py` 类型与构造辅助 + `runtime_events.py` 事件/SSE/编排监听 + `runtime_routing.py` 模型路由与元信息 + `runtime_views.py` 视图/子代理与任务摘要 + `runtime_index.py` 列表摘要索引 mixin）、`approval.py`、`instructions.py`、`errors.py`、`server.py`（HTTP/SSE/安全边界/feature 校验/静态托管）、`web/`（构建产物） |
 | `src/bookfriend/novel/` | 书友纯域（仅 stdlib/novel）：TXT 编码/导入、详细正则章节识别与切片、用户样例学习、全局规则库、章节存储/读取/检索、坏书/坏章容错、共享读/独占写锁、CLI（`python -m bookfriend.novel`） |
-| `src/bookfriend/novel_app/` | 书友显式 feature 装配：`feature.py`（`build_novel_feature` 只建一次 `NovelLibrary` 并共享）、`policy.py`（metadata/mode/tool_filter/view_fields）、`mode.py`、`domain.py`（4 个 Agent 工具 + prompt context）、`http.py`（`/api/novel/*`）、`errors.py` |
+| `src/bookfriend/novel_app/` | 书友显式 feature 装配：`feature.py`（`build_novel_feature` 只建一次 `NovelLibrary` 并共享）、`policy.py`（metadata/mode/tool_filter/view_fields）、`mode.py`、`domain.py`（4 个只读 Agent 工具 + prompt context）、`http.py`（`/api/novel/*`）、`errors.py`、`eval.py`（本地评测器） |
 | `src/bookfriend/composition.py`、`__main__.py` | 生产组合根 `create_app()`：`LocalSettings.from_env()` + `build_novel_feature` + `local.server.create_app`；`bookfriend` CLI / uvicorn factory |
 | `frontend/` | 独立前端工程：`src/App.tsx` 仅渲染 `features/novel/NovelApp`；通用壳 `features/workspace/`；线程/SSE 在 `features/thread/`；构建产物输出到 `src/bookfriend/local/web/` |
 | `tests/` | pytest：内核、本地运行时/HTTP/SSE/安全/恢复/编排、书友域/API/模式、静态架构边界；support/conftest 共用 |
 | `frontend/tests/`、`frontend/e2e/` | Vitest 组件/逻辑测试；Playwright 真实浏览器 E2E + 脚本化 fixture server |
 | `docs/` | 架构、标准、书友域契约、验证快照与设计概念；不要恢复已删除的过程文档 |
-| `.env.example`、`.github/workflows/python-ci.yml` | 本地配置示例；CI（后端检查、前端测试/构建产物新鲜度、Chromium E2E） |
+| `.env.example`、`.github/workflows/python-ci.yml` | 本地配置示例；CI（后端检查含覆盖率门禁、前端测试/构建产物新鲜度、Chromium E2E） |
 
 ## 硬边界与不变量
 
@@ -31,24 +31,25 @@
   - `novel` 只导入 stdlib + `bookfriend.novel.*`；不得导入 `local`/`harness`/`novel_app`。
   - `local` 只导入 stdlib + FastAPI/Uvicorn/Pydantic/Starlette + `harness`/`local`；不得导入 `novel`/`novel_app`（包括已删除的 `local/novel_*`）。
   - `novel_app` 可导入 `local`/`harness`/`novel`，不得被反向导入。
-  - 前端通用层（`components/`、`hooks/`、`lib/`、`features/{thread,sessions,runtime,workspace}/`、`api/{client,types}.ts`）不得 import `features/novel`/`api/novel`/`lib/novel`；由 `frontend/eslint.config.js` 禁止。
+  - 前端通用层（`components/`、`hooks/`、`lib/`、`features/{thread,sessions,runtime,workspace}/`、`api/{client,types}.ts`）不得 import `features/novel`/`api/novel` 或任何 novel 模块（含 `**/novel`）；由 `frontend/eslint.config.js` 禁止；novel 专用辅助函数放 `features/novel/`。
 - **单一库**：`NovelLibrary` 只能由 `build_novel_feature` 创建一次，供 HTTP、Agent domain、SessionPolicy 共用；`create_app(runtime, features=...)` 遇到 domain/policy 未绑定、重复 feature/domain/路由/body-limit、settings 不一致会 fail-fast。`create_app(features=())` 是无 novel 的通用 app。
 - **产品/配额**：没有账号/JWT/租户/多用户/quota/计费/单轮 token 预算；`AgentOptions.max_steps/max_tool_calls/turn_time_budget_s` 默认 `None`，需要时由本地 env 显式开启。保留运行时自保（LLM 超时/重试/回退/熔断、工具超时、取消、压缩、恢复）。
 - **数字登记**：新增/修改限制数字先在 `harness/standards.py` 或 `local/config.py`（或所属域模块）登记默认值/来源/校验，再更新 `docs/harness-standards.md` 与测试；不要留未登记魔数。详细公式以标准文档和代码为准。
 - **会话/恢复**：事件 append-only、seq 单调；读模型是事件纯 fold；启动修复未闭合 turn；关闭/崩溃保留 pending 输入，必须显式 `POST /api/sessions/{id}/resume`（空闲且有 pending 时新消息 `409 PENDING_INPUTS`）；运行中发送进入 follow-up 队列；半成品以 `interrupted` 消息/`interruptedDraft` 呈现，不伪装完成。
 - **SSE 双水位**：`snapshot.eventCount=P` 是已反映进视图的事件前缀长度；`snapshot.streamSeq` 是全局帧水位；SSE 只推送 `seq > snapshot.streamSeq` 的帧；前端 reducer 用 `streamSeq`/`viewSeq` 做刷新守卫。队列有界（默认 1024），溢出 `SSE_OVERFLOW` 后重连；关停时发 `closed` 帧。`create_app` 暴露 `app.state.shutdown_event`，`LocalServer` 在等待连接前触发；信号关停由 app lifespan 链式接管；原生 `uvicorn bookfriend.composition:create_app --factory` 仅程序化 `should_exit` 且无 timeout 仍可能等待。
-- **本地安全**：只监听 loopback（`127.0.0.1`/`localhost`/`::1`）；校验 Host、Origin、`Sec-Fetch-Site`；跨站顶层导航只豁免 `/` 的 GET/HEAD document navigate；请求体默认 8 MiB（`/api/novel/import` 32 MiB override）；关闭 `/docs`、`/redoc`、`/openapi.json`；不泄露数据目录/密钥/指令正文。错误体统一 `{"detail","error":{"code","message","retryable"}}`（novel 的 `NEEDS_CHAPTER_FORMAT` 额外带 `error.prompt`）；请求校验失败统一 400 `INVALID_REQUEST`；`/api/novel/*` 的 404/405 也使用信封（`NOT_FOUND`/`METHOD_NOT_ALLOWED`，405 保留 `Allow`）。
+- **本地安全**：只监听 loopback（`127.0.0.1`/`localhost`/`::1`）；校验 Host、Origin、`Sec-Fetch-Site`；跨站顶层导航只豁免 `/` 的 GET/HEAD document navigate；请求体默认 8 MiB（`/api/novel/import` 32 MiB override）；关闭 `/docs`、`/redoc`、`/openapi.json`；不泄露数据目录/密钥/指令正文。错误体统一 `{"detail","error":{"code","message","retryable"}}`（novel 的 `NEEDS_CHAPTER_FORMAT` 额外带 `error.prompt`）；请求校验失败统一 400 `INVALID_REQUEST`；路径命中 feature 通过 `error_prefixes` 声明的前缀（novel 为 `/api/novel`）时，框架级 404/405 也使用信封（`NOT_FOUND`/`METHOD_NOT_ALLOWED`，405 保留 `Allow`）；`local` 不得出现 novel 字样（静态守卫）。
 - **模型路由**：每条启用路由必须显式给 `HARNESS_CONTEXT_WINDOW` 与 `HARNESS_MAX_OUTPUT_TOKENS`（缺失/非法启动失败）；主/备用路由都可配置，有效压缩参数取保守包络。默认只在瞬态错误上回退；手动切换 `PUT /api/model`（`{provider,model,protocol}`），所选路由置首、其余保留回退，持久化到 `<HARNESS_DATA_DIR>/model-selection.json`（不含密钥）；运行中回合/子代理保持当前路由到结束，随后自动同步。`GET /api/health` 的顶层 `provider/model/protocol` 是当前活动路由。
 - **工具/审批**：`ToolDefinition` 声明 `read_only/idempotent/destructive/open_world/requires_approval`；默认放行只读工具与本地编排/控制工具 allowlist，其余非只读工具走网页审批（`LocalApprovalBroker` ↔ `pendingApprovals`/`approval`/`approval_resolved`）；未注入 approval 时 pipeline fail-closed；工具输出超预算落盘到 `<data_dir>/artifacts/` 并在历史中截断；`callView/resultView/meta` 必须被前端消费。非 pending 解决返回 `409 APPROVAL_NOT_PENDING`。
 - **instructions**：`HARNESS_INSTRUCTIONS_FILES` 空时自动发现启动目录的 `AGENTS.md`（缺失跳过），`off` 禁用，显式列表按相对启动目录解析；显式文件缺失/非 UTF-8/超 `HARNESS_INSTRUCTIONS_MAX_BYTES`（默认 65536 字节）启动失败；内容只进 system prompt 的 `local-instructions` section，`/api/health` 只暴露元数据；运行中修改需重启。
 - **本地编排**：`HARNESS_JOBS_ENABLED`、`HARNESS_JOB_GLOBAL_LIMIT`、`HARNESS_JOB_MAX_CONCURRENT_PER_OWNER`、`HARNESS_SUBAGENTS_ENABLED`、`HARNESS_SUBAGENT_MAX_ACTIVE`、`HARNESS_SUBAGENT_MAX_DEPTH`、`HARNESS_MAX_ACTIVE_SUBAGENTS` 由 `LocalSettings` 校验；这些是本地资源护栏，不是多用户配额。子代理会话 `origin=subagent` 不进主列表；父会话只读查看；关闭/删除父会话清理子代理树、job owner、监听和注册。
 - **书友数据**：数据在 `<data_dir>/novel/`（`library/<book_id>/book.json` + `chapters/NNNN.txt`、全局 `rules.json`）；只靠详细正则识别章节，没有固定字数片段保底，也没有固定字数/行数读取截断；用户样例学习成功才写全局规则库并建书，失败回滚不建书；坏书单本容错（列表附 `errors`，可按合法 ID 删除），坏章/空章/元数据不一致为 `BOOK_CORRUPT`；读写锁为同进程读写 + 跨进程共享/独占文件锁；标题/作者清洗并限长 200/120；用户规则不得占用内置 ID。细节见 [docs/novel.md](docs/novel.md)。
-- **前端**：`src/bookfriend/local/web/` 是构建产物，**不要手改**；改 `frontend/` 后必须 `pnpm build` 并提交产物同步。Markdown 用 `react-markdown` + `remark-gfm`，禁用 `rehype-raw`/`skipHtml`/`dangerouslySetInnerHTML`；URL 白名单 `http/https/mailto/tel/#`，远程图片只渲染为链接；不引入远程字体/CDN/遥测；保持中性安静的工具界面、12px 最小辅助字号、零 console/page error；E2E axe 扫描 serious/critical=0。Tailwind `@source not` 已排除 README/tests/e2e，新增顶层文档/配置可能改变 utility 扫描，改后重跑 build。
+- **前端**：`src/bookfriend/local/web/` 是构建产物，**不要手改**；改 `frontend/` 后必须 `pnpm build` 并提交产物同步。Markdown 用 `react-markdown` + `remark-gfm`，禁用 `rehype-raw`/`skipHtml`/`dangerouslySetInnerHTML`；URL 白名单 `http/https/mailto/tel/#` 与受控引用协议 `cite:<seq>:<line>[-<end>]`（仅由引用组件消费，不导航），远程图片只渲染为链接；不引入远程字体/CDN/遥测；保持中性安静的工具界面、12px 最小辅助字号、零 console/page error；E2E axe 扫描 serious/critical=0。Tailwind `@source not` 已排除 README/tests/e2e，新增顶层文档/配置可能改变 utility 扫描，改后重跑 build。
 
 ## 常用命令
 
 ```bash
 python -m pytest tests -q
+python -m coverage run -m pytest tests -q && python -m coverage report
 ruff check src/bookfriend tests
 python -m compileall -q src tests
 
@@ -63,12 +64,23 @@ python -m bookfriend.novel --help
 - 自动测试不调用真实付费 LLM、不联网；使用 fake/scripted adapter、本机回环假 provider 或 `frontend/e2e/fixture_server.py`。
 - 真实模型/真实浏览器验证需本地 `.env` 手工执行，结果写入 `docs/verification.md`（不记录密钥）。
 - E2E fixture 使用固定 `E2E_DATA_DIR`（默认 `%TEMP%\bookfriend-e2e-data`），启动前清理、正常退出和 global teardown 兜底；不写仓库/`.env`/`data/`。
+- **测试分层（按改动面选，默认不跑全量）**：
+  - 文档、题库、评测口径/核验器、提示词文案等局部改动：只跑受影响子集，例如 `python -m pytest tests/test_novel_eval.py tests/test_novel_modes.py tests/test_architecture_boundaries.py tests/test_local_features.py -q`，配 `ruff`、`compileall` 与（若改了评测器）离线 `--rescore-run`。**不跑全量 `pytest tests`、不重跑整套覆盖率**；`docs/verification.md` 如未重跑全量，应注明“本轮未重跑全量”，不要改写整套快照计数。
+  - 前端改动：只跑相关 Vitest 文件 + `pnpm lint/typecheck/test/format:check/build`（改 `frontend/` 必须 `pnpm build`）；只在相关交互涉及 E2E 时跑对应 spec，不默认整套 Playwright。
+  - 全量 `coverage run -m pytest tests -q`、全套前端/Playwright：仅在改动 `harness/`、`local/runtime*`、`local/server.py`、feature 装配/安全边界、共享依赖/构建配置，或 CI、发版前、用户明确要求时运行。真实模型整轮评测同样需明确范围，不因局部改动整轮重跑。
+  - **阶段性整理/收口**（用户明确要求时）：跑全量后端 coverage、全量前端 lint/typecheck/test/format:check/build、全套 Playwright E2E，整理 `docs/verification.md` 最新快照、核对过时测试/文档后提交并推 `origin` 当前分支，盯 CI 结果；日常局部改动仍按下述测试分层执行，不默认跑全量。
+
+## 本地服务收尾（强约束）
+
+- **每次完成编码修改结束前，必须重新拉起本地服务进程**：停止当前监听 `HARNESS_PORT`（默认 8000）的 bookfriend 进程，再用 `.venv` 的 Python 启动 `python -m bookfriend --host 127.0.0.1 --port 8000`，日志写入 `logs/server.out.log` / `logs/server.err.log`。
+- 启动后必须确认 `GET http://127.0.0.1:8000/api/health` 返回 `ok: true` 且 `GET /` 返回 200；最终回复必须写明新进程 PID、监听地址/端口和健康检查结果。
+- 只有用户明确要求“不要重启服务”时才可跳过；不要因为“怕影响当前会话”自行跳过。
 
 ## 修改约定
 
 1. 先定位入口、调用链、相邻测试与文档；不要凭旧报告猜代码。文档以当前工作树为准，过时文档已删除，历史在 git 中。
 2. `harness/` 代码保持无注释/docstring；靠命名、类型与测试表达。不要改 `AgentOptions` 默认护栏、事件协议或 surface 纯 fold 语义来绕问题。
 3. 先写/改最小测试再修行为；不 skip/xfail/弱化断言/放宽超时换绿；测试失败必须复现并说明。
-4. 不修改未授权范围；不新增依赖；不动 `main`/其他分支/外部项目/生产；不提交 `.env`、密钥、`data/`、临时日志/报告。
+4. 不修改未授权范围；不新增运行时依赖（dev 工具依赖仅在明确需要时添加并登记）；不动 `main`/其他分支/外部项目/生产；不提交 `.env`、密钥、`data/`、临时日志/报告。
 5. 除用户明确要求外不 commit/push；若被授权只推 `origin` 的当前分支。
 6. 文档维护：架构/契约变化更新 `README.md`、`docs/architecture.md`、`docs/novel.md`、`docs/harness-standards.md` 或 `frontend/README.md`；测试/构建数字只在 `docs/verification.md` 记录为一次"最近验证快照"（写明树状态/日期），其他文档不重复硬编码计数，避免漂移。

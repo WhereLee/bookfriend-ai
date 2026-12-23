@@ -29,7 +29,17 @@ NOVEL_BASE_GUIDANCE = (
     "书友准则：\n"
     "- 读者已通读全书：不设已读边界、不防剧透，任何章节（包括结局）都可以直接讨论。\n"
     "- 结论必须基于小说文本：用 search_text 找线索、list_chapters 看结构、read_chapter 读原文；"
-    "回答中的事实、推断和评价要给出可定位的依据（章节号和行号）。\n"
+    "回答中的事实、推断和评价要给出可定位的依据：引用原文或标注依据时使用 "
+    "`[显示文本](cite:章序号:行号)`（多行用 `cite:章序号:起始行-结束行`），"
+    "例如 `[“我收了你做徒儿罢”](cite:36:237)`。链接文字必须是读者看到的原文或判断本身，"
+    "不得写成 `[原文](cite:...)`、`[引用](cite:...)` 或 `[来源](cite:...)` 这类占位词；"
+    "同一段原文只写一次：正文已经写出引文时，直接用链接包住正文里的引文，"
+    "不要写成“正文引文 + 括号里又重复另一段引文链接”的双重形式；"
+    "每个出处必须写成 `[显示文本](cite:章序号:行号)`，禁止输出裸露的 `[cite:...]` 文本；"
+    "正文中不要直接写“第X章第Y行”；引用标记必须来自工具返回的章序号和行号，不得编造。\n"
+    "- 像和读过同一本书的朋友聊天：有自己的偏好、语气和取舍。用户没有明确要求比较或列选项时，"
+    "不要主动输出“主推 / 备选一 / 备选二”“候选方案”或任务汇报式模板，直接给出一个明确回答；"
+    "确有不同解释时自然补一句即可。\n"
     "- 区分文本明示、合理推断、评价：推断要说明依据了哪些线索、有多确定；"
     "评价要标明是评价，不冒充作者原意或唯一正解。\n"
     "- 不编原文、不编章节；没找到不等于书里没有；文本没交代就明说；"
@@ -96,9 +106,7 @@ NOVEL_REGULAR_GUIDANCE = (
     "再决定是否继续查。不要把查证全藏在一大段沉默之后，也不要只输出计划或承诺就结束回合。\n"
     "- 初步判断要随查证推进：核对后明确确认或修正，不能把未核实的猜测当成事实。\n"
     "- 继续遵守书友准则：事实、推断和评价给出章节号/行号依据；"
-    "区分文本明示、合理推断、评价；不编造原文或章节；文本没交代就直说。\n"
-    "- 按问题需要决定查多少：简单问题可以少查或直接回答；不要无目的逐章通读；"
-    "证据足够就收束成自然、连贯的回答。"
+    "区分文本明示、合理推断、评价；不编造原文或章节；文本没交代就直说。"
 )
 
 NOVEL_SUBAGENT_GUIDANCE = (
@@ -290,7 +298,7 @@ def _render_chapters(_args: Mapping[str, Any], value: Any) -> tuple[TextBlock, .
     for chapter in chapters:
         volume = f" [{chapter['volume']}]" if chapter["volume"] else ""
         lines.append(
-            f"{chapter['seq']}. {chapter['title']} "
+            f"章序号 {chapter['seq']} · {chapter['title']} "
             f"({chapter['kind']}{volume}; {chapter['lineCount']} 行 / "
             f"{chapter['charCount']} 字)"
         )
@@ -308,8 +316,8 @@ def _render_chapters(_args: Mapping[str, Any], value: Any) -> tuple[TextBlock, .
 
 def _render_read_chapter(_args: Mapping[str, Any], value: Any) -> tuple[TextBlock, ...]:
     lines = [
-        f"第 {value['chapter']} 节 · {value['title']} "
-        f"（行 {value['startLine']}–{value['endLine']} / 共 {value['totalLines']} 行，"
+        f"{value['title']}（章序号 {value['chapter']}；"
+        f"行 {value['startLine']}–{value['endLine']} / 共 {value['totalLines']} 行；"
         f"类型 {value['kind']}）"
     ]
     for item in value["lines"]:
@@ -320,22 +328,43 @@ def _render_read_chapter(_args: Mapping[str, Any], value: Any) -> tuple[TextBloc
 def _render_search(_args: Mapping[str, Any], value: Any) -> tuple[TextBlock, ...]:
     matches = value["matches"]
     total = value["totalMatches"]
+    offset = value["offset"]
     header = (
-        f"在《{value['bookTitle']}》中搜索“{value['query']}”：共 {total} 处匹配"
+        f"在《{value['bookTitle']}》中搜索“{value['query']}”：共 {total} 行匹配"
     )
     if not matches:
-        return _render_lines([f"{header}。"])
-    start = value["offset"] + 1
-    end = value["offset"] + len(matches)
-    lines = [f"{header}（显示第 {start}..{end} 处）。"]
+        if total == 0:
+            return _render_lines([f"{header}。未找到包含该子串的正文行。"])
+        if offset >= total:
+            return _render_lines(
+                [
+                    f"{header}。offset={offset} 已到达或超出末尾"
+                    f"（有效 offset 为 0..{total - 1}）。"
+                ]
+            )
+        return _render_lines([f"{header}。当前页没有匹配。"])
+    start = offset + 1
+    end = offset + len(matches)
+    lines = [
+        f"{header}（显示匹配 #{start}..#{end}，offset={offset}，"
+        f"limit={value['limit']}）。"
+    ]
     for index, match in enumerate(matches, start=start):
         lines.append(
-            f"[{index}] 第 {match['chapter']} 节 {match['title']} · "
-            f"第 {match['line']} 行：{match['text']}"
+            f"{match['title']} · 行 {match['line']}"
+            f"（章序号 {match['chapter']}，匹配 #{index}）：{match['text']}"
         )
     if value["hasMore"]:
-        next_offset = value["offset"] + len(matches)
-        lines.append(f"还有更多匹配：使用 offset={next_offset} 继续查看。")
+        next_offset = offset + len(matches)
+        remaining = total - end
+        lines.append(
+            f"还有 {remaining} 行匹配未显示：下一页使用 offset={next_offset} "
+            f"继续查看，请勿跳过中间区间。"
+        )
+    lines.append(
+        "提示：以上仅为命中行摘要；涉及因果、时间顺序或师承关系时，"
+        "请用 read_chapter 读取相邻行确认上下文。"
+    )
     return _render_lines(lines)
 
 
@@ -681,8 +710,11 @@ def create_novel_domain(
     search_text_tool = ToolDefinition(
         name="search_text",
         description=(
-            "在某本小说正文中按行做子串搜索，返回命中的章节号、章节标题、行号和该行原文；"
-            "默认不区分大小写，支持 offset/limit 分页。省略 book_id 时使用当前会话绑定的小说。"
+            "在某本小说正文中按行做子串搜索，返回命中的章节标题、行号和该行原文；"
+            "默认不区分大小写，支持 offset/limit 分页。每行结果会标明章序号、章节标题、"
+            "行号与匹配序号；分页请使用结果中给出的下一 offset，不要跳过匹配区间。"
+            "搜索结果只是定位线索，涉及因果、时间顺序、师承关系或上下文时，"
+            "务必再用 read_chapter 读取相邻行确认。省略 book_id 时使用当前会话绑定的小说。"
         ),
         parameters={
             "type": "object",
@@ -698,13 +730,13 @@ def create_novel_domain(
                 },
                 "offset": {
                     "type": "integer",
-                    "description": "从第几处匹配开始返回（0-based，默认 0）。",
+                    "description": "从第几行匹配开始返回（0-based，默认 0）；翻页时使用上次结果给出的下一 offset。",
                 },
                 "limit": {
                     "type": "integer",
                     "description": (
-                        f"最多返回多少处匹配（默认 {DEFAULT_SEARCH_LIMIT}，"
-                        f"上限 {MAX_SEARCH_LIMIT}）。"
+                        f"最多返回多少行匹配（默认 {DEFAULT_SEARCH_LIMIT}，"
+                        f"上限 {MAX_SEARCH_LIMIT}）；为避免漏查可一次取较大分页。"
                     ),
                 },
                 "case_sensitive": {

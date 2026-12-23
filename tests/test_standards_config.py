@@ -5,6 +5,8 @@ import pytest
 from bookfriend.harness.agent import AgentOptions
 from bookfriend.harness.compaction import CompactSpec
 from bookfriend.harness.llm.fallback import DEFAULT_FALLBACK_CODES
+from bookfriend.harness.llm.adapters.common import provider_error
+from bookfriend.harness.llm.adapters.common import http_failure
 from bookfriend.harness.meter import estimate_text
 from bookfriend.harness.standards import (
     COMPACTION_HEADROOM_TOKENS,
@@ -61,6 +63,56 @@ def test_token_policy_compaction_formulas_and_transient_fallback_codes() -> None
     assert options.max_tool_calls is None
     assert options.turn_time_budget_s is None
     assert not hasattr(options, "turn_token_budget")
+
+
+def test_tokenhub_error_payloads_keep_request_id_and_classification() -> None:
+    import json
+
+    body = json.dumps(
+        {
+            "error": {
+                "message": "rate limited",
+                "message_zh": "触发限流",
+                "code": 429001,
+                "type": "gateway_error",
+                "request_id": "req-tokenhub-1",
+            }
+        }
+    ).encode()
+    rate = http_failure(429, {"Retry-After": "3"}, body)
+    assert rate.failure.code == "RATE_LIMIT"
+    assert rate.failure.request_id == "req-tokenhub-1"
+    assert rate.failure.provider_retry_after_ms == 3000
+    assert rate.failure.status == 429
+
+    quota = http_failure(
+        402,
+        {},
+        json.dumps(
+            {"error": {"code": "401007", "message": "no free package"}}
+        ).encode(),
+    )
+    assert quota.failure.code == "QUOTA" and quota.failure.status == 402
+
+    refused = http_failure(
+        451,
+        {},
+        json.dumps(
+            {"error": {"code": "451001", "message": "content filtered"}}
+        ).encode(),
+    )
+    assert refused.failure.code == "CONTENT_REFUSED"
+
+    stream_error = provider_error(
+        {"error": {"code": "401002", "message": "bad key", "request_id": "req-2"}}
+    )
+    assert stream_error.failure.code == "AUTH"
+    assert stream_error.failure.request_id == "req-2"
+    stream_rate = provider_error(
+        {"error": {"code": "429006", "message": "busy", "reqid": "req-3"}}
+    )
+    assert stream_rate.failure.code == "RATE_LIMIT"
+    assert stream_rate.failure.request_id == "req-3"
 
 def test_local_settings_fail_fast_and_effective_profile() -> None:
     assert LocalSettings.from_env({}).model_configured is False
@@ -119,14 +171,104 @@ def test_env_example_and_settings_keys_stay_in_sync() -> None:
         "TIMEOUT_MAX_RETRIES",
         "HEADERS",
     }
-    generated = {f"HARNESS_{s}" for s in suffixes} | {f"HARNESS_FALLBACK_{s}" for s in suffixes}
+    generated = (
+        {f"HARNESS_{s}" for s in suffixes}
+        | {f"HARNESS_FALLBACK_{s}" for s in suffixes}
+        | {f"HARNESS_THIRD_{s}" for s in suffixes}
+    )
     example_set = set(example_keys)
-    stale = config_keys - {"HARNESS_FALLBACK_"} - example_set
+    stale = config_keys - {"HARNESS_FALLBACK_", "HARNESS_THIRD_"} - example_set
     unknown = example_set - source_keys - generated
     assert not stale, f"config keys missing from .env.example: {sorted(stale)}"
     assert not unknown, f".env.example keys not referenced by any source/config: {sorted(unknown)}"
-    for key in ("DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "MIMO_API_KEY", "MIMO_BASE_URL"):
+    for key in ("DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "MIMO_API_KEY", "MIMO_BASE_URL", "TOKENHUB_API_KEY", "TOKENHUB_BASE_URL"):
         assert key in config, f"provider fallback env {key} missing from config"
+
+
+def test_three_configured_routes_are_selectable_and_kept_in_fallback_order() -> None:
+    settings = LocalSettings.from_env(
+        {
+            "HARNESS_PROVIDER": "hy4",
+            "HARNESS_API_KEY": "hy4-key",
+            "HARNESS_MODEL": "hy4-flash",
+            "HARNESS_BASE_URL": "https://tokenhub.tencentmaas.com/v1",
+            "HARNESS_CONTEXT_WINDOW": "1048576",
+            "HARNESS_MAX_OUTPUT_TOKENS": "65536",
+            "HARNESS_FALLBACK_PROVIDER": "deepseek",
+            "HARNESS_FALLBACK_API_KEY": "ds-key",
+            "HARNESS_FALLBACK_MODEL": "deepseek-flash",
+            "HARNESS_FALLBACK_BASE_URL": "https://api.deepseek.com",
+            "HARNESS_FALLBACK_CONTEXT_WINDOW": "1048576",
+            "HARNESS_FALLBACK_MAX_OUTPUT_TOKENS": "65536",
+            "HARNESS_THIRD_PROVIDER": "mimo",
+            "HARNESS_THIRD_API_KEY": "mimo-key",
+            "HARNESS_THIRD_MODEL": "mimo-v2.6-flash",
+            "HARNESS_THIRD_BASE_URL": "https://token-plan-cn.xiaomimimo.com/v1",
+            "HARNESS_THIRD_CONTEXT_WINDOW": "1048576",
+            "HARNESS_THIRD_MAX_OUTPUT_TOKENS": "65536",
+        }
+    )
+    endpoints = settings.configured_endpoints()
+    assert [(item.provider, item.model) for item in endpoints] == [
+        ("hy4", "hy4-flash"),
+        ("deepseek", "deepseek-flash"),
+        ("mimo", "mimo-v2.6-flash"),
+    ]
+    assert settings.third is not None and settings.third.api_key == "mimo-key"
+    with pytest.raises(ValueError, match="HARNESS_THIRD_.*partially configured"):
+        LocalSettings.from_env(
+            {
+                **_profile_env(),
+                "HARNESS_THIRD_PROVIDER": "mimo",
+                "HARNESS_THIRD_MODEL": "mimo-v2.6-flash",
+            }
+        )
+
+
+def test_hy4_provider_defaults_env_fallbacks_and_anthropic_auth() -> None:
+    from bookfriend.local.config import ModelEndpoint
+    from bookfriend.local.runtime_support import _build_adapter
+
+    for provider in ("hy4", "hunyuan", "tokenhub"):
+        settings = LocalSettings.from_env(
+            {
+                "HARNESS_PROVIDER": provider,
+                "TOKENHUB_API_KEY": "tokenhub-key",
+                "HARNESS_CONTEXT_WINDOW": "1048576",
+                "HARNESS_MAX_OUTPUT_TOKENS": "65536",
+            }
+        )
+        assert settings.primary.provider == provider
+        assert settings.primary.model == "hy4-flash"
+        assert settings.primary.base_url == "https://tokenhub.tencentmaas.com/v1"
+        assert settings.primary.api_key == "tokenhub-key"
+        assert settings.primary.protocol == "chat_completions"
+        assert settings.primary.capabilities_configured is True
+    explicit = LocalSettings.from_env(
+        {
+            "HARNESS_PROVIDER": "hy4",
+            "TOKENHUB_API_KEY": "fallback-key",
+            "HARNESS_API_KEY": "explicit-key",
+            "HARNESS_BASE_URL": "https://tokenhub-intl.tencentmaas.com/v1",
+            "HARNESS_CONTEXT_WINDOW": "1048576",
+            "HARNESS_MAX_OUTPUT_TOKENS": "65536",
+        }
+    )
+    assert explicit.primary.api_key == "explicit-key"
+    assert explicit.primary.base_url == "https://tokenhub-intl.tencentmaas.com/v1"
+    endpoint = ModelEndpoint(
+        provider="hy4",
+        model="hy4-flash",
+        protocol="anthropic_messages",
+        base_url="https://tokenhub.tencentmaas.com/v1",
+        api_key="tokenhub-key",
+        context_window=1048576,
+        max_output_tokens=65536,
+    )
+    adapter, route_id, _retry = _build_adapter(endpoint)
+    assert route_id == "hy4-messages"
+    assert adapter.config.auth_style == "x-api-key"
+    assert adapter._headers()["x-api-key"] == "tokenhub-key"
 
 def test_instructions_fail_fast_discovery_and_bounds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

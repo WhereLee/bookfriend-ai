@@ -47,7 +47,7 @@ describe("NovelApp routing and legacy sessions", () => {
     expect(within(sidebarEl()).getByText("调研")).toBeInTheDocument();
   });
 
-  it("switches the active model from the inspector and updates health", async () => {
+  it("switches the active model from the composer selector and updates health", async () => {
     const user = userEvent.setup();
     const routeP = {
       provider: "p",
@@ -72,18 +72,15 @@ describe("NovelApp routing and legacy sessions", () => {
     MockEventSource.autoOpen = true;
     renderApp();
     await screen.findByRole("heading", { name: "会话 A" });
-    await user.click(screen.getByRole("button", { name: "打开运行状态" }));
-    expect(screen.getByRole("button", { name: "当前模型 p / m" })).toHaveAttribute(
-      "aria-pressed",
+    await user.click(screen.getByRole("button", { name: "选择模型，当前 p / m" }));
+    expect(screen.getByRole("radio", { name: "当前模型 p / m" })).toHaveAttribute(
+      "aria-checked",
       "true",
     );
-    await user.click(screen.getByRole("button", { name: "切换模型到 q / m2" }));
+    await user.click(screen.getByRole("radio", { name: "切换模型到 q / m2" }));
     await waitFor(() => expect(selectModel).toHaveBeenCalledWith(routeQ));
     expect(await screen.findByText("已切换到 q / m2。")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "当前模型 q / m2" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(screen.getByRole("button", { name: "选择模型，当前 q / m2" })).toBeInTheDocument();
   });
 
   it("opens a legacy session without bookId read-only and allows deleting it", async () => {

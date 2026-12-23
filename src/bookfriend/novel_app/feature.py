@@ -4,7 +4,12 @@ from ..local.config import LocalSettings
 from ..local.features import LocalFeature
 from ..novel.service import NovelLibrary
 from .domain import create_novel_domain
-from .http import UPLOAD_BODY_LIMIT_BYTES, UPLOAD_PATH, create_novel_router
+from .http import (
+    API_PREFIX,
+    UPLOAD_BODY_LIMIT_BYTES,
+    UPLOAD_PATH,
+    create_novel_router,
+)
 from .policy import NovelSessionPolicy
 
 
@@ -22,6 +27,7 @@ def build_novel_feature(settings: LocalSettings) -> LocalFeature:
         routers=(create_novel_router(library),),
         body_limit_overrides={UPLOAD_PATH: UPLOAD_BODY_LIMIT_BYTES},
         session_policy=policy,
+        error_prefixes=(API_PREFIX,),
     )
 
 

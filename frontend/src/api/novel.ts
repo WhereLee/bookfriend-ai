@@ -29,6 +29,20 @@ export interface NovelBook {
 
 export type NovelBookSummary = NovelBook;
 
+export interface NovelChapter {
+  seq: number;
+  title: string;
+  kind: string;
+  volume?: string | null;
+  lineCount: number;
+  charCount: number;
+}
+
+export interface NovelChaptersPayload {
+  book: NovelBook;
+  chapters: NovelChapter[];
+}
+
 export interface NovelBookRemoved {
   id: string;
   title: string;
@@ -140,6 +154,16 @@ async function novelRequest<T>(path: string, options: ApiRequestOptions = {}): P
 export async function listNovelBooks(signal?: AbortSignal): Promise<NovelBook[]> {
   const payload = await novelRequest<{ books: NovelBook[] }>("/api/novel/books", { signal });
   return payload.books ?? [];
+}
+
+export async function listNovelChapters(
+  bookId: string,
+  signal?: AbortSignal,
+): Promise<NovelChaptersPayload> {
+  return novelRequest<NovelChaptersPayload>(
+    `/api/novel/books/${encodeURIComponent(bookId)}/chapters`,
+    { signal },
+  );
 }
 
 export async function listNovelRules(signal?: AbortSignal): Promise<NovelRule[]> {

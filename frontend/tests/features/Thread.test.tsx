@@ -169,6 +169,13 @@ describe("Thread", () => {
       />,
     );
     expect(rendered.queryByTestId("streaming-message")).toBeNull();
+    const runningCard = rendered.container.querySelector(".tool-card") as HTMLElement;
+    expect(runningCard).toHaveAttribute("data-status", "running");
+    expect(rendered.getByRole("button", { name: /保存笔记/ })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    fireEvent.click(rendered.getByRole("button", { name: /保存笔记/ }));
     expect(rendered.getByText("等待工具结果…")).toBeInTheDocument();
     rendered.rerender(
       <Thread
@@ -181,6 +188,10 @@ describe("Thread", () => {
           }),
         })}
       />,
+    );
+    expect(rendered.getByRole("button", { name: /保存笔记/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
     );
     expect(rendered.getByText("等待审批后执行。")).toBeInTheDocument();
   });

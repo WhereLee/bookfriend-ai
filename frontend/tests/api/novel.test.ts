@@ -5,6 +5,7 @@ import {
   deleteNovelBook,
   importNovel,
   listNovelBooks,
+  listNovelChapters,
   listNovelRules,
   novelErrorMessage,
   removeNovelRule,
@@ -58,6 +59,34 @@ describe("novel api", () => {
     );
     await expect(listNovelBooks()).resolves.toEqual([]);
     await expect(listNovelRules()).resolves.toEqual([]);
+  });
+
+  it("loads chapter metadata through the existing novel chapters endpoint", async () => {
+    const fetchMock = vi.fn(async () =>
+      fakeResponse(
+        200,
+        JSON.stringify({
+          book: makeNovelBook({ id: "book/1" }),
+          chapters: [
+            {
+              seq: 1,
+              title: "第一章 初遇",
+              kind: "chapter",
+              volume: null,
+              lineCount: 2,
+              charCount: 3,
+            },
+          ],
+        }),
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const payload = await listNovelChapters("book/1");
+    expect(payload.book.id).toBe("book/1");
+    expect(payload.chapters[0]?.title).toBe("第一章 初遇");
+    const calls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>;
+    expect(calls[0]?.[0]).toBe("/api/novel/books/book%2F1/chapters");
+    expect(calls[0]?.[1]).toMatchObject({ credentials: "same-origin" });
   });
 
   it("imports raw txt bodies with query options and repeated samples", async () => {

@@ -4,6 +4,8 @@
 logs/
 runs/
 tmp_*
+.dsh/
+.workbuddy/
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -18,3 +20,7 @@ frontend/test-results/
 frontend/blob-report/
 frontend/coverage/
 frontend/.vite/
+
+# Python coverage
+.coverage
+.coverage.*

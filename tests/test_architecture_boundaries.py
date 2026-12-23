@@ -59,6 +59,17 @@ def test_local_package_has_no_novel_or_feature_dependencies() -> None:
         assert not (LOCAL / removed).exists(), removed
 
 
+def test_local_package_has_no_novel_textual_coupling() -> None:
+    violations: list[str] = []
+    for path in sorted(LOCAL.rglob("*.py")):
+        if "novel" in path.read_text(encoding="utf-8").lower():
+            violations.append(str(path.relative_to(SRC)))
+    assert not violations, (
+        "generic local modules must not mention novel; declare feature-owned "
+        f"prefixes/seams on LocalFeature instead: {violations}"
+    )
+
+
 def test_novel_app_is_not_imported_by_inner_layers() -> None:
     violations: list[str] = []
     for root in (LOCAL, HARNESS, NOVEL):

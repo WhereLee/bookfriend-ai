@@ -13,6 +13,7 @@ import type { ModelRouteInfo, SessionSummary } from "@/api/types";
 import { useToast } from "@/components/ui/Toast";
 import { BookshelfPage } from "@/features/novel/BookshelfPage";
 import { NovelModeSelector } from "@/features/novel/NovelModeSelector";
+import { NovelCitationProvider } from "@/features/novel/NovelCitation";
 import {
   NOVEL_MODE_LABEL,
   NOVEL_TOOL_LABELS,
@@ -27,7 +28,7 @@ import { BootError, BootScreen } from "@/features/workspace/BootScreen";
 import { Workspace } from "@/features/workspace/Workspace";
 import { useDraft, type DraftController } from "@/hooks/useDraft";
 import { useTheme } from "@/hooks/useTheme";
-import { readNovelBookFromUrl, writeNovelBookToUrl } from "@/lib/novel";
+import { readNovelBookFromUrl, writeNovelBookToUrl } from "@/features/novel/novelUtils";
 import { hasSessionActivity } from "@/lib/sessionState";
 import { draftKey, readStorage, writeStorage } from "@/lib/storage";
 
@@ -797,64 +798,69 @@ export function NovelApp() {
     : novelWelcomeDescription(activeBook?.title ?? "", activeMode);
 
   return (
-    <Workspace
-      brandTitle={isLegacy ? "旧会话" : activeBook?.title}
-      backToShelfLabel="返回书架"
-      onBackToShelf={returnToShelf}
-      theme={theme}
-      onToggleTheme={toggleTheme}
-      sessions={isLegacy ? legacySessions : bookSessions}
-      sessionsLoading={sessionsQuery.isPending}
-      sessionsError={sessionsError}
-      activeSessionId={activeSessionId}
-      sessionModeLabel={isLegacy ? undefined : sessionModeLabel}
-      onSelectSession={handleSelectSession}
-      onNewChat={handleNewChat}
-      onRefreshSessions={refreshSessions}
-      onActiveSessionRemoved={handleActiveSessionRemoved}
-      health={health}
-      healthLoading={healthLoading}
-      healthError={healthError}
-      onRetryHealth={retryHealth}
-      onSelectModel={(route) => {
-        void handleSelectModel(route);
-      }}
-      modelSwitchBusy={modelSwitchBusy}
-      controller={controller}
-      draftValue={draft.value}
-      onDraftChange={draft.setValue}
-      onSend={(text) => {
-        void handleSend(text);
-      }}
-      sending={sending}
-      pendingSend={pendingSend !== null && pendingSend.sessionId === activeSessionId}
-      scrollRequest={scrollRequest}
-      modeLabel={!isLegacy && activeSessionId ? NOVEL_MODE_LABEL[activeMode] : undefined}
-      subagentsEnabled={canUseSubagents}
-      showSubagents={canUseSubagents}
-      subagentParentSessionId={canUseSubagents ? activeSessionId : null}
-      subagentTarget={subagentTarget}
-      onSubagentTargetChange={setSubagentTarget}
-      threadKey={isLegacy ? "legacy" : (activeBook?.id ?? "book")}
-      welcomeDescription={welcomeDescription}
-      welcomeSuggestions={isLegacy ? [] : NOVEL_WELCOME_SUGGESTIONS}
-      welcomeExtra={
-        isLegacy || activeSessionId ? undefined : (
-          <NovelModeSelector mode={draftMode} onChange={setDraftMode} />
-        )
-      }
-      beforeComposer={
-        canUseSubagents ? (
-          <ResearchActivity
-            key={activeSessionId ?? "draft"}
-            subagents={novelView?.subagents.subagents ?? []}
-            onOpenSubagent={setSubagentTarget}
-          />
-        ) : null
-      }
-      toolLabels={NOVEL_TOOL_LABELS}
-      onSuggestion={handleSuggestion}
-      readOnly={isLegacy}
-    />
+    <NovelCitationProvider
+      bookId={isLegacy ? null : (activeBook?.id ?? null)}
+      bookTitle={activeBook?.title ?? null}
+    >
+      <Workspace
+        brandTitle={isLegacy ? "旧会话" : activeBook?.title}
+        backToShelfLabel="返回书架"
+        onBackToShelf={returnToShelf}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        sessions={isLegacy ? legacySessions : bookSessions}
+        sessionsLoading={sessionsQuery.isPending}
+        sessionsError={sessionsError}
+        activeSessionId={activeSessionId}
+        sessionModeLabel={isLegacy ? undefined : sessionModeLabel}
+        onSelectSession={handleSelectSession}
+        onNewChat={handleNewChat}
+        onRefreshSessions={refreshSessions}
+        onActiveSessionRemoved={handleActiveSessionRemoved}
+        health={health}
+        healthLoading={healthLoading}
+        healthError={healthError}
+        onRetryHealth={retryHealth}
+        onSelectModel={(route) => {
+          void handleSelectModel(route);
+        }}
+        modelSwitchBusy={modelSwitchBusy}
+        controller={controller}
+        draftValue={draft.value}
+        onDraftChange={draft.setValue}
+        onSend={(text) => {
+          void handleSend(text);
+        }}
+        sending={sending}
+        pendingSend={pendingSend !== null && pendingSend.sessionId === activeSessionId}
+        scrollRequest={scrollRequest}
+        modeLabel={!isLegacy && activeSessionId ? NOVEL_MODE_LABEL[activeMode] : undefined}
+        subagentsEnabled={canUseSubagents}
+        showSubagents={canUseSubagents}
+        subagentParentSessionId={canUseSubagents ? activeSessionId : null}
+        subagentTarget={subagentTarget}
+        onSubagentTargetChange={setSubagentTarget}
+        threadKey={isLegacy ? "legacy" : (activeBook?.id ?? "book")}
+        welcomeDescription={welcomeDescription}
+        welcomeSuggestions={isLegacy ? [] : NOVEL_WELCOME_SUGGESTIONS}
+        welcomeExtra={
+          isLegacy || activeSessionId ? undefined : (
+            <NovelModeSelector mode={draftMode} onChange={setDraftMode} />
+          )
+        }
+        beforeComposer={
+          canUseSubagents ? (
+            <ResearchActivity
+              key={activeSessionId ?? "draft"}
+              subagents={novelView?.subagents.subagents ?? []}
+              onOpenSubagent={setSubagentTarget}
+            />
+          ) : null
+        }
+        toolLabels={NOVEL_TOOL_LABELS}
+        onSuggestion={handleSuggestion}
+        readOnly={isLegacy}
+      />
+    </NovelCitationProvider>
   );
 }

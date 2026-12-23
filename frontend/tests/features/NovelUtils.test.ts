@@ -16,7 +16,7 @@ import {
   readNovelBookFromUrl,
   validateTxtFile,
   writeNovelBookToUrl,
-} from "@/lib/novel";
+} from "@/features/novel/novelUtils";
 import { makeSessionSummary } from "../support/factories";
 
 describe("novel helpers", () => {

@@ -4,8 +4,10 @@ import ReactMarkdown, { type Components, type UrlTransform } from "react-markdow
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 
+import { CITATION_MARKER, normalizeCitationSyntax, parseCitationHref } from "@/lib/citations";
 import { cn } from "@/lib/cn";
 
+import { CitationLink } from "./CitationLink";
 import { CodeBlock } from "./CodeBlock";
 
 const ALLOWED_PROTOCOL = /^(https?:|mailto:|tel:)/i;
@@ -14,6 +16,7 @@ function safeUrl(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
   if (trimmed.startsWith("#")) return trimmed;
+  if (parseCitationHref(trimmed)) return trimmed;
   if (!ALLOWED_PROTOCOL.test(trimmed)) return null;
   return trimmed;
 }
@@ -56,6 +59,15 @@ const components: Components = {
     return <code className="md-inline-code">{children}</code>;
   },
   a({ href, children, title }) {
+    const citation = href ? parseCitationHref(href) : null;
+    if (citation) {
+      const marker = extractText(children) === CITATION_MARKER;
+      return (
+        <CitationLink href={href as string} marker={marker}>
+          {children}
+        </CitationLink>
+      );
+    }
     const safe = href ? safeUrl(href) : null;
     if (!safe) return <span>{children}</span>;
     const external = !safe.startsWith("#");
@@ -120,7 +132,7 @@ export const Markdown = memo(function Markdown({ content, className }: MarkdownP
         skipHtml
         components={components}
       >
-        {content}
+        {normalizeCitationSyntax(content)}
       </ReactMarkdown>
     </div>
   );

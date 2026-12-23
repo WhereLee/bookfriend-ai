@@ -73,6 +73,12 @@ def _script_with_tool(text: str, call_id: str, name: str, arguments: str):
     ]
 
 
+def test_novel_base_guidance_uses_structured_citation_links() -> None:
+    assert "[显示文本](cite:章序号:行号)" in NOVEL_BASE_GUIDANCE
+    assert "cite:章序号:起始行-结束行" in NOVEL_BASE_GUIDANCE
+    assert "正文中不要直接写" in NOVEL_BASE_GUIDANCE
+
+
 def test_novel_mode_normalization_and_legacy_defaults() -> None:
     assert normalize_novel_mode(" Regular ") == NOVEL_MODE_REGULAR
     assert normalize_novel_mode("research") == NOVEL_MODE_RESEARCH

@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Callable, Iterator, Union
 
@@ -30,6 +31,7 @@ DEFAULT_FALLBACK_CODES = frozenset(
         "STREAM_CLOSED",
     }
 )
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -108,6 +110,10 @@ class FallbackExecutor:
             if cancel.cancelled:
                 return
             if circuit is not None and not circuit.allow(route.provider):
+                log.warning(
+                    "LLM provider circuit open; skipping route provider=%s model=%s",
+                    route.provider, route.model,
+                )
                 continue
             attempted = True
             policy = route.retry_policy or default_policy
@@ -182,6 +188,14 @@ class FallbackExecutor:
             if index + 1 >= len(plan.routes):
                 return
             next_route = plan.routes[index + 1]
+            log.warning(
+                "LLM fallback scheduled %s/%s -> %s/%s code=%s status=%s request_id=%s: %s",
+                route.provider, route.model,
+                next_route.provider, next_route.model,
+                last_outcome.failure.code, last_outcome.failure.status,
+                last_outcome.failure.request_id,
+                last_outcome.failure.message[:300],
+            )
             yield FallbackSchedule(
                 from_provider=route.provider,
                 from_model=route.model,
@@ -190,6 +204,10 @@ class FallbackExecutor:
                 failure=last_outcome.failure,
             )
         if circuit is not None and not attempted and plan.routes:
+            log.error(
+                "LLM call aborted: all providers are in circuit-open cooldown (%s)",
+                ", ".join(route.provider for route in plan.routes),
+            )
             raise LlmError.create(
                 "all providers are in circuit-open cooldown",
                 PROVIDER_CIRCUIT_OPEN,

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowUp, CornerDownLeft } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
@@ -19,6 +19,7 @@ export interface ComposerProps {
   modelConfigured: boolean;
   inputDisabled: boolean;
   disabledReason?: string | null;
+  modelControl?: ReactNode;
 }
 
 export function Composer({
@@ -33,6 +34,7 @@ export function Composer({
   modelConfigured,
   inputDisabled,
   disabledReason,
+  modelControl,
 }: ComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const coarsePointer = usePrefersCoarsePointer();
@@ -111,8 +113,9 @@ export function Composer({
           <div className="flex min-h-10 items-center justify-between gap-2 px-2.5 pb-1.5 sm:px-3">
             <div
               id="composer-hint"
-              className="text-fg-subtle flex min-w-0 items-center gap-2 truncate text-xs"
+              className="text-fg-subtle flex min-w-0 items-center gap-2 text-xs"
             >
+              {modelControl ? <span className="min-w-0 shrink-0">{modelControl}</span> : null}
               <span className="truncate">{hint}</span>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">

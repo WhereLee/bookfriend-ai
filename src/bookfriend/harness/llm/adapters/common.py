@@ -9,6 +9,7 @@ from ..config import LlmProviderConfig
 from ..errors import (
     ABORTED,
     AUTH,
+    CONTENT_REFUSED,
     CONTEXT_WINDOW_EXCEEDED,
     INVALID_REQUEST,
     INVALID_TOOL_ARGUMENTS,
@@ -94,6 +95,30 @@ def detail_from_body(body: bytes) -> str:
     return text[:LLM_ERROR_DETAIL_MAX_CHARS]
 
 
+def request_id_from_payload(payload: Any) -> str | None:
+    if not isinstance(payload, Mapping):
+        return None
+    containers: list[Mapping[str, Any]] = [payload]
+    error = payload.get("error")
+    if isinstance(error, Mapping):
+        containers.insert(0, error)
+    for container in containers:
+        for key in ("request_id", "requestId", "reqid"):
+            value = container.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return None
+
+
+def request_id_from_body(body: bytes) -> str | None:
+    text = body.decode("utf-8", "replace")
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    return request_id_from_payload(payload)
+
+
 def http_failure(
     status: int,
     headers: Mapping[str, str],
@@ -103,6 +128,7 @@ def http_failure(
         status,
         detail_from_body(body),
         headers=headers,
+        request_id=request_id_from_body(body),
     )
 
 
@@ -119,11 +145,14 @@ def provider_error(
                 json.dumps(payload, ensure_ascii=False).encode("utf-8")
             ),
             headers=headers,
+            request_id=request_id_from_payload(payload),
         )
     detail = ""
+    error_code = ""
     if isinstance(payload, Mapping):
         error = payload.get("error")
         if isinstance(error, Mapping):
+            error_code = str(error.get("code") or "")
             detail = " ".join(
                 str(error.get(key))
                 for key in ("type", "code", "message")
@@ -135,7 +164,21 @@ def provider_error(
             detail = str(payload.get("message", ""))
     detail = detail or "provider stream error"
     lowered = detail.lower()
-    if "authentication_error" in lowered or "permission_error" in lowered:
+    if error_code in {"401007", "401008"} or error_code.startswith("402"):
+        code = QUOTA
+    elif error_code.startswith(("401", "403")):
+        code = AUTH
+    elif error_code.startswith("429"):
+        code = RATE_LIMIT
+    elif error_code == "400003":
+        code = CONTEXT_WINDOW_EXCEEDED
+    elif error_code.startswith("451"):
+        code = CONTENT_REFUSED
+    elif error_code.startswith(("500", "502", "503", "504")):
+        code = SERVER
+    elif error_code.startswith(("400", "413")):
+        code = INVALID_REQUEST
+    elif "authentication_error" in lowered or "permission_error" in lowered:
         code = AUTH
     elif is_quota_exceeded(detail):
         code = QUOTA
@@ -143,11 +186,17 @@ def provider_error(
         code = RATE_LIMIT
     elif is_context_window_exceeded(detail):
         code = CONTEXT_WINDOW_EXCEEDED
+    elif "content_filter" in lowered:
+        code = CONTENT_REFUSED
     elif "invalid_request_error" in lowered:
         code = INVALID_REQUEST
     else:
         code = SERVER
-    return LlmError.create(detail, code)
+    return LlmError.create(
+        detail,
+        code,
+        request_id=request_id_from_payload(payload),
+    )
 
 
 def sse_json(event: SseEvent) -> Any:
@@ -214,6 +263,8 @@ __all__ = [
     "http_failure",
     "provider_error",
     "read_body",
+    "request_id_from_body",
+    "request_id_from_payload",
     "sse_json",
     "text_of",
     "tool_text",

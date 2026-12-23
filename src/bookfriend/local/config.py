@@ -58,13 +58,25 @@ SUBAGENT_RESULT_PREVIEW_CHARS = 400
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 _ROOT = Path(__file__).resolve().parents[3]
-_FALLBACK_ENV_KEYS = (
-    "HARNESS_FALLBACK_PROVIDER",
-    "HARNESS_FALLBACK_MODEL",
-    "HARNESS_FALLBACK_BASE_URL",
-    "HARNESS_FALLBACK_API_KEY",
-    "HARNESS_FALLBACK_PROTOCOL",
-    "HARNESS_FALLBACK_HEADERS",
+_ROUTE_ENV_SUFFIXES = (
+    "PROVIDER",
+    "MODEL",
+    "BASE_URL",
+    "API_KEY",
+    "PROTOCOL",
+    "HEADERS",
+    "CONTEXT_WINDOW",
+    "MAX_OUTPUT_TOKENS",
+    "REQUEST_TIMEOUT_S",
+    "STREAM_IDLE_TIMEOUT_S",
+    "MAX_RETRIES",
+    "TIMEOUT_MAX_RETRIES",
+)
+_FALLBACK_ENV_KEYS = tuple(
+    f"HARNESS_FALLBACK_{suffix}" for suffix in _ROUTE_ENV_SUFFIXES
+)
+_THIRD_ENV_KEYS = tuple(
+    f"HARNESS_THIRD_{suffix}" for suffix in _ROUTE_ENV_SUFFIXES
 )
 
 
@@ -278,6 +290,7 @@ class LocalSettings:
     port: int = 8000
     primary: ModelEndpoint = field(default_factory=ModelEndpoint)
     fallback: ModelEndpoint | None = None
+    third: ModelEndpoint | None = None
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     temperature: float | None = None
     turn_time_budget_s: float | None = None
@@ -426,6 +439,11 @@ class LocalSettings:
                 "HARNESS_FALLBACK_* is partially configured: provide provider/model, "
                 "base URL, API key, context window, and max output tokens"
             )
+        if self.third is not None and not self.third.configured:
+            raise ValueError(
+                "HARNESS_THIRD_* is partially configured: provide provider/model, "
+                "base URL, API key, context window, and max output tokens"
+            )
         if self.configured_endpoints():
             self.effective_profile()
 
@@ -438,12 +456,14 @@ class LocalSettings:
             env = os.environ
         primary = _primary_from_env(env)
         fallback = _fallback_from_env(env)
+        third = _third_from_env(env)
         return cls(
             data_dir=Path(_text(env, "HARNESS_DATA_DIR", "data")),
             host=_text(env, "HARNESS_HOST", "127.0.0.1").lower(),
             port=_int(env, "HARNESS_PORT", 8000),
             primary=primary,
             fallback=fallback,
+            third=third,
             system_prompt=_text(
                 env, "HARNESS_SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT
             ),
@@ -585,6 +605,8 @@ class LocalSettings:
             endpoints.append(self.primary)
         if self.fallback is not None and self.fallback.configured:
             endpoints.append(self.fallback)
+        if self.third is not None and self.third.configured:
+            endpoints.append(self.third)
         return tuple(endpoints)
 
     def effective_profile(self) -> EffectiveModelProfile | None:
@@ -679,6 +701,13 @@ def _provider_defaults(provider: str) -> tuple[str, str, str, str]:
             "MIMO_API_KEY",
             "MIMO_BASE_URL",
         )
+    if provider in {"hy4", "hunyuan", "tokenhub"}:
+        return (
+            "https://tokenhub.tencentmaas.com/v1",
+            "hy4-flash",
+            "TOKENHUB_API_KEY",
+            "TOKENHUB_BASE_URL",
+        )
     return "", "default", "", ""
 
 
@@ -751,24 +780,51 @@ def _primary_from_env(env: Mapping[str, str]) -> ModelEndpoint:
     return _endpoint_from_env(env)
 
 
-def _fallback_from_env(env: Mapping[str, str]) -> ModelEndpoint | None:
-    fallback_present = any(
-        _text(env, key) for key in _FALLBACK_ENV_KEYS
-    ) or any(
-        str(key).startswith("HARNESS_FALLBACK_") and _text(env, str(key))
+def _optional_route_from_env(
+    env: Mapping[str, str],
+    *,
+    prefix: str,
+    label: str,
+    default_provider: str = "deepseek",
+) -> ModelEndpoint | None:
+    keys = (
+        _FALLBACK_ENV_KEYS
+        if prefix == "HARNESS_FALLBACK_"
+        else _THIRD_ENV_KEYS
+    )
+    present = any(_text(env, key) for key in keys) or any(
+        str(key).startswith(prefix) and _text(env, str(key))
         for key in env
     )
-    if not fallback_present:
+    if not present:
         return None
     endpoint = _endpoint_from_env(
-        env, prefix="HARNESS_FALLBACK_", default_provider="deepseek"
+        env, prefix=prefix, default_provider=default_provider
     )
     if not endpoint.configured:
         raise ValueError(
-            "HARNESS_FALLBACK_* is partially configured: provide a base URL "
-            "and API key for the fallback route"
+            f"{prefix}* is partially configured: provide a base URL "
+            f"and API key for the {label} route"
         )
     return endpoint
+
+
+def _fallback_from_env(env: Mapping[str, str]) -> ModelEndpoint | None:
+    return _optional_route_from_env(
+        env,
+        prefix="HARNESS_FALLBACK_",
+        label="fallback",
+        default_provider="deepseek",
+    )
+
+
+def _third_from_env(env: Mapping[str, str]) -> ModelEndpoint | None:
+    return _optional_route_from_env(
+        env,
+        prefix="HARNESS_THIRD_",
+        label="third",
+        default_provider="deepseek",
+    )
 
 
 __all__ = [

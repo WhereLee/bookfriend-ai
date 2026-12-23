@@ -30,7 +30,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import { Spinner } from "@/components/ui/Spinner";
 import { useToast } from "@/components/ui/Toast";
 import { formatSessionTime } from "@/lib/format";
-import { formatCount } from "@/lib/novel";
+import { formatCount } from "@/features/novel/novelUtils";
 import { NovelRulesDialog } from "./NovelRulesDialog";
 import { NovelUploadDialog } from "./NovelUploadDialog";
 

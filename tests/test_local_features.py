@@ -347,6 +347,59 @@ def test_policy_metadata_view_and_tool_filter(
         runtime.close()
 
 
+def test_feature_error_prefixes_wrap_framework_route_errors(tmp_path: Path) -> None:
+    settings = local_settings(tmp_path / "error-prefixes")
+    router = APIRouter()
+
+    @router.get("/custom/thing")
+    def _thing() -> dict:
+        return {"ok": True}
+
+    feature = LocalFeature(
+        "custom",
+        routers=(router,),
+        error_prefixes=("/custom",),
+    )
+    runtime = LocalRuntime(settings)
+    try:
+        with TestClient(
+            create_app(runtime, features=(feature,)), base_url=BASE
+        ) as client:
+            missing = client.get("/custom/missing")
+            assert missing.status_code == 404
+            body = missing.json()
+            assert body["error"]["code"] == "NOT_FOUND"
+            assert body["error"]["retryable"] is False
+            assert body["detail"] == body["error"]["message"]
+            root_missing = client.get("/custom")
+            assert root_missing.status_code == 404
+            assert root_missing.json()["error"]["code"] == "NOT_FOUND"
+            bad_method = client.post("/custom/thing")
+            assert bad_method.status_code == 405
+            assert bad_method.json()["error"]["code"] == "METHOD_NOT_ALLOWED"
+            assert "GET" in bad_method.headers.get("allow", "")
+            assert client.get("/customx").json() == {"detail": "Not Found"}
+            assert client.get("/api/no-such").json() == {"detail": "Not Found"}
+            assert client.get("/custom/thing").json() == {"ok": True}
+    finally:
+        runtime.close()
+    for kwargs in (
+        {"error_prefixes": "/custom"},
+        {"error_prefixes": ("",)},
+        {"error_prefixes": ("custom",)},
+        {"error_prefixes": ("/",)},
+        {"error_prefixes": ("/custom/",)},
+    ):
+        with pytest.raises(ValueError):
+            create_app(settings=settings, features=(LocalFeature("bad", **kwargs),))
+    duplicate = (
+        LocalFeature("a", error_prefixes=("/dup",)),
+        LocalFeature("b", error_prefixes=("/dup",)),
+    )
+    with pytest.raises(ValueError, match="duplicate error prefix"):
+        create_app(settings=settings, features=duplicate)
+
+
 def test_signal_shutdown_closes_sse_without_timeout(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[1]
     script = f'''

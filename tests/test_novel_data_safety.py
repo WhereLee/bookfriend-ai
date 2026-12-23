@@ -11,6 +11,11 @@ from bookfriend.novel.cli import main as cli_main
 from bookfriend.novel.errors import NovelError
 from bookfriend.novel.rules import Rule
 from bookfriend.novel.service import NovelLibrary
+from bookfriend.novel_app.domain import (
+    _render_chapters,
+    _render_read_chapter,
+    _render_search,
+)
 
 UTF8_BOOK = "第一章 初遇\n甲\n乙\n第二章 重逢\n丙\n"
 CUSTOM_A = "【第一话】初遇\n初遇正文\n【第二话】重逢\n重逢正文\n"
@@ -454,6 +459,62 @@ def test_parameter_contract_rejects_bools_and_non_integer_values(
         assert _error(lambda value=bad_line: lib.read(book_id, 1, end_line=value)).code == "INVALID_LINE_RANGE"
     for kwargs in ({"offset": True}, {"offset": 1.0}, {"offset": -1}, {"limit": True}, {"limit": 1.0}, {"limit": 0}, {"case_sensitive": 1}):
         assert _error(lambda params=kwargs: lib.search(book_id, "甲", **params)).code == "INVALID_ARGUMENTS"
+
+
+def test_search_render_labels_match_chapter_and_line_separately(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    lib = NovelLibrary(data_dir)
+    raw = "第一章 初遇\n甲\n乙\n第二章 重逢\n丙\n".encode("utf-8")
+    book = lib.import_upload(raw, "render.txt", title="渲染")["book"]
+    payload = lib.search(book["id"], "丙", offset=0, limit=5)
+    rendered = "\n".join(block.text for block in _render_search({}, payload))
+    assert "共 1 行匹配（显示匹配 #1..#1" in rendered
+    assert "第二章 重逢 · 行 1（章序号 2，匹配 #1）：丙" in rendered
+    assert "read_chapter" in rendered
+
+    page = lib.search(book["id"], "丙", offset=0, limit=1)
+    page["offset"] = 99
+    page["matches"] = []
+    out_of_range = "\n".join(block.text for block in _render_search({}, page))
+    assert "offset=99 已到达或超出末尾" in out_of_range
+    assert "0..0" in out_of_range
+
+    chapter_blocks = _render_chapters(
+        {},
+        {
+            "title": "渲染",
+            "author": "",
+            "chapterCount": 2,
+            "charCount": 4,
+            "offset": 0,
+            "chapters": [
+                {
+                    "seq": 2,
+                    "title": "第二章 重逢",
+                    "kind": "chapter",
+                    "volume": None,
+                    "lineCount": 1,
+                    "charCount": 1,
+                }
+            ],
+            "hasMore": False,
+        },
+    )
+    assert "章序号 2 · 第二章 重逢" in chapter_blocks[0].text
+    read_blocks = _render_read_chapter(
+        {},
+        {
+            "chapter": 2,
+            "title": "第二章 重逢",
+            "kind": "chapter",
+            "startLine": 1,
+            "endLine": 1,
+            "totalLines": 1,
+            "lines": [{"line": 1, "text": "乙"}],
+        },
+    )
+    assert read_blocks[0].text.startswith("第二章 重逢（章序号 2；行 1–1 / 共 1 行")
+    assert "1\t乙" in read_blocks[0].text
 
 
 def test_title_author_metadata_is_single_line_and_bounded(tmp_path: Path) -> None:

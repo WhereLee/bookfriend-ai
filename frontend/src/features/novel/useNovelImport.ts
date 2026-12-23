@@ -6,7 +6,7 @@ import {
   type NovelApiError,
   type NovelImportResult,
 } from "@/api/novel";
-import { defaultNovelTitle, validateTxtFile } from "@/lib/novel";
+import { defaultNovelTitle, validateTxtFile } from "@/features/novel/novelUtils";
 
 export type NovelImportPhase = "choose" | "submitting" | "needsFormat" | "submittingSample";
 

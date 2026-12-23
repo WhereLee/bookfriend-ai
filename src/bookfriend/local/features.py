@@ -24,6 +24,7 @@ class LocalFeature:
     routers: tuple[APIRouter, ...] = ()
     body_limit_overrides: Mapping[str, int] = field(default_factory=dict)
     session_policy: SessionPolicy | None = None
+    error_prefixes: tuple[str, ...] = ()
 
 
 __all__ = ["LocalFeature", "SessionPolicy"]

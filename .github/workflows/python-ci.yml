@@ -23,8 +23,10 @@ jobs:
         run: pip install -e ".[dev]"
       - name: Ruff
         run: ruff check src/bookfriend tests
-      - name: Pytest
-        run: python -m pytest -q
+      - name: Pytest with coverage
+        run: python -m coverage run -m pytest -q
+      - name: Coverage gate
+        run: python -m coverage report --sort=cover
       - name: Compile
         run: python -m compileall -q src/bookfriend tests
 

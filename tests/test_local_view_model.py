@@ -525,3 +525,46 @@ def test_tool_progress_live_frames_follow_partial_tool_arguments_and_clear() -> 
     assert all(event.data.get("kind") in {"text", "reasoning"} for event in stream_events)
     assistant_events = [event for event in session.events if event.type == "assistant/message"]
     assert len(assistant_events) == 2
+
+
+def test_three_configured_routes_health_and_switch(tmp_path: Path) -> None:
+    primary = Provider([Action.text("primary")])
+    fallback = Provider([Action.text("fallback")])
+    third = Provider([Action.text("third")])
+    runtime = LocalRuntime(
+        LocalSettings(
+            data_dir=tmp_path,
+            compact_enabled=False,
+            jobs_enabled=False,
+            subagents_enabled=False,
+            primary=loopback_endpoint(primary.url),
+            fallback=loopback_endpoint(fallback.url, provider="q", model="m2"),
+            third=loopback_endpoint(third.url, provider="r", model="m3"),
+        )
+    )
+    try:
+        with TestClient(create_app(runtime), base_url=BASE) as client:
+            health = client.get("/api/health").json()
+            assert [(item["provider"], item["model"]) for item in health["routes"]] == [
+                ("p", "m"),
+                ("q", "m2"),
+                ("r", "m3"),
+            ]
+            switched = client.put(
+                "/api/model",
+                json={"provider": "r", "model": "m3", "protocol": "chat_completions"},
+            )
+            assert switched.status_code == 200
+            body = switched.json()
+            assert (body["provider"], body["model"]) == ("r", "m3")
+            assert runtime.route_plan is not None
+            assert [(route.provider, route.model) for route in runtime.route_plan.routes] == [
+                ("r-chat", "m3"),
+                ("p-chat", "m"),
+                ("q-chat", "m2"),
+            ]
+    finally:
+        runtime.close()
+        primary.close()
+        fallback.close()
+        third.close()
