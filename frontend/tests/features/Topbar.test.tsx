@@ -33,10 +33,10 @@ function setup(overrides: Partial<TopbarProps> = {}) {
 }
 describe("Topbar", () => {
   it("keeps idle quiet and renders only dynamic states, with running+busy before compacting", () => {
-    const { props, rerender } = setup({ modeLabel: "调研" });
+    const { props, rerender } = setup();
     expect(screen.getByRole("heading", { name: "会话标题" })).toBeInTheDocument();
     expect(screen.queryByRole("status")).toBeNull();
-    expect(screen.getByText("调研")).toBeInTheDocument();
+    expect(screen.queryByText("调研")).toBeNull();
     expect(document.querySelector(".topbar")).toHaveAttribute("data-thread-state", "idle");
     expect(screen.queryByRole("button", { name: "停止生成" })).toBeNull();
     rerender(<Topbar {...props} view={makeView({ status: "running", busy: true })} />);

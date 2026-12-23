@@ -5,7 +5,7 @@
 ## 项目定位
 
 - **本地单用户通用 Agent harness + 本地网页工作台**。不是多用户在线服务，不接 Java 平台/网关/配额，不复用旧 `bookfriend-web`、旧小说/书库业务或旧 `V1-06` 契约。
-- **当前网页产品形态是“书友”**：书架 → 单本对话；新会话可选常规（`regular`，边说边查、隐藏子代理/任务工具）或调研（`research`，多子代理查证后主代理梳理）。旧无 `bookId` 会话只读保留，有 `bookId` 的旧会话由裸 `#<sessionId>` 自动定位。M2 的阅读器/overlay/`?view=novel` 已删除，不要加回。
+- **当前网页产品形态是“书友”**：书架 → 单本对话；书友统一采用“边说边查、持续反馈”的连续阅读体验，不再有常规/调研模式切换。书友 Agent 暂不接入子代理/任务工具（通用 harness 保留 subagent 能力）。旧无 `bookId` 会话只读保留，有 `bookId` 的旧会话由裸 `#<sessionId>` 自动定位。M2 的阅读器/overlay/`?view=novel` 已删除，不要加回。
 - **通用内核保持业务无关**：长文本能力放 `novel/`，装配放 `novel_app/`；能放外层就不要写进 `harness/`。
 - Python >= 3.10（本机 3.13），运行时依赖仅 FastAPI/Uvicorn，开发依赖 pytest/httpx/ruff/coverage（见 `pyproject.toml`）。前端 React 19 + TypeScript + Vite 8 + Tailwind CSS 4，Node >= 22.12、pnpm 11。
 
@@ -16,10 +16,10 @@
 | `src/bookfriend/harness/` | 通用内核：`agent/`（turn/step/attempt、inbox、流式阶段）、`session/`（append-only JSONL、surface/views/payloads、增量 `read_model.py`、修复与尾部快路径、标题）、`llm/`（适配器、路由/回退/重试/熔断、usage）、`tools/`（注册、pipeline、审批、`artifacts.py` 输出预算/落盘、presentation）、`compaction/`、`context/`、`meter/`、`domain/`、`jobs/`、`subagent/`、`standards.py` |
 | `src/bookfriend/local/` | 本地通用壳：`config.py`（`LocalSettings`/env 校验）、`features.py`（`SessionPolicy`/`LocalFeature` 接缝）、`runtime.py`（`LocalRuntime` 核心：状态构建/会话生命周期/关闭；组合 `runtime_support.py` 类型与构造辅助 + `runtime_events.py` 事件/SSE/编排监听 + `runtime_routing.py` 模型路由与元信息 + `runtime_views.py` 视图/分页/子代理与任务摘要 + `runtime_index.py` 列表摘要索引 mixin）、`session_runtime.py`（`SessionSlot`/`SessionRegistry`/lease/空闲卸载）、`session_index.py`（版本化摘要索引）、`sse.py`（`SubscriptionBuffer` 唤醒）、`approval.py`、`instructions.py`、`errors.py`、`server.py`（HTTP/SSE/安全边界/feature 校验/静态托管）、`web/`（构建产物） |
 | `src/bookfriend/novel/` | 书友纯域（仅 stdlib/novel）：TXT 编码/导入、详细正则章节识别与切片、用户样例学习、全局规则库、章节存储/读取/检索（`cache.py` 有界搜索缓存）、坏书/坏章容错、共享读/独占写锁、CLI（`python -m bookfriend.novel`） |
-| `src/bookfriend/novel_app/` | 书友显式 feature 装配：`feature.py`（`build_novel_feature` 只建一次 `NovelLibrary` 并共享）、`policy.py`（metadata/mode/tool_filter/view_fields）、`mode.py`、`domain.py`（4 个只读 Agent 工具 + prompt context）、`http.py`（`/api/novel/*`）、`errors.py`、`eval.py`（本地评测器）、`acceptance.py`（手工真实模型/真实浏览器有界验收） |
+| `src/bookfriend/novel_app/` | 书友显式 feature 装配：`feature.py`（`build_novel_feature` 只建一次 `NovelLibrary` 并共享）、`policy.py`（metadata/书籍校验/tool_filter/view_fields）、`domain.py`（4 个只读 Agent 工具 + prompt context）、`http.py`（`/api/novel/*`）、`errors.py`、`eval.py`（本地评测器）、`acceptance.py`（手工真实模型/真实浏览器有界验收） |
 | `src/bookfriend/composition.py`、`__main__.py`、`backup.py`、`benchmark.py` | 生产组合根 `create_app()`：`LocalSettings.from_env()` + `build_novel_feature` + `local.server.create_app`；`bookfriend` CLI / uvicorn factory；本地数据备份/恢复 CLI；本地合成/只读书籍基准 CLI（手工，不调用真实模型） |
 | `frontend/` | 独立前端工程：`src/App.tsx` 仅渲染 `features/novel/NovelApp`；通用壳 `features/workspace/`；线程/SSE 在 `features/thread/`；构建产物输出到 `src/bookfriend/local/web/` |
-| `tests/` | pytest：内核、本地运行时/HTTP/SSE/安全/恢复/编排、书友域/API/模式、静态架构边界；support/conftest 共用 |
+| `tests/` | pytest：内核、本地运行时/HTTP/SSE/安全/恢复/编排、书友域/API/阅读流程、静态架构边界；support/conftest 共用 |
 | `frontend/tests/`、`frontend/e2e/` | Vitest 组件/逻辑测试；Playwright 真实浏览器 E2E + 脚本化 fixture server |
 | `docs/` | 架构、标准、书友域契约、验证快照与设计概念；不要恢复已删除的过程文档 |
 | `.env.example`、`.github/workflows/python-ci.yml` | 本地配置示例；CI（Ubuntu 3.12 backend 覆盖率门禁、Windows 3.13 backend、前端测试/构建产物新鲜度、Chromium E2E） |
@@ -69,7 +69,7 @@ python -m bookfriend.novel_app.acceptance --help  # 手工真实路由/浏览器
 - 真实模型/真实浏览器验证需本地 `.env` 手工执行，结果写入 `docs/verification.md`（不记录密钥）。
 - E2E fixture 使用固定 `E2E_DATA_DIR`（默认 `%TEMP%\bookfriend-e2e-data`），启动前清理、正常退出和 global teardown 兜底；不写仓库/`.env`/`data/`。
 - **测试分层（按改动面选，默认不跑全量）**：
-  - 文档、题库、评测口径/核验器、提示词文案等局部改动：只跑受影响子集，例如 `python -m pytest tests/test_novel_eval.py tests/test_novel_modes.py tests/test_architecture_boundaries.py tests/test_local_features.py -q`，配 `ruff`、`compileall` 与（若改了评测器）离线 `--rescore-run`。**不跑全量 `pytest tests`、不重跑整套覆盖率**；`docs/verification.md` 如未重跑全量，应注明“本轮未重跑全量”，不要改写整套快照计数。
+  - 文档、题库、评测口径/核验器、提示词文案等局部改动：只跑受影响子集，例如 `python -m pytest tests/test_novel_eval.py tests/test_novel_reading.py tests/test_architecture_boundaries.py tests/test_local_features.py -q`，配 `ruff`、`compileall` 与（若改了评测器）离线 `--rescore-run`。**不跑全量 `pytest tests`、不重跑整套覆盖率**；`docs/verification.md` 如未重跑全量，应注明“本轮未重跑全量”，不要改写整套快照计数。
   - 前端改动：只跑相关 Vitest 文件 + `pnpm lint/typecheck/test/format:check/build`（改 `frontend/` 必须 `pnpm build`）；只在相关交互涉及 E2E 时跑对应 spec，不默认整套 Playwright。
   - 全量 `coverage run -m pytest tests -q`、全套前端/Playwright：仅在改动 `harness/`、`local/runtime*`、`local/server.py`、feature 装配/安全边界、共享依赖/构建配置，或 CI、发版前、用户明确要求时运行。真实模型整轮评测同样需明确范围，不因局部改动整轮重跑。
   - **阶段性整理/收口**（用户明确要求时）：跑全量后端 coverage、全量前端 lint/typecheck/test/format:check/build、全套 Playwright E2E，整理 `docs/verification.md` 最新快照、核对过时测试/文档后提交并推 `origin` 当前分支，盯 CI 结果；日常局部改动仍按下述测试分层执行，不默认跑全量。

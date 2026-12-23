@@ -207,4 +207,27 @@ describe("shared helpers", () => {
       ).container.querySelector(".rounded-full.bg-current"),
     ).not.toBeNull();
   });
+  it("hides internal subagent settlement and relay notices from the visible thread", () => {
+    const messages = [
+      makeMessage({ id: "u", role: "user", content: [{ type: "text", text: "问题" }] }),
+      makeMessage({
+        id: "settled",
+        role: "user",
+        content: [{ type: "text", text: "Background subagent finished" }],
+        source: { kind: "subagent-settled" },
+      }),
+      makeMessage({
+        id: "relay",
+        role: "user",
+        content: [{ type: "text", text: "Agent sent a message" }],
+        source: { kind: "agent-message" },
+      }),
+      makeMessage({ id: "a", content: [{ type: "text", text: "最终回答" }] }),
+    ];
+    const projection = projectThreadMessages({ messages, presentations: [] });
+    expect(projection.messages.map(({ message }) => message.role)).toEqual(["user", "assistant"]);
+    expect(projection.messages.map(({ message }) => message.content[0])).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ text: "Background subagent finished" })]),
+    );
+  });
 });

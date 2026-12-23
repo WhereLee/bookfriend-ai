@@ -135,20 +135,23 @@ def test_policy_metadata_view_and_tool_filter(
             assert [item["id"] for item in tool_result["books"]] == [book_id]
             meta = client.post(
                 "/api/sessions",
-                json={"title": "meta", "metadata": {"bookId": book_id, "mode": "research"}},
+                json={"title": "meta", "metadata": {"bookId": book_id, "tag": "meta"}},
             )
             assert meta.status_code == 201, meta.text
             meta_id = meta.json()["id"]
-            assert meta.json()["bookId"] == book_id and meta.json()["mode"] == "research"
+            assert meta.json()["bookId"] == book_id and "mode" not in meta.json()
             legacy = client.post(
                 "/api/sessions",
-                json={"title": "legacy", "bookId": book_id, "mode": "regular"},
+                json={"title": "legacy", "bookId": book_id, "tag": "legacy"},
             )
             assert legacy.status_code == 201, legacy.text
-            assert legacy.json()["bookId"] == book_id and legacy.json()["mode"] == "regular"
+            assert legacy.json()["bookId"] == book_id and "mode" not in legacy.json()
             listed = {item["id"]: item for item in client.get("/api/sessions").json()["sessions"]}
-            assert (listed[meta_id]["bookId"], listed[meta_id]["mode"]) == (book_id, "research")
-            conflict = client.post("/api/sessions", json={"title": "bad", "metadata": {"mode": "regular"}, "mode": "research"})
+            assert listed[meta_id]["bookId"] == book_id and "mode" not in listed[meta_id]
+            conflict = client.post(
+                "/api/sessions",
+                json={"title": "bad", "metadata": {"tag": "meta"}, "tag": "legacy"},
+            )
             assert conflict.status_code == 400
             body = conflict.json()
             assert body["error"]["code"] == "INVALID_REQUEST"
@@ -187,9 +190,12 @@ def test_policy_metadata_view_and_tool_filter(
             )
             assert missing.status_code == 404
             assert missing.json()["error"]["code"] == "BOOK_NOT_FOUND"
-            invalid = client.post("/api/sessions", json={"title": "bad", "mode": "deep"})
-            assert invalid.status_code == 400
-            assert invalid.json()["error"]["code"] == "INVALID_REQUEST"
+            legacy_mode = client.post(
+                "/api/sessions", json={"title": "old-mode", "mode": "research"}
+            )
+            assert legacy_mode.status_code == 201
+            assert "mode" not in legacy_mode.json()
+            assert "mode" not in runtime._states[legacy_mode.json()["id"]].handle.session.header.metadata
         storage = novel_error_payload(NovelError("STORAGE_ERROR", "raw"))
         assert storage["detail"] == storage["error"]["message"] == "本地存储操作失败，请稍后重试。"
         assert storage["error"]["retryable"] is True

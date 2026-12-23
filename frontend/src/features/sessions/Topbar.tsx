@@ -25,7 +25,6 @@ export interface TopbarProps {
   sessionId: string | null;
   view: SessionView | null;
   sessionTitle?: string;
-  modeLabel?: string | null;
   subagentsEnabled?: boolean;
   readOnly?: boolean;
   health: HealthPayload | null;
@@ -51,7 +50,6 @@ export function Topbar({
   sessionId,
   view,
   sessionTitle,
-  modeLabel,
   subagentsEnabled = true,
   readOnly = false,
   health,
@@ -106,9 +104,6 @@ export function Topbar({
             >
               {title}
             </h1>
-            {modeLabel ? (
-              <span className="text-fg-subtle shrink-0 text-xs">{modeLabel}</span>
-            ) : null}
           </div>
           {status || connectionDetail || flags.queuedInputCount > 0 ? (
             <div className="text-fg-subtle mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">

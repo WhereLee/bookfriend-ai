@@ -352,26 +352,29 @@ def test_custom_idle_wake_gate_and_missing_state_stay_closed(tmp_path: Path) -> 
         runtime.close()
 
 
-def test_brief_delegation_prompt_and_subagent_tool_are_enabled(tmp_path: Path) -> None:
+def test_novel_domain_omits_delegation_prompt_while_generic_subagent_tool_remains(
+    tmp_path: Path,
+) -> None:
     from bookfriend.harness.subagent.control import register_delegate_tool
     from bookfriend.harness.tools import ToolRegistry
-    from bookfriend.novel_app.domain import (
-        NOVEL_BRIEF_DELEGATION_GUIDANCE,
-        create_novel_domain,
-    )
+    from bookfriend.novel_app.domain import create_novel_domain
     from bookfriend.novel.service import NovelLibrary
 
     library = NovelLibrary(tmp_path / "library")
     assembly = SimpleNamespace(
         session=Session(SessionHeader(id="brief", created_at=0))
     )
-    pack = create_novel_domain(library, orchestration_enabled=True)
+    pack = create_novel_domain(library)
     render = pack.prompt_contexts[0].text
     assert callable(render)
     prompt = render(assembly)
-    assert NOVEL_BRIEF_DELEGATION_GUIDANCE in prompt
-    assert "不要重复小说背景、书友准则或完整用户问题" in prompt
-    assert "直接实际调用 subagent" in prompt
+    assert "subagent" not in prompt.lower()
+    assert {tool.name for tool in pack.tools} == {
+        "list_books",
+        "list_chapters",
+        "read_chapter",
+        "search_text",
+    }
 
     registry = ToolRegistry()
     register_delegate_tool(registry, object())

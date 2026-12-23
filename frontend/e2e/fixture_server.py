@@ -65,7 +65,6 @@ ERROR_TRIGGER = "请触发运行错误"
 SLOW_TRIGGER = "请慢一点"
 TOOL_TRIGGER = "保存一条笔记"
 TOOL_PROGRESS_TRIGGER = "请慢速查证原文"
-SUBAGENT_TRIGGER = "请派子代理调研"
 REASONING_TRIGGER = "请展示思考过程"
 
 
@@ -172,27 +171,6 @@ class FixtureAdapter(LlmAdapter):
             yield TextDelta(index=0, text="正在慢慢起草一段回复，等待用户停止")
             if options.cancel is not None:
                 options.cancel.wait(15.0)
-            return
-        if SUBAGENT_TRIGGER in text:
-            call_id = f"call-{uuid.uuid4().hex[:10]}"
-            arguments = json.dumps(
-                {"description": "查证测试", "prompt": "查证测试"},
-                ensure_ascii=False,
-            )
-            yield BlockStart(index=0, block_type="text")
-            yield TextDelta(index=0, text="我派一个子代理核查。")
-            yield BlockStart(index=1, block_type="tool-call")
-            yield ToolCallDelta(
-                index=1,
-                id=call_id,
-                name="subagent",
-                arguments_delta=arguments,
-            )
-            yield BlockEnd(
-                index=1,
-                block=ToolCallBlock(id=call_id, name="subagent", arguments=arguments),
-            )
-            yield FinishChunk(ToolCalls())
             return
         if TOOL_PROGRESS_TRIGGER in text:
             call_id = f"call-{uuid.uuid4().hex[:10]}"

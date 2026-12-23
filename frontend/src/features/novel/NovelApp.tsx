@@ -6,24 +6,18 @@ import {
   listNovelBooks,
   listNovelChapters,
   type NovelBook,
-  type NovelSessionMode,
   type NovelSessionSummary,
-  type NovelSessionView,
 } from "@/api/novel";
-import type { ModelRouteInfo, SessionSummary } from "@/api/types";
+import type { ModelRouteInfo } from "@/api/types";
 import { useToast } from "@/components/ui/Toast";
 import { BookshelfPage } from "@/features/novel/BookshelfPage";
-import { NovelModeSelector } from "@/features/novel/NovelModeSelector";
 import { NovelCitationProvider } from "@/features/novel/NovelCitation";
 import {
-  NOVEL_MODE_LABEL,
   NOVEL_TOOL_LABELS,
   NOVEL_WELCOME_SUGGESTIONS,
   novelDocumentTitle,
   novelWelcomeDescription,
-  sessionModeOf,
 } from "@/features/novel/novelConfig";
-import { ResearchActivity } from "@/features/novel/ResearchActivity";
 import { useThread } from "@/features/thread/useThread";
 import { BootError, BootScreen } from "@/features/workspace/BootScreen";
 import { Workspace } from "@/features/workspace/Workspace";
@@ -144,11 +138,9 @@ export function NovelApp() {
 
   const [bookId, setBookId] = useState<string | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [draftMode, setDraftMode] = useState<NovelSessionMode>("regular");
   const [routeReady, setRouteReady] = useState(false);
   const [sendingTargets, setSendingTargets] = useState<ReadonlySet<string>>(EMPTY_SEND_TARGETS);
   const [pendingSend, setPendingSend] = useState<PendingSend | null>(null);
-  const [subagentTarget, setSubagentTarget] = useState<string | null>(null);
   const [scrollRequest, setScrollRequest] = useState(0);
   const [modelSwitchBusy, setModelSwitchBusy] = useState(false);
   const activeSessionIdRef = useRef<string | null>(activeSessionId);
@@ -197,19 +189,9 @@ export function NovelApp() {
       ),
     [books, booksLoaded, sessions],
   );
-  const activeSummary = useMemo(
-    () => sessions.find((session) => session.id === activeSessionId) ?? null,
-    [sessions, activeSessionId],
-  );
   const controller = useThread(activeSessionId);
   const view = controller.state.view;
-  const novelView = view as NovelSessionView | null;
   const isLegacy = bookId === null && activeSessionId !== null;
-  const activeMode: NovelSessionMode =
-    activeSessionId && (novelView || activeSummary)
-      ? sessionModeOf(novelView ?? activeSummary)
-      : draftMode;
-  const canUseSubagents = !isLegacy && activeMode === "research";
   const draft = useDraft(activeSessionId ?? (bookId ? `novel-new:${bookId}` : "shelf"));
   const sending = sendingTargets.has(activeSessionId ?? DRAFT_SEND_KEY);
   const health = healthQuery.data ?? null;
@@ -244,7 +226,7 @@ export function NovelApp() {
 
   useEffect(() => clearFallbackTimer, [clearFallbackTimer]);
 
-  const sessionActivity = hasSessionActivity(view, { subagentsEnabled: canUseSubagents });
+  const sessionActivity = hasSessionActivity(view, { subagentsEnabled: false });
   const previousSessionActivity = useRef(sessionActivity);
   useEffect(() => {
     if (previousSessionActivity.current && !sessionActivity) {
@@ -435,15 +417,11 @@ export function NovelApp() {
         bumpNavigation();
         if (bookId === null) {
           setActiveSessionId(null);
-          setDraftMode("regular");
-          setSubagentTarget(null);
           writeNovelBookToUrl(null);
           focusConversationMain();
           return;
         }
         setActiveSessionId(null);
-        setDraftMode("regular");
-        setSubagentTarget(null);
         focusConversationMain();
         return;
       }
@@ -470,9 +448,7 @@ export function NovelApp() {
       bumpNavigation();
       setBookId(targetBookId);
       setActiveSessionId(summary.id);
-      setDraftMode("regular");
       writeNovelBookToUrl(targetBookId);
-      setSubagentTarget(null);
       setScrollRequest((current) => current + 1);
       focusConversationMain();
     }
@@ -496,10 +472,8 @@ export function NovelApp() {
       const target = matching[0]?.id ?? null;
       setBookId(book.id);
       setActiveSessionId(target);
-      setDraftMode("regular");
       writeNovelBookToUrl(book.id);
       writeHash(target);
-      setSubagentTarget(null);
       setScrollRequest((current) => current + 1);
       focusConversationMain();
     },
@@ -510,8 +484,6 @@ export function NovelApp() {
     bumpNavigation();
     setBookId(null);
     setActiveSessionId(null);
-    setDraftMode("regular");
-    setSubagentTarget(null);
     writeNovelBookToUrl(null);
     writeHash(null);
     void queryClient.invalidateQueries({ queryKey: ["sessions"] });
@@ -533,8 +505,6 @@ export function NovelApp() {
       bumpNavigation();
       setBookId(null);
       setActiveSessionId(session.id);
-      setDraftMode("regular");
-      setSubagentTarget(null);
       writeNovelBookToUrl(null);
       writeHash(session.id);
       setScrollRequest((current) => current + 1);
@@ -548,7 +518,6 @@ export function NovelApp() {
       if (sessionId === activeSessionId) return;
       bumpNavigation();
       setActiveSessionId(sessionId);
-      setSubagentTarget(null);
       writeHash(sessionId);
       focusConversationMain();
     },
@@ -566,9 +535,7 @@ export function NovelApp() {
     }
     bumpNavigation();
     setActiveSessionId(null);
-    setDraftMode("regular");
     writeHash(null);
-    setSubagentTarget(null);
     setScrollRequest((current) => current + 1);
     focusComposer(120);
   }, [activeSessionId, bumpNavigation, returnToShelf]);
@@ -586,7 +553,6 @@ export function NovelApp() {
       bumpNavigation();
       setActiveSessionId(nextSessionId);
       writeHash(nextSessionId);
-      setSubagentTarget(null);
       setScrollRequest((current) => current + 1);
       focusConversationMain();
     },
@@ -609,7 +575,7 @@ export function NovelApp() {
         setSendingTargets((current) => addSendTarget(current, DRAFT_SEND_KEY));
         try {
           const created = await api.createSession("", {
-            metadata: { bookId: targetBookId, mode: draftMode },
+            metadata: { bookId: targetBookId },
           });
           if (
             navigationEpochRef.current !== epoch ||
@@ -629,7 +595,6 @@ export function NovelApp() {
           pendingSourceDraftRef.current = sourceDraft;
           setActiveSessionId(created.id);
           writeHash(created.id);
-          setSubagentTarget(null);
           setPendingSend({ sessionId: created.id, text: trimmed, epoch, originDraftKey });
           setSendingTargets((current) => {
             const next = removeSendTarget(current, DRAFT_SEND_KEY);
@@ -705,7 +670,6 @@ export function NovelApp() {
       controller.state.loading,
       controller.state.view,
       draft,
-      draftMode,
       isLegacy,
       modelConfigured,
       pushToast,
@@ -753,11 +717,6 @@ export function NovelApp() {
     void sessionsQuery.refetch();
   }, [sessionsQuery]);
 
-  const sessionModeLabel = useCallback(
-    (session: SessionSummary) => NOVEL_MODE_LABEL[sessionModeOf(session as NovelSessionSummary)],
-    [],
-  );
-
   if (sessionsQuery.isError && !sessionsQuery.data) {
     return <BootError message={toApiError(sessionsQuery.error).message} onRetry={retryBoot} />;
   }
@@ -794,7 +753,7 @@ export function NovelApp() {
 
   const welcomeDescription = isLegacy
     ? "该会话没有可用的关联小说，仅可查看历史记录或删除。"
-    : novelWelcomeDescription(activeBook?.title ?? "", activeMode);
+    : novelWelcomeDescription(activeBook?.title ?? "");
 
   return (
     <NovelCitationProvider
@@ -811,7 +770,6 @@ export function NovelApp() {
         sessionsLoading={sessionsQuery.isPending}
         sessionsError={sessionsError}
         activeSessionId={activeSessionId}
-        sessionModeLabel={isLegacy ? undefined : sessionModeLabel}
         onSelectSession={handleSelectSession}
         onNewChat={handleNewChat}
         onRefreshSessions={refreshSessions}
@@ -833,30 +791,13 @@ export function NovelApp() {
         sending={sending}
         pendingSend={pendingSend !== null && pendingSend.sessionId === activeSessionId}
         scrollRequest={scrollRequest}
-        modeLabel={!isLegacy && activeSessionId ? NOVEL_MODE_LABEL[activeMode] : undefined}
-        subagentsEnabled={canUseSubagents}
-        showSubagents={canUseSubagents}
-        subagentParentSessionId={canUseSubagents ? activeSessionId : null}
-        subagentTarget={subagentTarget}
-        onSubagentTargetChange={setSubagentTarget}
+        subagentsEnabled={false}
+        showSubagents={false}
+        subagentParentSessionId={null}
         threadKey={isLegacy ? "legacy" : (activeBook?.id ?? "book")}
         welcomeDescription={welcomeDescription}
         citationLabel={isLegacy ? undefined : citationLabel}
         welcomeSuggestions={isLegacy ? [] : NOVEL_WELCOME_SUGGESTIONS}
-        welcomeExtra={
-          isLegacy || activeSessionId ? undefined : (
-            <NovelModeSelector mode={draftMode} onChange={setDraftMode} />
-          )
-        }
-        beforeComposer={
-          canUseSubagents ? (
-            <ResearchActivity
-              key={activeSessionId ?? "draft"}
-              subagents={novelView?.subagents.subagents ?? []}
-              onOpenSubagent={setSubagentTarget}
-            />
-          ) : null
-        }
         toolLabels={NOVEL_TOOL_LABELS}
         onSuggestion={handleSuggestion}
         readOnly={isLegacy}

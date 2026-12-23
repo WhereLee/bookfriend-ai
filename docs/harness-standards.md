@@ -122,7 +122,7 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 - 开关/上限（`LocalSettings` 校验）：`HARNESS_JOBS_ENABLED`(on)、`HARNESS_JOB_GLOBAL_LIMIT`(64)、`HARNESS_JOB_MAX_CONCURRENT_PER_OWNER`(10)、`HARNESS_SUBAGENTS_ENABLED`(on)、`HARNESS_SUBAGENT_MAX_ACTIVE`(8，每根会话)、`HARNESS_SUBAGENT_MAX_DEPTH`(1)、`HARNESS_MAX_ACTIVE_SUBAGENTS`(64，全局)。这些是本地运行时资源护栏，不是多用户配额/计费/准入。
 - 模块内常量（`harness/jobs`、`harness/subagent`）：`DEFAULT_RETAIN_BYTES=256 KiB`、`DEFAULT_SETTLED_RETAIN_BYTES=16 KiB`、`DEFAULT_PUMP_POLL_MS=150`、`DEFAULT_INLINE_OUTPUT_BYTES=2048`、`CONTEXT_SUMMARY_MAX_CHARS=120`；`SETTLE_WAIT_SECONDS=5.0`、`DIAGNOSTIC_MAX_BYTES=4096`；子代理控制工具超时：delegate 30s、control 15s、wait 默认 10s–3600s（默认 30s，工具超时 3605s），`WAIT_MIN_MS=10000`、`WAIT_MAX_MS=3600000`、`WAIT_DEFAULT_MS=30000`。它们由模块常量管理，不是本地配额。
 - 子代理：`origin="subagent"` 不进主列表；只读记录经父会话 `/subagents/{child_id}`；`subagent` 工具支持 `spawn`/`fork`、`description`/`prompt`/`name?`/`model?`/`reasoning_effort?`/`agent_preset?`，v3 descriptor 可恢复继续；父取消/删除/关闭取消子代理树并清理监听；父快照 `resultText` 仅预览 `SUBAGENT_RESULT_PREVIEW_CHARS=400`（完整结果查详情）。
-- 书友 session policy：metadata `bookId`/`mode` 校验见 [novel.md](novel.md)；`regular` 过滤 `subagent/send_message/list_agents/interrupt_agent/wait_agent/job_output/job_list/job_kill`。
+- 书友 session policy：metadata `bookId` 校验见 [novel.md](novel.md)；书友会话始终过滤 `subagent/send_message/list_agents/interrupt_agent/wait_agent/job_output/job_list/job_kill`（通用 harness 保留 subagent 能力但不接入书友 Agent）。
 
 ## 8. 书友域数字与协议常量
 

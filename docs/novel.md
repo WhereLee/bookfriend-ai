@@ -102,13 +102,13 @@ CLI 额外会报 `FILE_NOT_FOUND`、`CANCELLED`。
 - `GET /api/novel/books/{id}/chapters/{seq}?startLine=&endLine=` → 章节读取结果（见 §3.2）；非整数 `seq` 按 `CHAPTER_NOT_FOUND`，行号解析失败 `INVALID_ARGUMENTS`。
 - `GET /api/novel/rules` → `{"rules":[...]}`；`DELETE /api/novel/rules/{rule_id}` → `{"removed":{...}}`；`DELETE /api/novel/books/{id}` → `{"removed":{...}}`（不删除任何会话；关联会话查不到书后成为旧会话只读）。
 
-## 7. 会话绑定、模式与 Agent 工具（`novel_app/policy.py`、`domain.py`）
+## 7. 会话绑定与 Agent 工具（`novel_app/policy.py`、`domain.py`）
 
-- `build_novel_feature(settings)` 只创建一次 `NovelLibrary(settings.data_dir)`，共享给 `create_novel_domain`、`create_novel_router`、`NovelSessionPolicy`；返回 `LocalFeature(name="novel", domains, routers, body_limit_overrides={"/api/novel/import": 32MiB}, session_policy)`。`create_novel_domain(..., orchestration_enabled=settings.subagents_enabled)`。
-- 会话 metadata：`bookId`（可选，字符串，非空时 `NovelSessionPolicy.prepare_metadata` 调用 `library.validate_book`：书不存在 `404 BOOK_NOT_FOUND`，非法/损坏输入 `400 INVALID_REQUEST`；空白串移除字段）；`mode`（新会话缺省/空白为 `regular`；仅接受 `regular`/`research`，大小写与首尾空白规范化为小写；非法 400）。`view_fields` 纯计算返回 `{bookId: str|null, mode}`。
-- 旧会话无 `mode` → `research`（`metadata_novel_mode` 兼容规则）；无 `bookId` 为旧会话只读。
-- `tool_filter`：`regular` 模式隐藏 `subagent/send_message/list_agents/interrupt_agent/wait_agent/job_output/job_list/job_kill`，保留只读小说工具；`research` 不过滤（`None`）；`NovelSessionPolicy.bind_tools` 由 runtime 注入 registry 以动态计算 allowlist。
-- prompt context（`novel_app/domain.py`）：绑定书时注入单行清洗后的书名/作者/book_id/章节数/字数；未绑定提示先 `list_books`；子代理会话注入 `NOVEL_BASE_GUIDANCE` + `NOVEL_SUBAGENT_GUIDANCE`；根会话 `regular` 注入基础 + `NOVEL_REGULAR_GUIDANCE`（边说边查、不用子代理）；`research` 且启用子代理时注入基础 + `NOVEL_RESEARCH_MODE_INTRO` + `NOVEL_ORCHESTRATION_GUIDANCE` + `NOVEL_BRIEF_DELEGATION_GUIDANCE`；`research` 但编排被禁用时回退到常规指引。子代理继承父会话 `header.metadata`（包括 `bookId`）。
+- `build_novel_feature(settings)` 只创建一次 `NovelLibrary(settings.data_dir)`，共享给 `create_novel_domain`、`create_novel_router`、`NovelSessionPolicy`；返回 `LocalFeature(name="novel", domains, routers, body_limit_overrides={"/api/novel/import": 32MiB}, session_policy)`。`create_novel_domain(library)` 无模式/编排开关。
+- 会话 metadata：`bookId`（可选，字符串，非空时 `NovelSessionPolicy.prepare_metadata` 调用 `library.validate_book`：书不存在 `404 BOOK_NOT_FOUND`，非法/损坏输入 `400 INVALID_REQUEST`；空白串移除字段）；无模式字段。历史会话若带旧 `mode` 元数据会被忽略，新建会话时从 metadata 移除；`view_fields` 纯计算返回 `{bookId: str|null}`。
+- 无 `bookId` 为旧会话只读；带 `bookId` 的旧会话（含历史调研元数据）按普通书友会话处理。
+- `tool_filter`：书友会话始终隐藏 `subagent/send_message/list_agents/interrupt_agent/wait_agent/job_output/job_list/job_kill`，仅保留 4 个只读小说工具；`NovelSessionPolicy.bind_tools` 由 runtime 注入 registry 以动态计算 allowlist。通用 harness/local 仍保留 subagent 能力，但暂不接入书友 Agent（避免子代理自行调用破坏连续反馈）。
+- prompt context（`novel_app/domain.py`）：绑定书时注入单行清洗后的书名/作者/book_id/章节数/字数；未绑定提示先 `list_books`；所有书友会话注入 `NOVEL_BASE_GUIDANCE` + `NOVEL_READING_GUIDANCE`（边说边查、回答一点做一点），不注入子代理/调研编排提示。
 - 4 个只读工具（均 `read_only=True, idempotent=True`；省略 `book_id` 时用当前会话绑定书；未绑定且未传则 `BOOK_NOT_SPECIFIED` 工具错误；`NovelError` 的参数类错误归 `INVALID_ARGS`，其他码保留）：
   - `list_books`：参数 `{}`；返回书架列表/当前绑定 id/坏书 `errors`；渲染带绑定标记。
   - `list_chapters`：参数 `book_id?`, `offset?`, `limit?`（默认 200，上限 500）；返回分页目录 `hasMore`；空页显示“当前页没有章节”，越界 offset 附加提示。
@@ -119,8 +119,8 @@ CLI 额外会报 `FILE_NOT_FOUND`、`CANCELLED`。
 
 ## 8. 前端书友产品壳（摘要）
 
-- `frontend/src/App.tsx` 只渲染 `features/novel/NovelApp`；`NovelApp` 负责书架/`?book=<id>`/裸 `#<sessionId>`/旧会话分组只读/移除小说/草稿模式选择器/元数据创建（`{bookId, mode}`）/模型切换/导航 epoch 与 3s 首条握手回退。
-- `features/novel/` 还包含 `BookshelfPage.tsx`、`NovelUploadDialog.tsx`、`useNovelImport.ts`、`NovelRulesDialog.tsx`、`NovelModeSelector.tsx`、`novelConfig.ts`（模式标签/欢迎文案/工具标题/建议）、`ResearchActivity.tsx`（仅 research 且有子代理能力时显示）。通用壳与线程组件不得 import 本 feature。
+- `frontend/src/App.tsx` 只渲染 `features/novel/NovelApp`；`NovelApp` 负责书架/`?book=<id>`/裸 `#<sessionId>`/旧会话分组只读/移除小说/元数据创建（`{bookId}`）/模型切换/导航 epoch 与 3s 首条握手回退。
+- `features/novel/` 还包含 `BookshelfPage.tsx`、`NovelUploadDialog.tsx`、`useNovelImport.ts`、`NovelRulesDialog.tsx`、`novelConfig.ts`（欢迎文案/工具标题/建议）。调研模式、模式选择器与研究进展面板已移除；通用壳的 SubagentDialog/子代理页签保留，但书友会话固定隐藏。通用壳与线程组件不得 import 本 feature。
 - 详情见 [frontend/README.md](../frontend/README.md)。
 
 ## 9. 测试定位
@@ -130,7 +130,7 @@ CLI 额外会报 `FILE_NOT_FOUND`、`CANCELLED`。
 - `tests/test_novel_cli.py`：CLI 人类/`--json` 输出、退出码、交互样例、UTF-8 管道、数据目录隔离。
 - `tests/test_novel_service.py`：`NovelLibrary`、服务层契约、HTTP/架构边界（`novel_app/http.py` 与 `local` 零 novel import）。
 - `tests/test_novel_api.py`：HTTP 端点、上传 32 MiB/默认 8 MiB、删除隔离、统一错误信封。
-- `tests/test_novel_modes.py`：模式规范化、旧会话默认、创建/持久化/非法模式、prompt 与工具面、常规“边说边查”脚本流程。
+- `tests/test_novel_reading.py`：无模式字段/旧 `mode` 元数据忽略与清理、统一“边说边查”提示、子代理/任务工具始终隐藏且通用 subagent 能力保留、连续流式查证脚本流程。
 - `tests/test_novel_data_safety.py`：坏书列表容错/删除、规则与数据目录锁/并发回滚、坏章/空页/参数/内置 ID 保护/清洗/原子清理/规则使用清理/正文章节预校验。
 - `tests/test_novel_search_cache.py`：搜索行/查询缓存复用、分页、文件变化失效、`BOOK_CORRUPT` 校验、LRU/查询缓存上限。
 - `tests/test_novel_cross_process_lock.py`：跨进程独占锁阻塞与子进程释放后获取。

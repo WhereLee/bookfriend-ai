@@ -33,9 +33,9 @@ beforeEach(setupAppTestEnv);
 afterEach(teardownAppTestEnv);
 
 describe("NovelApp routing and legacy sessions", () => {
-  it("opens a book from a bare session hash with bookId and shows feature mode labels", async () => {
+  it("opens a book from a bare session hash with bookId and no mode labels", async () => {
     mockAppApi({ A: makeView({ id: "A", title: "会话 A" }) }, [
-      makeSessionSummary({ id: "A", title: "会话 A", bookId: TEST_BOOK_ID, mode: "research" }),
+      makeSessionSummary({ id: "A", title: "会话 A", bookId: TEST_BOOK_ID }),
     ]);
     window.history.replaceState(null, "", "/#A");
     MockEventSource.autoOpen = true;
@@ -43,8 +43,9 @@ describe("NovelApp routing and legacy sessions", () => {
     await screen.findByRole("heading", { name: "会话 A" });
     expect(new URLSearchParams(window.location.search).get("book")).toBe(TEST_BOOK_ID);
     expect(window.location.hash).toBe("#A");
-    expect(document.querySelector(".topbar")).toHaveTextContent("调研");
-    expect(within(sidebarEl()).getByText("调研")).toBeInTheDocument();
+    expect(document.querySelector(".topbar")).not.toHaveTextContent("调研");
+    expect(document.querySelector(".topbar")).not.toHaveTextContent("常规");
+    expect(within(sidebarEl()).queryByText("调研")).not.toBeInTheDocument();
   });
 
   it("switches the active model from the composer selector and updates health", async () => {
@@ -89,7 +90,6 @@ describe("NovelApp routing and legacy sessions", () => {
     const legacyView = makeView({
       id: "legacy1",
       title: "旧会话",
-      mode: undefined,
       messages: [makeUserMessage("旧问题"), makeAssistantMessage("旧回答")],
       needsResume: true,
       pendingInputs: [{ text: "待恢复" }],
@@ -128,7 +128,6 @@ describe("NovelApp routing and legacy sessions", () => {
     const legacyView = makeView({
       id: "legacy2",
       title: "旧会话二",
-      mode: undefined,
       messages: [makeAssistantMessage("旧记录")],
     });
     mockAppApi({ legacy2: legacyView }, [legacySummary]);
@@ -156,10 +155,9 @@ describe("NovelApp routing and legacy sessions", () => {
   it("removes an opened book from the shelf and keeps its sessions as read-only legacy sessions", async () => {
     const user = userEvent.setup();
     let bookPresent = true;
-    mockAppApi(
-      { S1: makeView({ id: "S1", title: "书内会话", bookId: TEST_BOOK_ID, mode: "regular" }) },
-      [makeSessionSummary({ id: "S1", title: "书内会话", bookId: TEST_BOOK_ID, mode: "regular" })],
-    );
+    mockAppApi({ S1: makeView({ id: "S1", title: "书内会话", bookId: TEST_BOOK_ID }) }, [
+      makeSessionSummary({ id: "S1", title: "书内会话", bookId: TEST_BOOK_ID }),
+    ]);
     vi.spyOn(novelApi, "listNovelBooks").mockImplementation(async () =>
       bookPresent ? [testBook] : [],
     );
@@ -259,10 +257,9 @@ describe("NovelApp routing and legacy sessions", () => {
 
   it("waits for the books retry on a book deep link instead of opening it read-only", async () => {
     const user = userEvent.setup();
-    mockAppApi(
-      { S3: makeView({ id: "S3", title: "有书会话", bookId: TEST_BOOK_ID, mode: "regular" }) },
-      [makeSessionSummary({ id: "S3", title: "有书会话", bookId: TEST_BOOK_ID, mode: "regular" })],
-    );
+    mockAppApi({ S3: makeView({ id: "S3", title: "有书会话", bookId: TEST_BOOK_ID }) }, [
+      makeSessionSummary({ id: "S3", title: "有书会话", bookId: TEST_BOOK_ID }),
+    ]);
     let booksFail = true;
     const listBooks = vi.spyOn(novelApi, "listNovelBooks").mockImplementation(async () => {
       if (booksFail) {
@@ -298,11 +295,11 @@ describe("NovelApp routing and legacy sessions", () => {
     const user = userEvent.setup();
     mockAppApi(
       {
-        S3: makeView({ id: "S3", title: "有书会话", bookId: TEST_BOOK_ID, mode: "regular" }),
+        S3: makeView({ id: "S3", title: "有书会话", bookId: TEST_BOOK_ID }),
         L1: makeView({ id: "L1", title: "无书旧会话", bookId: null }),
       },
       [
-        makeSessionSummary({ id: "S3", title: "有书会话", bookId: TEST_BOOK_ID, mode: "regular" }),
+        makeSessionSummary({ id: "S3", title: "有书会话", bookId: TEST_BOOK_ID }),
         makeSessionSummary({ id: "L1", title: "无书旧会话", bookId: null }),
       ],
     );
@@ -335,31 +332,15 @@ describe("NovelApp routing and legacy sessions", () => {
   });
 });
 
-describe("NovelApp navigation and mode selector", () => {
-  it("supports radiogroup arrow keys, roving tab stop and mode copy", async () => {
-    const user = userEvent.setup();
+describe("NovelApp reading experience and navigation", () => {
+  it("renders a single reading welcome without mode selector or research controls", async () => {
     mockAppApi({}, []);
     window.history.replaceState(null, "", `/?book=${TEST_BOOK_ID}`);
     renderApp();
-    const selector = await screen.findByTestId("mode-selector");
-    expect(within(selector).getByRole("radiogroup", { name: "讨论模式" })).toBeInTheDocument();
-    const regular = within(selector).getByRole("radio", { name: /常规/ });
-    const research = within(selector).getByRole("radio", { name: /调研/ });
-    expect(regular).toHaveAttribute("aria-checked", "true");
-    expect(research).toHaveAttribute("aria-checked", "false");
-    expect(regular).toHaveAttribute("tabindex", "0");
-    expect(research).toHaveAttribute("tabindex", "-1");
-    expect(within(selector).getByText(/边说边查：/)).toBeInTheDocument();
-    regular.focus();
-    await user.keyboard("{ArrowRight}");
-    expect(research).toHaveAttribute("aria-checked", "true");
-    expect(research).toHaveFocus();
-    expect(regular).toHaveAttribute("tabindex", "-1");
-    expect(within(selector).getByText(/多路查证：/)).toBeInTheDocument();
-    await user.keyboard("{ArrowLeft}");
-    expect(regular).toHaveAttribute("aria-checked", "true");
-    expect(regular).toHaveFocus();
-    expect(screen.getByText(/围绕《测试小说》提问/)).toBeInTheDocument();
+    expect(await screen.findByText(/围绕《测试小说》提问/)).toBeInTheDocument();
+    expect(screen.getByText(/边聊边翻原文/)).toBeInTheDocument();
+    expect(screen.queryByTestId("mode-selector")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("research-activity")).not.toBeInTheDocument();
   });
 
   it("ignores a create-session response after leaving and re-entering the same book", async () => {
@@ -376,24 +357,24 @@ describe("NovelApp navigation and mode selector", () => {
       .spyOn(api, "sendMessage")
       .mockResolvedValue({ accepted: true, sessionId: "C" });
     renderApp();
-    await screen.findByTestId("mode-selector");
+    await screen.findByText(/围绕《测试小说》提问/);
     await waitForComposerEnabled();
     await user.type(screen.getByLabelText("输入消息"), "离开前消息");
     await user.keyboard("{Enter}");
     await waitFor(() =>
       expect(createSpy).toHaveBeenCalledWith("", {
-        metadata: { bookId: TEST_BOOK_ID, mode: "regular" },
+        metadata: { bookId: TEST_BOOK_ID },
       }),
     );
     await user.click(screen.getByRole("button", { name: "返回书架" }));
     await user.click(await screen.findByRole("button", { name: "打开《测试小说》" }));
-    expect(await screen.findByTestId("mode-selector")).toBeInTheDocument();
+    expect(await screen.findByText(/围绕《测试小说》提问/)).toBeInTheDocument();
     await act(async () => {
       createDeferred.resolve(created);
       await Promise.resolve();
     });
     await waitFor(() => expect(localStorage.getItem(draftKey("C"))).toBe("离开前消息"));
-    expect(screen.getByTestId("mode-selector")).toBeInTheDocument();
+    expect(screen.queryByTestId("mode-selector")).not.toBeInTheDocument();
     expect(window.location.hash).not.toBe("#C");
     expect(sendSpy).not.toHaveBeenCalled();
     expect(localStorage.getItem(draftKey(`novel-new:${TEST_BOOK_ID}`))).toBeNull();

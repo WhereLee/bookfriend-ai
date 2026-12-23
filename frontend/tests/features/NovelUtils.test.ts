@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  NOVEL_MODE_LABEL,
   NOVEL_TOOL_LABELS,
   NOVEL_WELCOME_SUGGESTIONS,
   novelDocumentTitle,
-  novelSessionModeLabel,
   novelWelcomeDescription,
-  sessionModeOf,
 } from "@/features/novel/novelConfig";
 import {
   NOVEL_MAX_FILE_BYTES,
@@ -17,7 +14,6 @@ import {
   validateTxtFile,
   writeNovelBookToUrl,
 } from "@/features/novel/novelUtils";
-import { makeSessionSummary } from "../support/factories";
 
 describe("novel helpers", () => {
   it("validates txt files, derives default titles and formats bytes/counts", () => {
@@ -57,20 +53,13 @@ describe("novel helpers", () => {
     expect(readNovelBookFromUrl("book=book-2")).toBe("book-2");
   });
 
-  it("keeps novel mode/tool/welcome config in the feature", () => {
-    expect(NOVEL_MODE_LABEL).toEqual({ regular: "常规", research: "调研" });
-    expect([
-      sessionModeOf({ mode: "regular" }),
-      sessionModeOf({ mode: "research" }),
-      sessionModeOf({ mode: undefined }),
-    ]).toEqual(["regular", "research", "research"]);
-    expect(novelSessionModeLabel(makeSessionSummary({ mode: "regular" }))).toBe("常规");
+  it("keeps novel tool/welcome config in the feature", () => {
     expect(NOVEL_TOOL_LABELS.search_text).toBe("正在准备搜索原文");
     expect(NOVEL_TOOL_LABELS.read_chapter).toBe("正在准备读取章节");
-    expect(NOVEL_TOOL_LABELS.subagent).toBe("正在准备委派子代理");
+    expect(NOVEL_TOOL_LABELS.subagent).toBeUndefined();
     expect(NOVEL_WELCOME_SUGGESTIONS).toHaveLength(3);
-    expect(novelWelcomeDescription("测试书", "regular")).toContain("边聊边翻原文");
-    expect(novelWelcomeDescription("测试书", "research")).toContain("调研模式");
+    expect(novelWelcomeDescription("测试书")).toContain("边聊边翻原文");
+    expect(novelWelcomeDescription("测试书")).not.toContain("调研");
     expect([novelDocumentTitle("测试书"), novelDocumentTitle(null)]).toEqual([
       "《测试书》 · 书友",
       "书友",

@@ -1,6 +1,6 @@
 # 前端开发说明（`frontend/`）
 
-`bookfriend-ai` 本地单用户 harness 的网页工作台；当前产品形态是**书友**（书架 → 单本对话，常规/调研两种模式）。独立 React 19 + TypeScript + Vite 8 + Tailwind CSS 4 工程，构建产物写入 `src/bookfriend/local/web/` 并由 FastAPI 托管；运行时不依赖 Node、CDN、远程字体或旧 `bookfriend-web` 代码。产品/API 边界见根 [README](../README.md) 和 [docs/architecture.md](../docs/architecture.md)，数字策略见 [docs/harness-standards.md](../docs/harness-standards.md)，测试/构建规模与最近结果见 [docs/verification.md](../docs/verification.md)。
+`bookfriend-ai` 本地单用户 harness 的网页工作台；当前产品形态是**书友**（书架 → 单本对话，统一“边说边查”的连续阅读体验）。独立 React 19 + TypeScript + Vite 8 + Tailwind CSS 4 工程，构建产物写入 `src/bookfriend/local/web/` 并由 FastAPI 托管；运行时不依赖 Node、CDN、远程字体或旧 `bookfriend-web` 代码。产品/API 边界见根 [README](../README.md) 和 [docs/architecture.md](../docs/architecture.md)，数字策略见 [docs/harness-standards.md](../docs/harness-standards.md)，测试/构建规模与最近结果见 [docs/verification.md](../docs/verification.md)。
 
 ## 快速开始
 
@@ -49,12 +49,12 @@ frontend/
 │  │  ├─ client.ts            # 共享 apiRequest/fetch 核心、ApiError 归一、全部通用端点
 │  │  └─ novel.ts             # 书友类型与 API（复用 apiRequest；上传/书籍/规则）
 │  ├─ features/
-│  │  ├─ novel/               # 书友产品壳：NovelApp、novelConfig、novelUtils、NovelModeSelector、
-│  │  │                       # BookshelfPage、NovelUploadDialog、useNovelImport、NovelRulesDialog、ResearchActivity
+│  │  ├─ novel/               # 书友产品壳：NovelApp、novelConfig、novelUtils、
+│  │  │                       # BookshelfPage、NovelUploadDialog、useNovelImport、NovelRulesDialog
 │  │  ├─ workspace/           # 通用壳：Workspace + BootScreen；不 import novel，不硬编码书友文案
 │  │  ├─ thread/              # useThread、stream、threadReducer、Thread、StreamingMessage、MessageItem、
-│  │  │                       # InterruptedDraft、Composer、PendingInputsBar、Welcome、useStickToBottom
-│  │  ├─ sessions/            # Sidebar（含 MobileSidebar）、Topbar（由 props 配置模式/标签）
+│  │  │                       # InterruptedDraft、Composer、PendingInputsBar、Welcome、useStickToBottom、sessionExport
+│  │  ├─ sessions/            # Sidebar（含 MobileSidebar）、Topbar（由 props 配置标签/操作）
 │  │  └─ runtime/             # Inspector（通用 showSubagents/subagentsEnabled）与 SubagentDialog
 │  ├─ components/
 │  │  ├─ ui/                  # Radix 原语与通用 UI：Button/Badge/Dialog/AlertDialog(ConfirmDialog)/
@@ -74,9 +74,9 @@ frontend/
 ## 书友产品壳（`features/novel/`）
 
 - **路由**（`NovelApp.tsx`）：启动并行加载 `health`、`sessions`、`novel-books`；无路由参数时渲染 `BookshelfPage`。`?book=<id>` 打开该书及最近会话（无会话则草稿）。裸 `#<sessionId>`：有 `bookId` 且书存在 → 自动定位书并写入 `?book`；无 `bookId` 或关联书已移除 → 作为“旧会话”只读打开；未知会话 toast“未找到该会话”并安全回退。`hashchange` 监听浏览器前进/后退/手工修改；URL 用 `history.replaceState` 写入。
-- **旧会话只读**：书架“旧会话”分组列出无 `bookId`/关联书不存在的会话；可打开只读视图（禁用 Composer、隐藏模式选择器/ResearchActivity/审批/恢复输入、无子代理页签）并可删除。不删会话本身。
+- **旧会话只读**：书架“旧会话”分组列出无 `bookId`/关联书不存在的会话；可打开只读视图（禁用 Composer、隐藏审批/恢复输入、无子代理页签）并可删除。不删会话本身。
 - **书架/上传/规则**（`BookshelfPage`、`NovelUploadDialog`、`useNovelImport`、`NovelRulesDialog`）：上传 `.txt`（≤32 MiB）→ 若 `422 NEEDS_CHAPTER_FORMAT` 进入第二步“需要第一章标题写法”样例输入（成功才学习规则、入库、刷新书架）；规则弹窗展示内置规则与用户规则（仅用户规则可移除，失败保留并提示）；行尾「小说操作」可移除小说（确认弹窗；成功先自动剔除缓存行再刷新，刷新失败不复活旧行；不删会话）；书架有 skip link 与焦点迁移。
-- **对话与模式**：进入书后复用通用 `Workspace` 壳。草稿态显示 `NovelModeSelector`（radiogroup、方向键/Home/End、单一 Tab 停靠，默认 `regular`）；新会话按会话固定模式（`metadata:{bookId, mode}`），旧无 mode 会话按 `research`。`regular` 隐藏 ResearchActivity、子代理/任务工具；`research` 保留只读子代理记录与 `ResearchActivity`（研究进展栏，可折叠，点击打开 `SubagentDialog`）。`NovelApp` 还通过 props 向通用壳提供模式标签/欢迎文案/工具准备标题/建议（`novelConfig.ts`）。
+- **对话体验**：进入书后复用通用 `Workspace` 壳，统一为“边说边查、持续反馈”的单一阅读体验，不再提供常规/调研模式选择；新建会话只写入 `metadata:{bookId}`。书友会话固定 `subagentsEnabled=false`/`showSubagents=false`，隐藏子代理/任务工具与子代理页签（通用 harness 仍保留 subagent 能力与通用 UI 组件，但暂不接入书友 Agent）。`NovelApp` 通过 props 向通用壳提供欢迎文案、工具准备标题与建议（`novelConfig.ts`）。
 - **首条消息握手与导航守卫**：首次发送才 `POST /api/sessions`（懒创建，草稿保存在 `local-harness:draft:novel-new:<bookId>`）。创建后 `pendingSend` 等待该会话 SSE 连接 `live` 且 snapshot 就绪后再 `POST /messages`；3s 未就绪由 `fallbackTimerRef` 单飞回退发送。`navigationEpochRef` 在离开/返回书架/切换会话时递增并清定时器：创建中或等待握手时导航离开，不劫持新导航，发送文本写回目标会话草稿（若原草稿仍是刚发文本才清空）；发送失败同样恢复原草稿并显示错误 toast。
 - **模型切换**：输入框底部 `ModelSelect`（参考 dsh composer 模型 seat / opencode 可搜索模型列表）展示当前模型并打开按供应商分组的菜单（路由 >3 时搜索，当前项选中标记，运行中/切换中禁用）；点击调用 `api.selectModel` 后更新 `["health"]` 并 toast，失败显示错误码/可重试/HTTP 状态与操作建议。Inspector「模型与路由」只读展示路由与能力，不再作为切换入口。
 - **导出与错误指引**：顶栏更多菜单提供「导出会话 Markdown / JSON」，由 `features/thread/sessionExport.ts` 按 `nextBefore` 游标加载全部历史（去重合并 presentations，最多 10000 页），Markdown 复用 `projectThreadMessages` 过滤 context 源消息并输出用户/助手消息、工具摘要、思考过程 `<details>`、中断草稿与可读引用（`NovelApp` 注入章标题+行号标签，失败/旧会话回退 `第 N 节 · 第 X–Y 行`），文件通过 `lib/download.ts` 本地下载；不修改会话。所有错误详情统一走 `lib/errorGuidance.ts`（错误码/可重试/HTTP 状态/具体处理建议，如 `.env` 模型键、上传上限、恢复输入、审批失效）。
@@ -115,15 +115,15 @@ frontend/
 ## 可访问性
 
 - 地标：`aside` 侧栏、`header.topbar`、`main#conversation-region` / `main#bookshelf-main`、`nav[aria-label="会话列表"]`、`role="log"` 消息区；对话与书架首元素为 skip link（“跳到对话内容/跳到书架内容”，不改 hash）。
-- 键盘：`Ctrl/Cmd+K` 聚焦会话搜索（Esc 清空；移动端打开唯一搜索）；`Composer` IME 安全 Enter；Radix 对话框/AlertDialog/DropdownMenu/Tabs 提供焦点陷阱、Escape、方向键与焦点恢复；模式选择器 radiogroup 支持方向键/Home/End 与 roving tabIndex；所有交互可 Tab 到达，`focus-visible` 清晰。
+- 键盘：`Ctrl/Cmd+K` 聚焦会话搜索（Esc 清空；移动端打开唯一搜索）；`Composer` IME 安全 Enter；Radix 对话框/AlertDialog/DropdownMenu/Tabs 提供焦点陷阱、Escape、方向键与焦点恢复；所有交互可 Tab 到达，`focus-visible` 清晰。
 - 语义：动态状态（待恢复/等待审批/生成中/后台运行/压缩中/模型未配置/断线）使用 `role="status"`/live 区域，空闲不渲染常驻 live；审批区有 sr-only 计数播报；上下文进度条 `role="progressbar"` + `aria-valuenow`；ToolCard/ReasoningBlock/路由按钮使用 `aria-expanded`/`aria-controls`/`aria-pressed`。
 - 对比度：两套主题按 WCAG AA 验证；状态不依赖颜色单独表达；`prefers-reduced-motion` 关闭脉冲/旋转/过渡。
-- E2E axe：`@axe-core/playwright` 扫 `wcag2a` + `wcag2aa`，要求 serious/critical = 0；覆盖 `quality.spec.ts`（含浅深主题/移动端/Inspector/审批/长标题等）、`shell.spec.ts`（书架/欢迎/移除确认框/旧会话只读）、`novel-mode.spec.ts`（调研选择器/Inspector 子代理页签）。本地 Chrome/Firefox/WebKit 桌面与 390×844 视口通过；真实移动设备、更多视口与 `prefers-color-scheme` 初始浅色未逐项覆盖。扫描次数与最近结果见 `docs/verification.md`。
+- E2E axe：`@axe-core/playwright` 扫 `wcag2a` + `wcag2aa`，要求 serious/critical = 0；覆盖 `quality.spec.ts`（含浅深主题/移动端/Inspector/审批/长标题等）、`shell.spec.ts`（书架/欢迎/移除确认框/旧会话只读）、`novel-reading.spec.ts`（单一阅读体验/无模式切换/刷新持久化）。本地 Chrome/Firefox/WebKit 桌面与 390×844 视口通过；真实移动设备、更多视口与 `prefers-color-scheme` 初始浅色未逐项覆盖。扫描次数与最近结果见 `docs/verification.md`。
 
 ## 测试策略
 
-- **Vitest**（`frontend/tests/`，`*.test.{ts,tsx}` 测试文件 + `setup.ts` + `support/{app.tsx,factories.ts,fixtures.ts}`）：流协议/事件效果、reducer 双水位/迟到帧/审批/live reasoning/live tools、历史分页合并/刷新保留旧页/compaction 重置/`loadEarlier`（`threadPagingReducer.test.ts`、`ThreadPaging.test.tsx`）、API 共享核心与错误归一（含模型切换、novel 413/422/网络/abort/prompt）、`features/novel/novelUtils` 校验/标题/格式化/URL、`messageWindow`/`visibleInterruptedDraft`、会话状态/禁用原因矩阵、Markdown 安全、ToolViews、审批区、Composer、Sidebar/Topbar/Inspector/Thread、AppFlows（3s 回退、导航清理、草稿保护、首条握手等）、`NovelImport`（上传/兜底/规则/移除小说/旧会话/书架）、`NovelApp`（路由/深链/旧会话只读/删除/旧会话分组/书库失败深链/radiogroup/导航 epoch/模型切换）、`ResearchActivity`。
-- **Playwright E2E**（`frontend/e2e/`，`*.spec.ts`）：`interaction.spec.ts`（审批允许/拒绝+续答、慢流中断保留并续聊、发送失败保留草稿重试+思考过程展开/折叠）、`novel-mode.spec.ts`（默认常规、调研选择器、刷新持久化、子代理页签 axe）、`quality.spec.ts`（浅深主题、长标题、移动端、界面基调、模型路由切换、多处 axe）、`shell.spec.ts`（自定义格式学习/复用/规则移除/移除小说确认框 axe/旧会话只读/有书深链/移动端）、`tool-progress.spec.ts`（工具参数生成中准备行→正式工具卡）。
+- **Vitest**（`frontend/tests/`，`*.test.{ts,tsx}` 测试文件 + `setup.ts` + `support/{app.tsx,factories.ts,fixtures.ts}`）：流协议/事件效果、reducer 双水位/迟到帧/审批/live reasoning/live tools、历史分页合并/刷新保留旧页/compaction 重置/`loadEarlier`（`threadPagingReducer.test.ts`、`ThreadPaging.test.tsx`）、API 共享核心与错误归一（含模型切换、novel 413/422/网络/abort/prompt）、`features/novel/novelUtils` 校验/标题/格式化/URL、`messageWindow`/`visibleInterruptedDraft`、会话状态/禁用原因矩阵、Markdown 安全、ToolViews、审批区、Composer、Sidebar/Topbar/Inspector/Thread、AppFlows（3s 回退、导航清理、草稿保护、首条握手等）、`NovelImport`（上传/兜底/规则/移除小说/旧会话/书架）、`NovelApp`（路由/深链/旧会话只读/删除/旧会话分组/书库失败深链/单一阅读欢迎/导航 epoch/模型切换）。
+- **Playwright E2E**（`frontend/e2e/`，`*.spec.ts`）：`interaction.spec.ts`（审批允许/拒绝+续答、慢流中断保留并续聊、发送失败保留草稿重试+思考过程展开/折叠）、`novel-reading.spec.ts`（单一阅读体验、无模式切换、刷新持久化）、`quality.spec.ts`（浅深主题、长标题、移动端、界面基调、模型路由切换、多处 axe）、`shell.spec.ts`（自定义格式学习/复用/规则移除/移除小说确认框 axe/旧会话只读/有书深链/移动端）、`tool-progress.spec.ts`（工具参数生成中准备行→正式工具卡）。
 - **fixture**（`e2e/fixture_server.py`）：真实 FastAPI + `LocalRuntime` + SSE + `build_novel_feature`（共享 `NovelLibrary`）+ 脚本化 `FixtureAdapter`（providers `fixture`/`fixture-alt`）与 `save_note` 非只读 fixture 工具；触发词覆盖 Markdown/思考过程/慢流取消/子代理/慢速 `search_text` 参数/审批；`FailFirstSend` 包装首个含“请模拟发送失败”的 `POST .../messages` 返回 500 信封。`playwright.config.ts` 单 worker、`retries` CI=1、45s 超时、`E2E_PORT` 默认 8231、`reuseExistingServer:false`、固定 `E2E_DATA_DIR`（默认 `%TEMP%\bookfriend-e2e-data`，basename 以 `bookfriend-e2e-` 开头时启动前清旧/正常退出/global-teardown 兜底清理；不写仓库/`.env`/`data/`）。
 
 当前测试数/运行时间/构建产物大小只在 [docs/verification.md](../docs/verification.md) 记录。新增用例后请更新该快照；不要在其他文档重复硬编码计数。

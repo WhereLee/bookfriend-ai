@@ -316,7 +316,6 @@ def test_run_case_records_answer_tools_citations_and_summary(tmp_path: Path) -> 
             corpus,
             CASE,
             book_id=book["id"],
-            mode="regular",
             timeout_s=5.0,
             poll_s=0.02,
         )
@@ -371,7 +370,6 @@ def test_rescore_run_rebuilds_metrics_from_stored_answer(tmp_path: Path) -> None
             "charCount": book["charCount"],
         },
         "config": {
-            "mode": "regular",
             "provider": "p",
             "model": "m",
             "fallbackProvider": None,

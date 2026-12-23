@@ -7,13 +7,6 @@ from ..harness.tools import ToolRegistry
 from ..local.errors import LocalError, LocalValidationError
 from ..novel.errors import NovelError
 from ..novel.service import NovelLibrary
-from .mode import (
-    DEFAULT_NOVEL_MODE,
-    NOVEL_MODE_METADATA_KEY,
-    NOVEL_MODE_REGULAR,
-    metadata_novel_mode,
-    normalize_novel_mode,
-)
 
 NOVEL_BOOK_METADATA_KEY = "bookId"
 NOVEL_TOOL_NAMES = (
@@ -22,7 +15,7 @@ NOVEL_TOOL_NAMES = (
     "read_chapter",
     "search_text",
 )
-REGULAR_HIDDEN_TOOL_NAMES = frozenset(
+NOVEL_HIDDEN_TOOL_NAMES = frozenset(
     {
         "subagent",
         "send_message",
@@ -69,28 +62,16 @@ class NovelSessionPolicy:
                 result.pop(NOVEL_BOOK_METADATA_KEY, None)
         else:
             result.pop(NOVEL_BOOK_METADATA_KEY, None)
-        raw_mode = result.get(NOVEL_MODE_METADATA_KEY)
-        mode = DEFAULT_NOVEL_MODE
-        if raw_mode is not None:
-            if not isinstance(raw_mode, str):
-                raise LocalValidationError("mode must be regular or research")
-            if raw_mode.strip():
-                normalized = normalize_novel_mode(raw_mode)
-                if normalized is None:
-                    raise LocalValidationError("mode must be regular or research")
-                mode = normalized
-        result[NOVEL_MODE_METADATA_KEY] = mode
+        result.pop("mode", None)
         return result
 
     def tool_filter(self, header: SessionHeader) -> tuple[str, ...] | None:
-        if metadata_novel_mode(getattr(header, "metadata", None)) != NOVEL_MODE_REGULAR:
-            return None
         if self._tools is None:
             return NOVEL_TOOL_NAMES
         return tuple(
             tool.name
             for tool in self._tools.get_all()
-            if tool.name not in REGULAR_HIDDEN_TOOL_NAMES
+            if tool.name not in NOVEL_HIDDEN_TOOL_NAMES
         )
 
     def view_fields(self, header: SessionHeader) -> Mapping[str, Any]:
@@ -100,15 +81,12 @@ class NovelSessionPolicy:
             raw = metadata.get(NOVEL_BOOK_METADATA_KEY)
             if isinstance(raw, str) and raw.strip():
                 book_id = raw.strip()
-        return {
-            "bookId": book_id,
-            "mode": metadata_novel_mode(metadata),
-        }
+        return {"bookId": book_id}
 
 
 __all__ = [
     "NOVEL_BOOK_METADATA_KEY",
+    "NOVEL_HIDDEN_TOOL_NAMES",
     "NOVEL_TOOL_NAMES",
     "NovelSessionPolicy",
-    "REGULAR_HIDDEN_TOOL_NAMES",
 ]

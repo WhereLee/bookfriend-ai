@@ -18,12 +18,7 @@ def build_novel_feature(settings: LocalSettings) -> LocalFeature:
     policy = NovelSessionPolicy(library)
     return LocalFeature(
         name="novel",
-        domains=(
-            create_novel_domain(
-                library,
-                orchestration_enabled=settings.subagents_enabled,
-            ),
-        ),
+        domains=(create_novel_domain(library),),
         routers=(create_novel_router(library),),
         body_limit_overrides={UPLOAD_PATH: UPLOAD_BODY_LIMIT_BYTES},
         session_policy=policy,

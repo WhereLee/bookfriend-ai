@@ -1,16 +1,12 @@
 import { ApiError, apiRequest, isAbortError, type ApiRequestOptions } from "./client";
 import type { SessionSummary, SessionView } from "./types";
 
-export type NovelSessionMode = "regular" | "research";
-
 export interface NovelSessionSummary extends SessionSummary {
   bookId?: string | null;
-  mode?: NovelSessionMode;
 }
 
 export interface NovelSessionView extends SessionView {
   bookId?: string | null;
-  mode?: NovelSessionMode;
 }
 
 export interface NovelBook {

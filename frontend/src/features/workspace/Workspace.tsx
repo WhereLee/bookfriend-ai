@@ -45,7 +45,6 @@ export interface WorkspaceProps {
   sessionsLoading: boolean;
   sessionsError: string | null;
   activeSessionId: string | null;
-  sessionModeLabel?: (session: SessionSummary) => string | null;
   onSelectSession: (sessionId: string) => void;
   onNewChat: () => void;
   onRefreshSessions: () => void;
@@ -66,12 +65,11 @@ export interface WorkspaceProps {
   pendingSend: boolean;
   scrollRequest: number;
 
-  modeLabel?: string | null;
   subagentsEnabled?: boolean;
   showSubagents?: boolean;
   subagentParentSessionId?: string | null;
-  subagentTarget: string | null;
-  onSubagentTargetChange: (childId: string | null) => void;
+  subagentTarget?: string | null;
+  onSubagentTargetChange?: (childId: string | null) => void;
 
   threadKey?: string;
   welcomeHeading?: string;
@@ -102,7 +100,6 @@ export function Workspace({
   sessionsLoading,
   sessionsError,
   activeSessionId,
-  sessionModeLabel,
   onSelectSession,
   onNewChat,
   onRefreshSessions,
@@ -120,11 +117,10 @@ export function Workspace({
   sending,
   pendingSend,
   scrollRequest,
-  modeLabel,
   subagentsEnabled = true,
   showSubagents = true,
   subagentParentSessionId = null,
-  subagentTarget,
+  subagentTarget = null,
   onSubagentTargetChange,
   threadKey,
   welcomeHeading,
@@ -405,7 +401,6 @@ export function Workspace({
     },
     onOpenInspector: () => openInspector("overview"),
     onRefreshSessions,
-    sessionModeLabel,
   };
 
   return (
@@ -436,7 +431,6 @@ export function Workspace({
           <Topbar
             sessionId={activeSessionId}
             view={view}
-            modeLabel={modeLabel}
             subagentsEnabled={subagentsEnabled}
             readOnly={readOnly}
             sessionTitle={sessionTitle}
@@ -545,7 +539,7 @@ export function Workspace({
           activeTab={inspectorTab}
           onTabChange={setInspectorTab}
           onClose={() => setInspectorOpen(false)}
-          onOpenSubagent={(childId) => onSubagentTargetChange(childId)}
+          onOpenSubagent={(childId) => onSubagentTargetChange?.(childId)}
           onKillJob={controller.killJob}
           jobBusyIds={controller.jobBusyIds}
         />
@@ -553,7 +547,7 @@ export function Workspace({
         <SubagentDialog
           parentSessionId={subagentParentSessionId}
           childId={subagentTarget}
-          onClose={() => onSubagentTargetChange(null)}
+          onClose={() => onSubagentTargetChange?.(null)}
         />
 
         <ConfirmDialog

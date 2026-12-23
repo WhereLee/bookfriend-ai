@@ -32,7 +32,7 @@ describe("api client", () => {
     await api.compact("s 1");
     await api.getSubagent("s 1", "c/1");
     await api.deleteSession("s 1");
-    await api.createSession("", { metadata: { bookId: "book 1", mode: "research" } });
+    await api.createSession("", { metadata: { bookId: "book 1" } });
     await api.selectModel({ provider: "q", model: "m2", protocol: "chat_completions" });
     const calls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>;
     expect(calls[0]?.[0]).toBe("/api/sessions/s%201/approvals/apr%2Fx");
@@ -44,7 +44,7 @@ describe("api client", () => {
     expect(calls[4]?.[0]).toBe("/api/sessions");
     expect(JSON.parse(String(calls[4]?.[1].body))).toEqual({
       title: "",
-      metadata: { bookId: "book 1", mode: "research" },
+      metadata: { bookId: "book 1" },
     });
     expect(calls[5]?.[0]).toBe("/api/model");
     expect(calls[5]?.[1]).toMatchObject({

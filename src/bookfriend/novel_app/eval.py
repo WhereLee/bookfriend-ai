@@ -762,7 +762,6 @@ def run_case(
     case: Mapping[str, Any],
     *,
     book_id: str,
-    mode: str,
     timeout_s: float,
     poll_s: float = 0.2,
 ) -> dict[str, Any]:
@@ -774,7 +773,7 @@ def run_case(
     try:
         created = runtime.create_session(
             title=f"eval {case['id']}",
-            metadata={"mode": mode, "bookId": book_id},
+            metadata={"bookId": book_id},
         )
         session_id = created["id"]
         before_event_count = int(created.get("eventCount", 0))
@@ -826,7 +825,6 @@ def execute_cases(
     cases: Sequence[Mapping[str, Any]],
     *,
     book_id: str,
-    mode: str,
     timeout_s: float,
     on_case: Callable[[dict[str, Any]], None] | None = None,
     poll_s: float = 0.2,
@@ -838,7 +836,6 @@ def execute_cases(
             corpus,
             case,
             book_id=book_id,
-            mode=mode,
             timeout_s=timeout_s,
             poll_s=poll_s,
         )
@@ -1066,7 +1063,6 @@ def _format_report(
     model: str,
     fallback_provider: str | None,
     fallback_model: str | None,
-    mode: str,
     summary: Mapping[str, Any],
     results: Sequence[Mapping[str, Any]],
 ) -> str:
@@ -1078,7 +1074,7 @@ def _format_report(
         "",
         f"- 书：《{book.get('title') or book.get('id')}》（`{book.get('id')}`，" 
         f"{book.get('chapterCount')} 节 / {book.get('charCount')} 字）",
-        f"- 模式：`{mode}`；模型：`{route}`；核验器 v{VERIFIER_VERSION}",
+        f"- 模型：`{route}`；核验器 v{VERIFIER_VERSION}",
         "- 指标口径见 `docs/novel-eval-plan.md`；本报告为本地原始产物，未入库。",
         "",
         "## 汇总",
@@ -1135,7 +1131,6 @@ def _write_outputs(
     model: str,
     fallback_provider: str | None,
     fallback_model: str | None,
-    mode: str,
     results: Sequence[Mapping[str, Any]],
     summary: Mapping[str, Any],
 ) -> tuple[Path, Path]:
@@ -1152,7 +1147,6 @@ def _write_outputs(
             "charCount": book.get("charCount"),
         },
         "config": {
-            "mode": mode,
             "provider": provider,
             "model": model,
             "fallbackProvider": fallback_provider,
@@ -1175,7 +1169,6 @@ def _write_outputs(
             model=model,
             fallback_provider=fallback_provider,
             fallback_model=fallback_model,
-            mode=mode,
             summary=summary,
             results=results,
         ),
@@ -1221,7 +1214,6 @@ def rescore_run(
             model=config.get("model") or "",
             fallback_provider=config.get("fallbackProvider"),
             fallback_model=config.get("fallbackModel"),
-            mode=config.get("mode") or "",
             summary=summary,
             results=rescored,
         ),
@@ -1288,7 +1280,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="configured model route to use: provider/model[/protocol]",
     )
-    parser.add_argument("--mode", default="regular", choices=("regular", "research"))
     parser.add_argument("--timeout", type=float, default=240.0, help="per-case timeout seconds")
     parser.add_argument("--run-dir", default=None)
     parser.add_argument("--ids", default=None, help="comma-separated case ids")
@@ -1366,7 +1357,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         active, fallback_route = active_route_details(runtime, run_settings)
         print(
             f"run {run_id}: {len(selected)} case(s) -> {run_dir} "
-            f"[{args.mode}] route={active.provider}/{active.model}",
+            f"route={active.provider}/{active.model}",
             flush=True,
         )
         results = execute_cases(
@@ -1374,7 +1365,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             corpus,
             selected,
             book_id=args.book_id,
-            mode=args.mode,
             timeout_s=args.timeout,
             on_case=_print_progress,
         )
@@ -1387,7 +1377,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             model=active.model,
             fallback_provider=fallback_route.provider if fallback_route else None,
             fallback_model=fallback_route.model if fallback_route else None,
-            mode=args.mode,
             results=results,
             summary=summary,
         )

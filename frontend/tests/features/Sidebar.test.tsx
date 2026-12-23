@@ -34,7 +34,6 @@ function baseProps(overrides: Partial<SidebarProps> = {}): SidebarProps {
     onCopySessionId: vi.fn(),
     onOpenInspector: vi.fn(),
     onRefreshSessions: vi.fn(),
-    sessionModeLabel: () => "调研",
     ...overrides,
   };
 }
@@ -48,7 +47,7 @@ describe("Sidebar", () => {
     const { props } = renderSidebar();
     const todayButton = screen.getByRole("button", { name: /^今天的会话/ });
     expect(todayButton).toHaveAttribute("aria-current", "page");
-    expect(within(todayButton).getByText("调研")).toBeInTheDocument();
+    expect(within(todayButton).queryByText("调研")).toBeNull();
     expect(within(todayButton).queryByText(/事件/)).toBeNull();
     await user.click(screen.getByRole("button", { name: /^昨天的会话/ }));
     expect(props.onSelectSession).toHaveBeenCalledWith("s-yesterday");

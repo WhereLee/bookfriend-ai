@@ -414,15 +414,15 @@ describe("F3 mobile Ctrl+K and unique search id", () => {
   });
 });
 
-describe("book-first workspace session modes", () => {
-  it("does not offer draft-only mode switches on an existing empty session", async () => {
+describe("book-first workspace welcome", () => {
+  it("shows the single reading welcome on an existing book session", async () => {
     mockAppApi();
     MockEventSource.autoOpen = true;
     renderApp();
     await screen.findByRole("heading", { name: "会话 A" });
     const welcome = await screen.findByTestId("welcome");
     expect(screen.queryByTestId("mode-selector")).not.toBeInTheDocument();
-    expect(welcome).toHaveTextContent("调研模式");
-    expect(welcome).not.toHaveTextContent("边聊边翻原文");
+    expect(welcome).toHaveTextContent("边聊边翻原文");
+    expect(welcome).not.toHaveTextContent("调研");
   });
 });

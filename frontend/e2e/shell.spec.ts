@@ -38,13 +38,9 @@ test.describe("壳层与旧会话", () => {
     await page.getByRole("button", { name: "打开《自定义格式测试》" }).click();
     await expect(page.locator("main#conversation-region")).toBeVisible();
     await expect(page.getByTestId("welcome")).toBeVisible();
+    await expect(page.getByRole("radiogroup", { name: "讨论模式" })).toHaveCount(0);
+    await expect(page.getByTestId("research-activity")).toHaveCount(0);
     await expectNoSeriousAxe(page);
-
-    const regular = page.getByRole("radio", { name: /常规/ });
-    await regular.focus();
-    await regular.press("ArrowRight");
-    await expect(page.getByRole("radio", { name: /调研/ })).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("mode-selector").getByRole("radio")).toHaveCount(2);
 
     await page.getByRole("button", { name: "返回书架" }).click();
     await expect(page.locator("#bookshelf-main")).toBeVisible();
@@ -104,7 +100,7 @@ test.describe("壳层与旧会话", () => {
     const bookSessionResponse = await request.post("/api/sessions", {
       data: {
         title: "书内深链",
-        metadata: { bookId, mode: "research" },
+        metadata: { bookId },
       },
     });
     expect(bookSessionResponse.ok()).toBe(true);
@@ -113,14 +109,14 @@ test.describe("壳层与旧会话", () => {
     await page.goto(`/#${bookSessionId}`);
     await expect(page.locator("main#conversation-region")).toBeVisible();
     await expect.poll(() => new URL(page.url()).searchParams.get("book")).toBe(bookId);
-    await expect(page.locator(".topbar")).toContainText("调研");
-    await expect(page.getByTestId("mode-selector")).toHaveCount(0);
+    await expect(page.locator(".topbar")).not.toContainText("调研");
+    await expect(page.getByRole("radiogroup", { name: "讨论模式" })).toHaveCount(0);
 
     await page.goto(`/#${legacyId}`);
     await expect(page.locator("main#conversation-region")).toBeVisible();
     await expect(page.locator("aside.sidebar-canvas")).toContainText("旧会话");
     await expect(page.locator("#composer-input")).toBeDisabled();
-    await expect(page.getByTestId("mode-selector")).toHaveCount(0);
+    await expect(page.getByRole("radiogroup", { name: "讨论模式" })).toHaveCount(0);
     await expect(page.getByTestId("research-activity")).toHaveCount(0);
     await expectNoSeriousAxe(page);
 

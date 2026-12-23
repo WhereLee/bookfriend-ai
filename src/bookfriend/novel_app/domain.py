@@ -16,7 +16,6 @@ from ..novel.errors import NovelError
 from ..novel.search import DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT
 from ..novel.service import NovelLibrary
 from ..novel.store import MAX_AUTHOR_CHARS, MAX_TITLE_CHARS
-from .mode import NOVEL_MODE_RESEARCH, session_novel_mode
 from .policy import NOVEL_BOOK_METADATA_KEY
 
 DEFAULT_CHAPTER_PAGE_LIMIT = 200
@@ -49,82 +48,15 @@ NOVEL_BASE_GUIDANCE = (
     "请用 start_line/end_line 分段读取，不要臆测被省略的正文。"
 )
 
-NOVEL_ORCHESTRATION_GUIDANCE = (
-    "复杂问题的编排（主 agent 统筹子代理）：\n"
-    "- 遇到需要跨章节查证、比较多个对象或线索、评价或开放讨论的问题，"
-    "不要只凭第一轮印象直接作答。先辨题、拆出衡量维度与候选范围，"
-    "再按需使用 subagent 派子代理并行或接力调查。\n"
-    "- 子代理会自动继承当前绑定的小说，可自行使用 search_text/list_chapters/read_chapter 读原文。"
-    "给子代理的任务要具体且聚焦：查哪个人物、线索、维度或反方问题，"
-    "提醒它先用 search_text 定位、再按需 read_chapter 相关行段，避免无目的逐章通读；"
-    "要求返回可定位证据（章节号、行号、原文或准确转述），"
-    "并区分文本明示、合理推断、评价与不确定处。不要把未经核实的结论当成事实塞给子代理。"
-    "可同时派出多个子代理；后续追问可用 send_message 发给已有子代理接力；"
-    "用 list_agents 查看子代理状态，用 interrupt_agent 停止跑偏的子代理。\n"
-    "- subagent 会立即返回名称，子代理完成后系统会把结果通知你。"
-    "不要忙等或反复轮询：先做能并行的其他工作，或结束当前回合等待通知。"
-    "收到结果后汇总、去重、对照标准，找出缺口、冲突、反例和被忽略的候选，"
-    "再决定是否派下一批（换方向、反驳、补查或重新定义衡量标准）。"
-    "若子代理因内容过滤或错误中止，可拆小任务重试、换中性问法，或自己用工具补齐该部分；"
-    "不要静默丢掉这个维度。\n"
-    "- 不要在尚未调用工具时只输出一句“我将派子代理/我先查证”之类的计划就结束回合："
-    "这类话不是回答。要派子代理，必须在同一回合实际调用 subagent；"
-    "如果不需要或无法派子代理，就直接调用 search_text/list_chapters/read_chapter "
-    "自己查证并给出回答。只有在子代理已经实际派出并仍在运行时，才可以结束回合等待通知；"
-    "等待期间可以只简短说明进展，但绝不能把计划当作最终回答交付。\n"
-    "- 持续迭代直到回答质量足够；不设固定轮次、字数或子代理数量上限，"
-    "由你根据边际收益判断是否继续。质量足够的标准：真正回答了问题；衡量标准清晰；"
-    "主要候选或方面得到公平覆盖；关键判断有文本依据；区分明示、推断与评价；"
-    "考虑了反方与替代解释；没有编造和书外内容；读起来像书友在认真讨论。\n"
-    "- 在相关子代理仍在运行、证据版图未齐时，不要连续输出多段最终回答；"
-    "等待期间只做简短进展说明或继续等待。等主要子代理结束、缺口补齐、质量闸门通过后，"
-    "再一次性梳理出完整回答交付给用户。\n"
-    "- 最终由你亲自梳理成面向用户的回答：子代理提供素材和证据，"
-    "你负责取舍、重组、串联逻辑和表达；不要把子代理原始输出直接拼接或丢给用户，"
-    "也不要只输出核验报告。若某处文本未交代或证据不足，明确说明，不强行下结论。"
-)
-
-NOVEL_BRIEF_DELEGATION_GUIDANCE = (
-    "委派效率（减少无效等待）：\n"
-    "- 子代理会自动继承当前绑定的小说、书友准则与共享上下文。给 subagent 的 prompt 保持简短聚焦："
-    "只写本次查证目标、范围、需要返回的证据或输出格式；"
-    "不要重复小说背景、书友准则或完整用户问题。\n"
-    "- 需要派子代理时直接实际调用 subagent，不要先输出“我先拆成几条线并行查证”之类的说明再等待；"
-    "可以等工具调用发出后再简短说明进展。"
-)
-
-NOVEL_RESEARCH_MODE_INTRO = (
-    "当前为调研模式：由你统筹子代理完成跨章节、多线索查证，最后由你亲自梳理回答。"
-)
-
-NOVEL_REGULAR_GUIDANCE = (
-    "常规讨论模式（边说边查）：\n"
-    "- 你直接和读者讨论这本书，自己使用 search_text/list_chapters/read_chapter 查证；"
-    "本会话不使用子代理，也不要等待子代理。\n"
+NOVEL_READING_GUIDANCE = (
+    "阅读讨论方式（边说边查）：\n"
+    "- 你直接和读者讨论这本书，自己使用 search_text/list_chapters/read_chapter 查证。\n"
     "- 像陪读者一起翻书：先说明你在核对什么，或给出标明尚未核实的初步理解，"
     "随后在同一回合直接调用工具查原文；每查到一处证据，就把确认、修正或新增的判断说出来，"
     "再决定是否继续查。不要把查证全藏在一大段沉默之后，也不要只输出计划或承诺就结束回合。\n"
     "- 初步判断要随查证推进：核对后明确确认或修正，不能把未核实的猜测当成事实。\n"
     "- 继续遵守书友准则：事实、推断和评价给出章节号/行号依据；"
     "区分文本明示、合理推断、评价；不编造原文或章节；文本没交代就直说。"
-)
-
-NOVEL_SUBAGENT_GUIDANCE = (
-    "你是“书友”的子代理（调研员/探索者），只负责完成主代理交给你的调查任务，"
-    "不承担最终面向用户的回答。\n"
-    "- 用 search_text/list_chapters/read_chapter 阅读切章原文；"
-    "不要在线搜索，不要引入书外内容或跨本内容。\n"
-    "- 先用 search_text 定位相关章节与行段，再用 read_chapter 精读；"
-    "避免无目的逐章通读。证据足够回答主代理的问题就及时汇总返回，"
-    "不要无限扩展无关细节。\n"
-    "- 返回结构化、可定位的证据：章节号、行号、原文或准确转述；"
-    "区分文本明示、合理推断、评价；说明它支持或削弱哪个判断，"
-    "以及不确定或没找到的地方。\n"
-    "- 只围绕主代理交给你的任务调查；发现重要意外线索可简要报告，"
-    "但不要偏到无关内容。不要编造原文、章节或动机；没找到就明确说没找到。\n"
-    "- 不要只回复一句“我接下来会查证/准备阅读”之类的计划或承诺就结束回合；"
-    "完成调查后直接返回证据与结论。\n"
-    "- 通常不需要再派生下级代理，专注于把任务查清楚并汇报。"
 )
 
 _BOOK_SCHEMA: Mapping[str, Any] = {
@@ -388,23 +320,10 @@ def _single_line(value: object, limit: int) -> str:
     return " ".join(cleaned.split())[:limit]
 
 
-def _is_subagent_session(session: Any) -> bool:
-    header = getattr(session, "header", None)
-    if getattr(header, "origin", None) == "subagent":
-        return True
-    depth = getattr(header, "delegation_depth", 0)
-    return isinstance(depth, int) and not isinstance(depth, bool) and depth > 0
-
-
-def _novel_context(
-    library: NovelLibrary,
-    *,
-    orchestration_enabled: bool = True,
-) -> Callable[[AssembleContext], str]:
+def _novel_context(library: NovelLibrary) -> Callable[[AssembleContext], str]:
     def render(assembly: AssembleContext) -> str:
         session = assembly.session
         book_id = _book_id_from_session(session)
-        is_subagent = _is_subagent_session(session)
         if not book_id:
             prefix = (
                 "当前会话未绑定小说；如果用户要讨论某本已导入的小说，"
@@ -423,27 +342,15 @@ def _novel_context(
                     f"book_id={book['id']}），共 {book['chapterCount']} 章、"
                     f"{book['charCount']} 字。调用小说工具时省略 book_id 即默认使用这本书。"
                 )
-        mode = session_novel_mode(getattr(session, "header", None))
-        if is_subagent:
-            return f"{prefix}\n\n{NOVEL_BASE_GUIDANCE}\n\n{NOVEL_SUBAGENT_GUIDANCE}"
         heading = "你是“书友”：面对单本小说、和已经读完这本书的读者一起把问题想清楚的讨论伙伴。"
-        parts = [prefix, heading, NOVEL_BASE_GUIDANCE]
-        if mode == NOVEL_MODE_RESEARCH and orchestration_enabled:
-            parts.append(NOVEL_RESEARCH_MODE_INTRO)
-            parts.append(NOVEL_ORCHESTRATION_GUIDANCE)
-            parts.append(NOVEL_BRIEF_DELEGATION_GUIDANCE)
-        else:
-            parts.append(NOVEL_REGULAR_GUIDANCE)
-        return "\n\n".join(parts)
+        return "\n\n".join(
+            [prefix, heading, NOVEL_BASE_GUIDANCE, NOVEL_READING_GUIDANCE]
+        )
 
     return render
 
 
-def create_novel_domain(
-    library: NovelLibrary,
-    *,
-    orchestration_enabled: bool = True,
-) -> DomainPack:
+def create_novel_domain(library: NovelLibrary) -> DomainPack:
     def list_books_execute(_args: Mapping[str, Any], context: Any) -> dict[str, Any]:
         bound = _bound_book_id(context) or ""
         books = _typed(library.list_books)
@@ -816,10 +723,7 @@ def create_novel_domain(
             PromptContext(
                 name="novel-domain",
                 order=20,
-                text=_novel_context(
-                    library,
-                    orchestration_enabled=orchestration_enabled,
-                ),
+                text=_novel_context(library),
                 interpolate=False,
             ),
         ),
@@ -831,10 +735,6 @@ __all__ = [
     "MAX_CHAPTER_PAGE_LIMIT",
     "NOVEL_BASE_GUIDANCE",
     "NOVEL_BOOK_METADATA_KEY",
-    "NOVEL_BRIEF_DELEGATION_GUIDANCE",
-    "NOVEL_ORCHESTRATION_GUIDANCE",
-    "NOVEL_REGULAR_GUIDANCE",
-    "NOVEL_RESEARCH_MODE_INTRO",
-    "NOVEL_SUBAGENT_GUIDANCE",
+    "NOVEL_READING_GUIDANCE",
     "create_novel_domain",
 ]

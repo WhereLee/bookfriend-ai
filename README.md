@@ -1,6 +1,6 @@
 # Local Harness
 
-`bookfriend-ai` 的 `feat/local-single-user` 分支：**本地单用户通用 Agent harness + 本地网页工作台**。当前网页产品形态是“书友”：本地导入单本 TXT 小说，在书架上打开单本，与书友在**常规（边说边查）**或**调研（子代理查证后梳理）**模式下对话。
+`bookfriend-ai` 的 `feat/local-single-user` 分支：**本地单用户通用 Agent harness + 本地网页工作台**。当前网页产品形态是“书友”：本地导入单本 TXT 小说，在书架上打开单本，与书友以**边说边查、持续反馈**的方式对话；阅读模式统一为这一种连续体验。
 
 - 不依赖 Java 平台、配额/网关、多用户账号或旧 `bookfriend-web`；不做计费、多租户、并发准入。
 - 通用内核保持业务无关；书友长文本域在 `src/bookfriend/novel/`，装配在 `src/bookfriend/novel_app/`。
@@ -42,10 +42,10 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源�
 | `src/bookfriend/harness/` | 通用 Agent 内核：`agent/`（Agent/AgentLoop、inbox、turn/step/attempt、流式阶段）、`session/`（append-only JSONL、事件校验/修复与尾部快路径、surface/增量 `read_model`、views/payloads、标题）、`llm/`（适配器、路由/回退/重试/熔断、usage）、`tools/`（注册、pipeline、审批、`ArtifactStore` 输出预算落盘、presentation）、`compaction/`、`context/`、`meter/`、`domain/`、`jobs/`、`subagent/`、`standards.py` |
 | `src/bookfriend/local/` | 本地通用运行壳：`config.py`（`LocalSettings`/env/模型能力校验）、`features.py`（`SessionPolicy`/`LocalFeature` 接缝）、`runtime.py`（`LocalRuntime` 核心：状态构建/会话生命周期/关闭；组合 `runtime_{support,events,routing,views,index}.py` mixin）、`session_runtime.py`（`SessionSlot`/`SessionRegistry`/lease/空闲卸载）、`session_index.py`（版本化摘要索引）、`sse.py`（订阅缓冲与唤醒）、`approval.py`、`instructions.py`、`errors.py`、`server.py`（FastAPI/SSE/安全中间件/feature 校验/静态托管）、`web/`（前端构建产物）；不 import `novel`/`novel_app` |
 | `src/bookfriend/novel/` | 书友纯域（仅 stdlib/novel）：TXT 编码/解码、详细正则章节识别、用户样例学习与全局规则库、章节存储/读取/检索与有界搜索缓存（`cache.py`）、坏书容错、共享读/独占写锁、CLI（`python -m bookfriend.novel`） |
-| `src/bookfriend/novel_app/` | 书友显式 feature：`feature.py`（唯一 `NovelLibrary` 共享）、`policy.py`/`mode.py`（metadata/mode/工具过滤/视图字段）、`domain.py`（4 个只读 Agent 工具 + prompt context）、`http.py`（`/api/novel/*`）、`errors.py`、`eval.py`（小说侧评测器）、`acceptance.py`（真实路由/浏览器有界验收 CLI） |
+| `src/bookfriend/novel_app/` | 书友显式 feature：`feature.py`（唯一 `NovelLibrary` 共享）、`policy.py`（metadata/书籍校验/工具过滤/视图字段）、`domain.py`（4 个只读 Agent 工具 + prompt context）、`http.py`（`/api/novel/*`）、`errors.py`、`eval.py`（小说侧评测器）、`acceptance.py`（真实路由/浏览器有界验收 CLI） |
 | `src/bookfriend/composition.py`、`__main__.py`、`backup.py`、`benchmark.py` | 生产组合根与 `bookfriend` CLI（uvicorn factory `bookfriend.composition:create_app`）；本地数据备份/恢复 CLI；合成会话与可选只读 TXT 基准 CLI（不调用真实模型） |
 | `frontend/` | React 19 + TypeScript + Vite 8 + Tailwind CSS 4；`App.tsx` 只渲染 `features/novel/NovelApp`，通用壳 `features/workspace/`，线程/SSE 在 `features/thread/` |
-| `tests/` | pytest：内核、本地运行时/HTTP/SSE/安全/恢复/编排、书友域/API/模式、导入边界；当前规模与结果见 `docs/verification.md` |
+| `tests/` | pytest：内核、本地运行时/HTTP/SSE/安全/恢复/编排、书友域/API/阅读流程、导入边界；当前规模与结果见 `docs/verification.md` |
 | `docs/` | `architecture.md`、`novel.md`、`harness-standards.md`、`verification.md`、`设计概念.md` 与历史截图 |
 | `.env.example`、`.github/workflows/python-ci.yml` | 配置示例；CI（后端 ruff/pytest/compileall、前端 lint/typecheck/test/build 产物新鲜度、Chromium E2E） |
 
@@ -70,7 +70,7 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源�
 
 - `GET /api/health`：模式、当前活动路由、全部路由能力、压缩生效值、instructions 元数据、熔断快照、审批模式、编排容量；不返回数据目录/密钥/指令正文。
 - `PUT /api/model`：切换活动模型路由并返回最新 health。
-- `GET /api/sessions`、`POST /api/sessions`（`{title, metadata}`；兼容旧顶层 `bookId`/`mode` 合并进 metadata，同键类型/值冲突 400）、`GET /api/sessions/{id}`、`GET /api/sessions/{id}/messages?before=<anchorSeq>&limit=<n>`（更早消息页）、`DELETE /api/sessions/{id}`。
+- `GET /api/sessions`、`POST /api/sessions`（`{title, metadata}`；兼容旧顶层 `bookId` 合并进 metadata，同键类型/值冲突 400）、`GET /api/sessions/{id}`、`GET /api/sessions/{id}/messages?before=<anchorSeq>&limit=<n>`（更早消息页）、`DELETE /api/sessions/{id}`。
 - `POST /api/sessions/{id}/messages`（202；运行中入队）、`POST .../cancel`、`POST .../resume`、`POST .../compact`。
 - `POST /api/sessions/{id}/approvals/{approval_id}`（`{"decision":"allow"|"reject"}`；非 pending `409 APPROVAL_NOT_PENDING`）。
 - `GET /api/sessions/{id}/subagents`、`GET .../subagents/{child_id}`；直接 GET 子代理会话 `409 SUBAGENT_SESSION_READ_ONLY`。
@@ -83,7 +83,7 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源�
 ## 书友（当前网页产品）
 
 - **书架 → 单本对话**：书架列出本地小说（标题/作者/章节数/字数），支持上传 TXT、查看/移除用户规则、行尾「小说操作」移除小说（确认弹窗；失败保留原书并提示；成功后先剔除缓存再刷新）、无 `bookId` 旧会话“旧会话”分组只读查看/删除。章节识别失败时在弹窗内提示粘贴“第一章标题行原文”，学习成功才全局入库并建书；规则在后续同格式书自动复用。
-- **两种会话模式**（创建时固定）：新会话默认 `regular`（常规：主 Agent 自己 `search_text`/`list_chapters`/`read_chapter`，隐藏子代理/任务工具，无 ResearchActivity）；`research`（调研：保留子代理编排，主 Agent 梳理最终回答，显示 ResearchActivity/子代理记录）。旧无 `mode` 会话按 `research`；子代理继承父会话 `bookId`/metadata。
+- **单一阅读体验**：书友会话统一采用“边说边查、回答一点做一点”的连续反馈；主 Agent 直接使用 `search_text`/`list_chapters`/`read_chapter` 查证，不再提供常规/调研模式切换。书友会话始终隐藏子代理与任务工具（通用 harness 仍保留 subagent 能力，但暂不接入书友 Agent）；旧会话若带有历史 `mode` 元数据按普通书友会话处理，无 `bookId` 的旧会话仍只读。
 - **书友 Agent 工具**：`list_books`、`list_chapters`、`read_chapter`、`search_text`（只读/幂等；省略 `book_id` 默认绑定书；`read_chapter` 默认整章+1-based 闭区间行范围、无固定截断；分页/上限见 `docs/novel.md`）。
 - **数据**：`<data_dir>/novel/library/<book_id>/book.json` + `chapters/NNNN.txt`、全局 `<data_dir>/novel/rules.json`；坏书单本容错（列表响应带 `errors`）、坏章统一 `BOOK_CORRUPT`、读写锁为同进程读写 + 跨进程共享/独占文件锁（跨进程探针见 `tests/test_novel_cross_process_lock.py`）；`list_books` 稳定态共享读锁、仅检测到残留 artifact 时先独占清理；`NovelLibrary` 内建有界 `BookTextCache`（行缓存 + 查询匹配行号缓存，书籍/章节文件指纹失效）显著减少翻页搜索重复读盘；`load_book`/指纹用目录扫描一次校验章文件，规范章节路径避免逐章 `Path.resolve()`；标题/作者清洗并限长 200/120；用户规则不得占用内置 ID。完整契约见 `docs/novel.md`。
 - **CLI 与本地运维**：

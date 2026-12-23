@@ -38,7 +38,6 @@ export interface SidebarProps {
   onCopySessionId: (session: SessionSummary) => void;
   onOpenInspector: () => void;
   onRefreshSessions: () => void;
-  sessionModeLabel?: (session: SessionSummary) => string | null;
   brandTitle?: string;
   backToShelfLabel?: string;
   onBackToShelf?: () => void;
@@ -77,7 +76,6 @@ function HealthStatus({
 function SessionRow({
   session,
   active,
-  modeLabel,
   onSelect,
   onDelete,
   onCopyId,
@@ -85,7 +83,6 @@ function SessionRow({
 }: {
   session: SessionSummary;
   active: boolean;
-  modeLabel: string | null;
   onSelect: (sessionId: string) => void;
   onDelete: (session: SessionSummary) => void;
   onCopyId: (session: SessionSummary) => void;
@@ -110,7 +107,6 @@ function SessionRow({
           {session.title || "新对话"}
         </span>
         <span className="session-meta text-fg-subtle mt-1 flex min-w-0 items-center gap-1.5 text-xs">
-          {modeLabel ? <span className="shrink-0">{modeLabel}</span> : null}
           {status.running ? (
             <span className="text-info inline-flex shrink-0 items-center gap-1">
               <span className="status-dot" data-pulse="true" aria-hidden="true" />
@@ -173,7 +169,6 @@ export function SidebarContent({
   onCopySessionId,
   onOpenInspector,
   onRefreshSessions,
-  sessionModeLabel,
   brandTitle,
   backToShelfLabel,
   onBackToShelf,
@@ -327,7 +322,6 @@ export function SidebarContent({
                     key={session.id}
                     session={session}
                     active={session.id === activeSessionId}
-                    modeLabel={sessionModeLabel?.(session) ?? null}
                     onSelect={onSelectSession}
                     onDelete={onDeleteSession}
                     onCopyId={onCopySessionId}
