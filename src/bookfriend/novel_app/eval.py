@@ -12,15 +12,22 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-from ..local.config import LocalSettings
+from ..local.config import LocalSettings, ModelEndpoint
 from ..local.runtime import LocalRuntime
 from ..novel.errors import NovelError
 from ..novel.service import NovelLibrary
 from ..novel.store import validate_book_id
 from .feature import build_novel_feature
 
-VERIFIER_VERSION = 4
+VERIFIER_VERSION = 5
+TURN_SETTLE_QUIET_S = 0.05
+RESEARCH_SUBAGENT_QUIET_S = 1.5
 CASE_TYPES = frozenset({"clue", "chain", "discussion", "boundary"})
+CITE_LINK_RE = re.compile(
+    r"\[((?:\\.|[^\]\\])*)\]\(cite:(\d+):(\d+)(?:-(\d+))?\)"
+)
+CITE_BARE_RE = re.compile(r"\[cite:(\d+):(\d+)(?:-(\d+))?\]")
+CITE_LINK_TAIL_RE = re.compile(r"^\]\(cite:\d+:\d+(?:-\d+)?\)")
 CHAPTER_MENTION_RE = re.compile(r"第\s*(\d+)\s*章")
 CHAPTER_TITLE_RE = re.compile(r"第\s*(\d+)\s*章")
 SEQ_MENTION_RE = re.compile(r"(?<![A-Za-z])seq\s*=?\s*(\d+)", re.IGNORECASE)
@@ -232,8 +239,27 @@ def _best_line_match(tail: str) -> re.Match[str] | None:
 
 
 def parse_citations(answer: str) -> list[dict[str, Any]]:
+    citations: list[dict[str, Any]] = []
+    cite_spans: list[tuple[int, int]] = []
+    for match in CITE_LINK_RE.finditer(answer):
+        citations.append(_cite_citation(match, answer, (2, 3, 4)))
+        cite_spans.append((match.start(), match.end()))
+    for match in CITE_BARE_RE.finditer(answer):
+        if any(
+            match.start() < used_end and match.end() > used_start
+            for used_start, used_end in cite_spans
+        ):
+            continue
+        citations.append(_cite_citation(match, answer, (1, 2, 3)))
+        cite_spans.append((match.start(), match.end()))
+
+    masked_chars = list(answer)
+    for start, end in cite_spans:
+        masked_chars[start:end] = " " * (end - start)
+    masked = "".join(masked_chars)
+
     markers: list[dict[str, Any]] = []
-    for match in CHAPTER_MENTION_RE.finditer(answer):
+    for match in CHAPTER_MENTION_RE.finditer(masked):
         markers.append(
             {
                 "start": match.start(),
@@ -242,7 +268,7 @@ def parse_citations(answer: str) -> list[dict[str, Any]]:
                 "value": int(match.group(1)),
             }
         )
-    for match in SEQ_MENTION_RE.finditer(answer):
+    for match in SEQ_MENTION_RE.finditer(masked):
         markers.append(
             {
                 "start": match.start(),
@@ -253,9 +279,9 @@ def parse_citations(answer: str) -> list[dict[str, Any]]:
         )
     markers.sort(key=lambda item: (item["start"], item["end"]))
     for index, marker in enumerate(markers):
-        next_start = markers[index + 1]["start"] if index + 1 < len(markers) else len(answer)
-        segment_end = min(len(answer), marker["end"] + 80, next_start)
-        segment = answer[marker["end"] : segment_end]
+        next_start = markers[index + 1]["start"] if index + 1 < len(markers) else len(masked)
+        segment_end = min(len(masked), marker["end"] + 80, next_start)
+        segment = masked[marker["end"] : segment_end]
         newline = segment.find("\n")
         if newline >= 0:
             segment = segment[:newline]
@@ -264,7 +290,6 @@ def parse_citations(answer: str) -> list[dict[str, Any]]:
         marker["lineStart"] = marker["end"] + line_match.start() if line_match else None
         marker["lineEnd"] = marker["end"] + line_match.end() if line_match else None
 
-    citations: list[dict[str, Any]] = []
     consumed_line_spans: list[tuple[int, int]] = []
     for marker in markers:
         line_match = marker["lineMatch"]
@@ -305,7 +330,7 @@ def parse_citations(answer: str) -> list[dict[str, Any]]:
 
     bare: list[tuple[int, int, re.Match[str]]] = []
     for pattern in (BARE_HANG_LINE_RE, BARE_DI_LINE_RE, BARE_NUM_HANG_RE):
-        for match in pattern.finditer(answer):
+        for match in pattern.finditer(masked):
             bare.append((match.start(), match.end(), match))
     bare.sort(key=lambda item: (item[0], -(item[1] - item[0])))
     marker_spans = [(item["start"], item["end"]) for item in markers]
@@ -361,8 +386,29 @@ def parse_citations(answer: str) -> list[dict[str, Any]]:
                 "source": "chapter_context",
             }
         )
-    citations.sort(key=lambda item: item["offset"])
+    citations.sort(key=lambda item: (item["offset"], item["endOffset"]))
     return citations
+
+
+def _cite_citation(
+    match: re.Match[str],
+    answer: str,
+    groups: tuple[int, int, int],
+) -> dict[str, Any]:
+    seq_group, start_group, end_group = groups
+    start_line = int(match.group(start_group))
+    end_raw = match.group(end_group)
+    end_line = int(end_raw) if end_raw else start_line
+    return {
+        "chapter": None,
+        "seqHint": int(match.group(seq_group)),
+        "startLine": start_line,
+        "endLine": end_line,
+        "raw": match.group(0),
+        "offset": match.start(),
+        "endOffset": match.end(),
+        "source": "cite",
+    }
 
 
 def _paragraph_spans(text: str) -> list[tuple[int, int]]:
@@ -540,7 +586,11 @@ def _quote_kind(answer: str, start: int, end: int) -> str:
     post = answer[end : end + 28]
     post = re.sub(r"^[\s*_`]+", "", post)
     if (
-        QUOTE_SOURCE_BEFORE_RE.search(pre)
+        (
+            re.search(r"\[[\s*_`]*$", answer[max(0, start - 4) : start])
+            and CITE_LINK_TAIL_RE.search(answer[end : end + 40])
+        )
+        or QUOTE_SOURCE_BEFORE_RE.search(pre)
         or QUOTE_CITATION_PAREN_BEFORE_RE.search(pre)
         or QUOTE_CITATION_TAIL_BEFORE_RE.search(pre)
         or QUOTE_CITATION_AFTER_RE.search(post)
@@ -620,10 +670,42 @@ def _tool_calls(view: Mapping[str, Any]) -> list[dict[str, Any]]:
     return calls
 
 
+def _subagents_payload(view: Mapping[str, Any]) -> Mapping[str, Any]:
+    payload = view.get("subagents")
+    return payload if isinstance(payload, Mapping) else {}
+
+
+def _has_subagents(view: Mapping[str, Any]) -> bool:
+    children = _subagents_payload(view).get("subagents")
+    return isinstance(children, list) and bool(children)
+
+
+def _active_subagent_count(view: Mapping[str, Any]) -> int:
+    payload = _subagents_payload(view)
+    capacity = payload.get("capacity")
+    if isinstance(capacity, Mapping):
+        active = capacity.get("forSession")
+        if isinstance(active, int) and not isinstance(active, bool) and active > 0:
+            return active
+    children = payload.get("subagents")
+    if not isinstance(children, list):
+        return 0
+    count = 0
+    for item in children:
+        if isinstance(item, Mapping) and item.get("status") in {
+            "running",
+            "pending",
+            "queued",
+        }:
+            count += 1
+    return count
+
+
 def _turn_finished(view: Mapping[str, Any], before_event_count: int) -> bool:
     return (
         view.get("status") == "idle"
         and not view.get("busy")
+        and _active_subagent_count(view) == 0
         and int(view.get("eventCount", 0)) > before_event_count
         and bool(_assistant_texts(view))
     )
@@ -636,18 +718,40 @@ def wait_for_turn(
     before_event_count: int,
     timeout_s: float,
     poll_s: float = 0.2,
+    quiet_s: float | None = None,
 ) -> tuple[dict[str, Any], bool]:
     deadline = time.monotonic() + timeout_s
+    candidate_since: float | None = None
+    candidate_event_count: int | None = None
     while time.monotonic() < deadline:
         view = runtime.get_session(session_id)
         if _turn_finished(view, before_event_count):
-            time.sleep(0.05)
-            confirmed = runtime.get_session(session_id)
-            if (
-                _turn_finished(confirmed, before_event_count)
-                and confirmed.get("eventCount") == view.get("eventCount")
-            ):
-                return confirmed, False
+            now = time.monotonic()
+            event_count = int(view.get("eventCount", 0))
+            if candidate_since is None or candidate_event_count != event_count:
+                candidate_since = now
+                candidate_event_count = event_count
+            effective_quiet = (
+                quiet_s
+                if quiet_s is not None
+                else (
+                    RESEARCH_SUBAGENT_QUIET_S
+                    if _has_subagents(view)
+                    else TURN_SETTLE_QUIET_S
+                )
+            )
+            if now - candidate_since >= effective_quiet:
+                confirmed = runtime.get_session(session_id)
+                if (
+                    _turn_finished(confirmed, before_event_count)
+                    and int(confirmed.get("eventCount", 0)) == event_count
+                ):
+                    return confirmed, False
+                candidate_since = None
+                candidate_event_count = None
+        else:
+            candidate_since = None
+            candidate_event_count = None
         time.sleep(poll_s)
     return runtime.get_session(session_id), True
 
@@ -913,6 +1017,47 @@ def build_eval_runtime(
     return runtime, corpus, meta, run_settings
 
 
+def resolve_configured_endpoint(
+    settings: LocalSettings,
+    route: str,
+) -> ModelEndpoint:
+    spec = route.strip()
+    if not spec:
+        raise ValueError("route must not be empty")
+    matches: list[ModelEndpoint] = []
+    for endpoint in settings.configured_endpoints():
+        candidates = {
+            f"{endpoint.provider}/{endpoint.model}",
+            f"{endpoint.provider}/{endpoint.model}/{endpoint.protocol}",
+        }
+        if spec in candidates:
+            matches.append(endpoint)
+    if not matches:
+        raise ValueError(f"route is not configured: {spec}")
+    if len(matches) > 1:
+        raise ValueError(
+            f"route {spec!r} matches multiple protocols; use provider/model/protocol"
+        )
+    return matches[0]
+
+
+def active_route_details(
+    runtime: LocalRuntime,
+    settings: LocalSettings,
+) -> tuple[ModelEndpoint, ModelEndpoint | None]:
+    active = runtime.active_endpoint
+    fallback = next(
+        (
+            endpoint
+            for endpoint in settings.configured_endpoints()
+            if (endpoint.provider, endpoint.model, endpoint.protocol)
+            != (active.provider, active.model, active.protocol)
+        ),
+        None,
+    )
+    return active, fallback
+
+
 def _format_report(
     run_id: str,
     book: Mapping[str, Any],
@@ -986,7 +1131,10 @@ def _write_outputs(
     *,
     run_id: str,
     book: Mapping[str, Any],
-    settings: LocalSettings,
+    provider: str,
+    model: str,
+    fallback_provider: str | None,
+    fallback_model: str | None,
     mode: str,
     results: Sequence[Mapping[str, Any]],
     summary: Mapping[str, Any],
@@ -1005,14 +1153,10 @@ def _write_outputs(
         },
         "config": {
             "mode": mode,
-            "provider": settings.primary.provider,
-            "model": settings.primary.model,
-            "fallbackProvider": settings.fallback.provider
-            if settings.fallback is not None
-            else None,
-            "fallbackModel": settings.fallback.model
-            if settings.fallback is not None
-            else None,
+            "provider": provider,
+            "model": model,
+            "fallbackProvider": fallback_provider,
+            "fallbackModel": fallback_model,
         },
         "summary": dict(summary),
         "cases": list(results),
@@ -1027,14 +1171,10 @@ def _write_outputs(
         _format_report(
             run_id,
             book,
-            provider=settings.primary.provider,
-            model=settings.primary.model,
-            fallback_provider=settings.fallback.provider
-            if settings.fallback is not None
-            else None,
-            fallback_model=settings.fallback.model
-            if settings.fallback is not None
-            else None,
+            provider=provider,
+            model=model,
+            fallback_provider=fallback_provider,
+            fallback_model=fallback_model,
             mode=mode,
             summary=summary,
             results=results,
@@ -1143,6 +1283,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="re-verify an existing run using the question bank (no model calls)",
     )
     parser.add_argument("--data-dir", default=None, help="source data dir (default from env)")
+    parser.add_argument(
+        "--route",
+        default=None,
+        help="configured model route to use: provider/model[/protocol]",
+    )
     parser.add_argument("--mode", default="regular", choices=("regular", "research"))
     parser.add_argument("--timeout", type=float, default=240.0, help="per-case timeout seconds")
     parser.add_argument("--run-dir", default=None)
@@ -1179,6 +1324,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     source_data_dir = Path(args.data_dir) if args.data_dir else settings.data_dir
     if source_data_dir != settings.data_dir:
         settings = dataclasses.replace(settings, data_dir=source_data_dir)
+    selected_endpoint: ModelEndpoint | None = None
+    if args.route is not None:
+        try:
+            selected_endpoint = resolve_configured_endpoint(settings, args.route)
+        except ValueError as exc:
+            print(f"route error: {exc}", file=sys.stderr)
+            return 2
 
     run_id = _run_id()
     run_dir = (
@@ -1205,7 +1357,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 2
-        print(f"run {run_id}: {len(selected)} case(s) -> {run_dir}", flush=True)
+        if selected_endpoint is not None:
+            runtime.select_model(
+                selected_endpoint.provider,
+                selected_endpoint.model,
+                selected_endpoint.protocol,
+            )
+        active, fallback_route = active_route_details(runtime, run_settings)
+        print(
+            f"run {run_id}: {len(selected)} case(s) -> {run_dir} "
+            f"[{args.mode}] route={active.provider}/{active.model}",
+            flush=True,
+        )
         results = execute_cases(
             runtime,
             corpus,
@@ -1220,7 +1383,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             run_dir,
             run_id=run_id,
             book=meta,
-            settings=run_settings,
+            provider=active.provider,
+            model=active.model,
+            fallback_provider=fallback_route.provider if fallback_route else None,
+            fallback_model=fallback_route.model if fallback_route else None,
             mode=args.mode,
             results=results,
             summary=summary,

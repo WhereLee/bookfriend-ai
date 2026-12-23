@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, toApiError } from "@/api/client";
 import {
   listNovelBooks,
+  listNovelChapters,
   type NovelBook,
   type NovelSessionMode,
   type NovelSessionSummary,
@@ -29,6 +30,7 @@ import { Workspace } from "@/features/workspace/Workspace";
 import { useDraft, type DraftController } from "@/hooks/useDraft";
 import { useTheme } from "@/hooks/useTheme";
 import { readNovelBookFromUrl, writeNovelBookToUrl } from "@/features/novel/novelUtils";
+import { errorDetail } from "@/lib/errorGuidance";
 import { hasSessionActivity } from "@/lib/sessionState";
 import { draftKey, readStorage, writeStorage } from "@/lib/storage";
 
@@ -158,6 +160,27 @@ export function NovelApp() {
   const books = booksQuery.data ?? EMPTY_BOOKS;
   const booksLoaded = booksQuery.data !== undefined;
   const activeBook = bookId ? (books.find((book) => book.id === bookId) ?? null) : null;
+  const chaptersQuery = useQuery({
+    queryKey: ["novel-chapters", activeBook?.id ?? null],
+    queryFn: ({ signal }) => listNovelChapters(activeBook?.id as string, signal),
+    enabled: Boolean(activeBook?.id),
+    staleTime: 300_000,
+    retry: false,
+  });
+  const citationLabel = useMemo(() => {
+    const chapters = chaptersQuery.data?.chapters;
+    if (!chapters) return undefined;
+    const chapterBySeq = new Map(chapters.map((chapter) => [chapter.seq, chapter]));
+    return (reference: { seq: number; startLine: number; endLine: number }) => {
+      const chapter = chapterBySeq.get(reference.seq);
+      if (!chapter) return null;
+      const lines =
+        reference.endLine > reference.startLine
+          ? `第 ${reference.startLine}–${reference.endLine} 行`
+          : `第 ${reference.startLine} 行`;
+      return `${chapter.title} · ${lines}`;
+    };
+  }, [chaptersQuery.data]);
   const sessions = useMemo(
     () => (sessionsQuery.data ?? []) as NovelSessionSummary[],
     [sessionsQuery.data],
@@ -366,13 +389,7 @@ export function NovelApp() {
             tone: "error",
             title: "发送消息失败",
             message: apiError.message,
-            detail: [
-              apiError.code,
-              apiError.retryable ? "可重试" : "",
-              apiError.status ? `HTTP ${apiError.status}` : "",
-            ]
-              .filter(Boolean)
-              .join(" · "),
+            detail: errorDetail(apiError),
           });
           void queryClient.invalidateQueries({ queryKey: ["sessions"] });
         } finally {
@@ -626,13 +643,7 @@ export function NovelApp() {
             tone: "error",
             title: "创建会话失败",
             message: apiError.message,
-            detail: [
-              apiError.code,
-              apiError.retryable ? "可重试" : "",
-              apiError.status ? `HTTP ${apiError.status}` : "",
-            ]
-              .filter(Boolean)
-              .join(" · "),
+            detail: errorDetail(apiError),
           });
         }
         return;
@@ -677,13 +688,7 @@ export function NovelApp() {
           tone: "error",
           title: "发送消息失败",
           message: apiError.message,
-          detail: [
-            apiError.code,
-            apiError.retryable ? "可重试" : "",
-            apiError.status ? `HTTP ${apiError.status}` : "",
-          ]
-            .filter(Boolean)
-            .join(" · "),
+          detail: errorDetail(apiError),
         });
         void queryClient.invalidateQueries({ queryKey: ["sessions"] });
       } finally {
@@ -735,13 +740,7 @@ export function NovelApp() {
           tone: "error",
           title: "切换模型失败",
           message: apiError.message,
-          detail: [
-            apiError.code,
-            apiError.retryable ? "可重试" : "",
-            apiError.status ? `HTTP ${apiError.status}` : "",
-          ]
-            .filter(Boolean)
-            .join(" · "),
+          detail: errorDetail(apiError),
         });
       } finally {
         setModelSwitchBusy(false);
@@ -842,6 +841,7 @@ export function NovelApp() {
         onSubagentTargetChange={setSubagentTarget}
         threadKey={isLegacy ? "legacy" : (activeBook?.id ?? "book")}
         welcomeDescription={welcomeDescription}
+        citationLabel={isLegacy ? undefined : citationLabel}
         welcomeSuggestions={isLegacy ? [] : NOVEL_WELCOME_SUGGESTIONS}
         welcomeExtra={
           isLegacy || activeSessionId ? undefined : (

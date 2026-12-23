@@ -103,6 +103,41 @@ export function normalizeCitationSyntax(content: string): string {
     .join("\n");
 }
 
+export function fallbackCitationLabel(reference: CitationRef): string {
+  const lines =
+    reference.endLine > reference.startLine
+      ? `第 ${reference.startLine}–${reference.endLine} 行`
+      : `第 ${reference.startLine} 行`;
+  return `第 ${reference.seq} 节 · ${lines}`;
+}
+
+export function formatCitationLinks(
+  text: string,
+  formatLabel: (reference: CitationRef) => string = fallbackCitationLabel,
+): string {
+  if (!text) return text;
+  return text
+    .replace(RAW_CITATION_RE, (full, seqText: string, startText: string, endText?: string) => {
+      const reference = parseCitationHref(
+        `cite:${seqText}:${startText}${endText ? `-${endText}` : ""}`,
+      );
+      return reference ? `（${formatLabel(reference)}）` : full;
+    })
+    .replace(
+      CITATION_LINK_RE,
+      (full, label: string, seqText: string, startText: string, endText?: string) => {
+        const reference = parseCitationHref(
+          `cite:${seqText}:${startText}${endText ? `-${endText}` : ""}`,
+        );
+        if (!reference) return full;
+        const formatted = formatLabel(reference);
+        const plain = label.replace(/\\([\\[\]])/g, "$1");
+        if (!plain || plain === CITATION_MARKER) return `（${formatted}）`;
+        return `${plain}（${formatted}）`;
+      },
+    );
+}
+
 export function stripCitationLinks(text: string): string {
   if (!text) return text;
   return text

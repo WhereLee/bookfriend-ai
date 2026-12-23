@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { api, ApiError, isAbortError, toApiError } from "@/api/client";
+import { api, isAbortError, toApiError } from "@/api/client";
 import type { ApprovalDecision, ServerStreamMessage, SessionView } from "@/api/types";
 import { useToast } from "@/components/ui/Toast";
 import { EVENT_REFRESH_MS, SSE_RECONNECT_BASE_MS, SSE_RECONNECT_MAX_MS } from "@/lib/constants";
+import { errorDetail } from "@/lib/errorGuidance";
 
 import { eventEffects, parseStreamMessage, subagentSummaryChanged } from "./stream";
 import {
@@ -44,11 +45,6 @@ function withRemoved(set: ReadonlySet<string>, value: string): Set<string> {
   const next = new Set(set);
   next.delete(value);
   return next;
-}
-
-function errorDetail(error: ApiError): string | undefined {
-  const parts = [error.code, error.status === 0 ? "本地服务不可达" : `HTTP ${error.status}`];
-  return parts.filter(Boolean).join(" · ");
 }
 
 const EMPTY_BUSY_IDS: ReadonlySet<string> = new Set();

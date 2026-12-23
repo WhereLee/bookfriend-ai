@@ -12,10 +12,14 @@ from bookfriend.harness.llm.adapters import (
 from bookfriend.harness.llm.config import LlmModelConfig, LlmProviderConfig
 from bookfriend.harness.llm.transport import HttpRequest
 from bookfriend.harness.llm.types import (
+    BlockEnd,
     FinishChunk,
     GenerateOptions,
     TextBlock,
     TextDelta,
+    ToolCallBlock,
+    ToolCallDelta,
+    ToolSchema,
     UsageChunk,
     UserMessage,
 )
@@ -185,3 +189,192 @@ def test_chat_responses_and_messages_adapters_share_text_usage_contract() -> Non
     _assert_usage(usage)
     assert json.loads(messages_transport.requests[0].body)["stream"] is True
     assert messages_transport.response.closed is True
+
+
+def _tool_options() -> GenerateOptions:
+    return GenerateOptions(
+        provider="p",
+        model="m",
+        messages=(UserMessage(content=(TextBlock("hi"),)),),
+        tools=(
+            ToolSchema(
+                name="echo",
+                description="echo tool",
+                parameters={
+                    "type": "object",
+                    "properties": {"text": {"type": "string"}},
+                    "required": ["text"],
+                },
+            ),
+        ),
+    )
+
+
+def _collect_tool_call(adapter: Any) -> tuple[Any, list[str], Any]:
+    chunks = list(adapter.stream(_tool_options()))
+    block_end = next(
+        chunk.block
+        for chunk in chunks
+        if isinstance(chunk, BlockEnd) and isinstance(chunk.block, ToolCallBlock)
+    )
+    deltas = [chunk for chunk in chunks if isinstance(chunk, ToolCallDelta)]
+    finishes = [chunk.reason.kind for chunk in chunks if isinstance(chunk, FinishChunk)]
+    usage = next(chunk.usage for chunk in chunks if isinstance(chunk, UsageChunk))
+    assert deltas and "".join(chunk.arguments_delta for chunk in deltas) == '{"text":"hi"}'
+    return block_end, finishes, usage
+
+
+def test_three_adapters_share_tool_call_contract() -> None:
+    chat = OpenAIChatAdapter(
+        _config(),
+        transport=_Transport(
+            _sse(
+                {
+                    "choices": [
+                        {
+                            "delta": {
+                                "tool_calls": [
+                                    {
+                                        "index": 0,
+                                        "id": "c1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "echo",
+                                            "arguments": '{"text":',
+                                        },
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "choices": [
+                        {
+                            "delta": {
+                                "tool_calls": [
+                                    {
+                                        "index": 0,
+                                        "function": {"arguments": '"hi"}'},
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+                {
+                    "choices": [],
+                    "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5},
+                },
+            )
+        ),
+    )
+    block, finishes, usage = _collect_tool_call(chat)
+    assert (block.id, block.name) == ("c1", "echo")
+    assert finishes == ["tool-calls"]
+    _assert_usage(usage)
+
+    responses = OpenAIResponsesAdapter(
+        _config(),
+        transport=_Transport(
+            _sse(
+                {
+                    "type": "response.output_item.added",
+                    "output_index": 0,
+                    "item": {
+                        "id": "fc1",
+                        "type": "function_call",
+                        "call_id": "c1",
+                        "name": "echo",
+                        "arguments": "",
+                    },
+                },
+                {
+                    "type": "response.function_call_arguments.delta",
+                    "output_index": 0,
+                    "item_id": "fc1",
+                    "delta": '{"text":"hi"}',
+                },
+                {
+                    "type": "response.output_item.done",
+                    "output_index": 0,
+                    "item": {
+                        "id": "fc1",
+                        "type": "function_call",
+                        "call_id": "c1",
+                        "name": "echo",
+                        "arguments": '{"text":"hi"}',
+                    },
+                },
+                {
+                    "type": "response.completed",
+                    "response": {
+                        "status": "completed",
+                        "usage": {
+                            "input_tokens": 3,
+                            "output_tokens": 2,
+                            "total_tokens": 5,
+                        },
+                    },
+                },
+            )
+        ),
+    )
+    block, finishes, usage = _collect_tool_call(responses)
+    assert (block.id, block.name) == ("c1", "echo")
+    assert finishes == ["tool-calls"]
+    _assert_usage(usage)
+
+    messages = AnthropicMessagesAdapter(
+        AnthropicMessagesConfig(
+            provider="p",
+            display_name="P",
+            messages_base_url="http://fake.invalid/v1",
+            api_key="key",
+            models=(LlmModelConfig(id="m", name="m"),),
+        ),
+        transport=_Transport(
+            _sse(
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": "msg_1",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [],
+                        "usage": {"input_tokens": 3, "output_tokens": 0},
+                    },
+                },
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {
+                        "type": "tool_use",
+                        "id": "c1",
+                        "name": "echo",
+                        "input": {},
+                    },
+                },
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {
+                        "type": "input_json_delta",
+                        "partial_json": '{"text":"hi"}',
+                    },
+                },
+                {"type": "content_block_stop", "index": 0},
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "tool_use"},
+                    "usage": {"output_tokens": 2},
+                },
+                {"type": "message_stop"},
+            )
+        ),
+    )
+    block, finishes, usage = _collect_tool_call(messages)
+    assert (block.id, block.name) == ("c1", "echo")
+    assert finishes == ["tool-calls"]
+    _assert_usage(usage)

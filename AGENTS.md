@@ -16,8 +16,8 @@
 | `src/bookfriend/harness/` | 通用内核：`agent/`（turn/step/attempt、inbox、流式阶段）、`session/`（append-only JSONL、surface/views/payloads、增量 `read_model.py`、修复与尾部快路径、标题）、`llm/`（适配器、路由/回退/重试/熔断、usage）、`tools/`（注册、pipeline、审批、`artifacts.py` 输出预算/落盘、presentation）、`compaction/`、`context/`、`meter/`、`domain/`、`jobs/`、`subagent/`、`standards.py` |
 | `src/bookfriend/local/` | 本地通用壳：`config.py`（`LocalSettings`/env 校验）、`features.py`（`SessionPolicy`/`LocalFeature` 接缝）、`runtime.py`（`LocalRuntime` 核心：状态构建/会话生命周期/关闭；组合 `runtime_support.py` 类型与构造辅助 + `runtime_events.py` 事件/SSE/编排监听 + `runtime_routing.py` 模型路由与元信息 + `runtime_views.py` 视图/分页/子代理与任务摘要 + `runtime_index.py` 列表摘要索引 mixin）、`session_runtime.py`（`SessionSlot`/`SessionRegistry`/lease/空闲卸载）、`session_index.py`（版本化摘要索引）、`sse.py`（`SubscriptionBuffer` 唤醒）、`approval.py`、`instructions.py`、`errors.py`、`server.py`（HTTP/SSE/安全边界/feature 校验/静态托管）、`web/`（构建产物） |
 | `src/bookfriend/novel/` | 书友纯域（仅 stdlib/novel）：TXT 编码/导入、详细正则章节识别与切片、用户样例学习、全局规则库、章节存储/读取/检索（`cache.py` 有界搜索缓存）、坏书/坏章容错、共享读/独占写锁、CLI（`python -m bookfriend.novel`） |
-| `src/bookfriend/novel_app/` | 书友显式 feature 装配：`feature.py`（`build_novel_feature` 只建一次 `NovelLibrary` 并共享）、`policy.py`（metadata/mode/tool_filter/view_fields）、`mode.py`、`domain.py`（4 个只读 Agent 工具 + prompt context）、`http.py`（`/api/novel/*`）、`errors.py`、`eval.py`（本地评测器） |
-| `src/bookfriend/composition.py`、`__main__.py` | 生产组合根 `create_app()`：`LocalSettings.from_env()` + `build_novel_feature` + `local.server.create_app`；`bookfriend` CLI / uvicorn factory |
+| `src/bookfriend/novel_app/` | 书友显式 feature 装配：`feature.py`（`build_novel_feature` 只建一次 `NovelLibrary` 并共享）、`policy.py`（metadata/mode/tool_filter/view_fields）、`mode.py`、`domain.py`（4 个只读 Agent 工具 + prompt context）、`http.py`（`/api/novel/*`）、`errors.py`、`eval.py`（本地评测器）、`acceptance.py`（手工真实模型/真实浏览器有界验收） |
+| `src/bookfriend/composition.py`、`__main__.py`、`backup.py`、`benchmark.py` | 生产组合根 `create_app()`：`LocalSettings.from_env()` + `build_novel_feature` + `local.server.create_app`；`bookfriend` CLI / uvicorn factory；本地数据备份/恢复 CLI；本地合成/只读书籍基准 CLI（手工，不调用真实模型） |
 | `frontend/` | 独立前端工程：`src/App.tsx` 仅渲染 `features/novel/NovelApp`；通用壳 `features/workspace/`；线程/SSE 在 `features/thread/`；构建产物输出到 `src/bookfriend/local/web/` |
 | `tests/` | pytest：内核、本地运行时/HTTP/SSE/安全/恢复/编排、书友域/API/模式、静态架构边界；support/conftest 共用 |
 | `frontend/tests/`、`frontend/e2e/` | Vitest 组件/逻辑测试；Playwright 真实浏览器 E2E + 脚本化 fixture server |
@@ -43,8 +43,8 @@
 - **工具/审批**：`ToolDefinition` 声明 `read_only/idempotent/destructive/open_world/requires_approval`；默认放行只读工具与本地编排/控制工具 allowlist，其余非只读工具走网页审批（`LocalApprovalBroker` ↔ `pendingApprovals`/`approval`/`approval_resolved`）；未注入 approval 时 pipeline fail-closed；工具输出超预算经 `ArtifactStore` 落盘到 `<data_dir>/artifacts/<session_id>/` 并在历史中截断，按 `HARNESS_ARTIFACTS_MAX_BYTES`（默认 512 MiB，0 关闭裁剪）清理最旧文件，会话删除（含子代理归属）回收、启动清理孤儿目录；`callView/resultView/meta` 必须被前端消费。非 pending 解决返回 `409 APPROVAL_NOT_PENDING`。
 - **instructions**：`HARNESS_INSTRUCTIONS_FILES` 空时自动发现启动目录的 `AGENTS.md`（缺失跳过），`off` 禁用，显式列表按相对启动目录解析；显式文件缺失/非 UTF-8/超 `HARNESS_INSTRUCTIONS_MAX_BYTES`（默认 65536 字节）启动失败；内容只进 system prompt 的 `local-instructions` section，`/api/health` 只暴露元数据；运行中修改需重启。
 - **本地编排**：`HARNESS_JOBS_ENABLED`、`HARNESS_JOB_GLOBAL_LIMIT`、`HARNESS_JOB_MAX_CONCURRENT_PER_OWNER`、`HARNESS_SUBAGENTS_ENABLED`、`HARNESS_SUBAGENT_MAX_ACTIVE`、`HARNESS_SUBAGENT_MAX_DEPTH`、`HARNESS_MAX_ACTIVE_SUBAGENTS` 由 `LocalSettings` 校验；这些是本地资源护栏，不是多用户配额。子代理会话 `origin=subagent` 不进主列表；父会话只读查看；关闭/删除父会话清理子代理树、job owner、监听和注册。
-- **书友数据**：数据在 `<data_dir>/novel/`（`library/<book_id>/book.json` + `chapters/NNNN.txt`、全局 `rules.json`）；只靠详细正则识别章节，没有固定字数片段保底，也没有固定字数/行数读取截断；用户样例学习成功才写全局规则库并建书，失败回滚不建书；坏书单本容错（列表附 `errors`，可按合法 ID 删除），坏章/空章/元数据不一致为 `BOOK_CORRUPT`；读写锁为同进程读写 + 跨进程共享/独占文件锁（测试含跨进程探针）；`list_books` 稳定态共享读、仅检测到残留 artifact 时先独占清理；`NovelLibrary` 持有有界 `BookTextCache`（行 + 查询缓存，书籍/章节文件指纹失效）；标题/作者清洗并限长 200/120；用户规则不得占用内置 ID。细节见 [docs/novel.md](docs/novel.md)。
-- **前端**：`src/bookfriend/local/web/` 是构建产物，**不要手改**；改 `frontend/` 后必须 `pnpm build` 并提交产物同步。Markdown 用 `react-markdown` + `remark-gfm`，禁用 `rehype-raw`/`skipHtml`/`dangerouslySetInnerHTML`；URL 白名单 `http/https/mailto/tel/#` 与受控引用协议 `cite:<seq>:<line>[-<end>]`（仅由引用组件消费，不导航），远程图片只渲染为链接；不引入远程字体/CDN/遥测；保持中性安静的工具界面、12px 最小辅助字号、零 console/page error；E2E axe 扫描 serious/critical=0。Tailwind `@source not` 已排除 README/tests/e2e，新增顶层文档/配置可能改变 utility 扫描，改后重跑 build。
+- **书友数据**：数据在 `<data_dir>/novel/`（`library/<book_id>/book.json` + `chapters/NNNN.txt`、全局 `rules.json`）；只靠详细正则识别章节，没有固定字数片段保底，也没有固定字数/行数读取截断；用户样例学习成功才写全局规则库并建书，失败回滚不建书；坏书单本容错（列表附 `errors`，可按合法 ID 删除），坏章/空章/元数据不一致为 `BOOK_CORRUPT`；读写锁为同进程读写 + 跨进程共享/独占文件锁（测试含跨进程探针）；`list_books` 稳定态共享读、仅检测到残留 artifact 时先独占清理；`NovelLibrary` 持有有界 `BookTextCache`（行 + 查询缓存缓存匹配行号，书籍/章节文件指纹失效）；`load_book`/指纹用目录扫描一次校验章文件，规范章节路径走不调用 `Path.resolve()` 的快速路径（非规范/符号链接仍严格校验）；标题/作者清洗并限长 200/120；用户规则不得占用内置 ID。细节见 [docs/novel.md](docs/novel.md)。
+- **前端**：`src/bookfriend/local/web/` 是构建产物，**不要手改**；改 `frontend/` 后必须 `pnpm build` 并提交产物同步。Markdown 用 `react-markdown` + `remark-gfm`，禁用 `rehype-raw`/`skipHtml`/`dangerouslySetInnerHTML`；URL 白名单 `http/https/mailto/tel/#` 与受控引用协议 `cite:<seq>:<line>[-<end>]`（仅由引用组件消费，不导航），远程图片只渲染为链接；不引入远程字体/CDN/遥测；保持中性安静的工具界面、12px 最小辅助字号、零 console/page error；E2E axe 扫描 serious/critical=0。顶栏支持导出会话 Markdown/JSON（按游标拉全历史，只读），错误提示统一经 `lib/errorGuidance.ts` 附可操作建议与可重试/状态信息。手动真实浏览器脚本 `frontend/e2e/real-smoke.mjs` 不被自动 E2E glob 匹配，需本地 `.env` 手工执行。Tailwind `@source not` 已排除 README/tests/e2e，新增顶层文档/配置可能改变 utility 扫描，改后重跑 build。
 
 ## 常用命令
 
@@ -60,6 +60,9 @@ pnpm e2e        # 默认系统 Chrome；PLAYWRIGHT_BROWSER=firefox|webkit|chromi
 
 bookfriend --host 127.0.0.1 --port 8000
 python -m bookfriend.novel --help
+python -m bookfriend.backup --help       # 导出/恢复 sessions、novel、rules、model-selection（不含 .env）
+python -m bookfriend.benchmark --help    # 合成会话 + 可选只读 TXT 导入基准；不调用真实模型
+python -m bookfriend.novel_app.acceptance --help  # 手工真实路由/浏览器验收（需本机 .env）
 ```
 
 - 自动测试不调用真实付费 LLM、不联网；使用 fake/scripted adapter、本机回环假 provider 或 `frontend/e2e/fixture_server.py`。

@@ -6,18 +6,22 @@ from pathlib import Path
 import pytest
 
 from bookfriend.novel.service import NovelLibrary
+from bookfriend.local.runtime import LocalRuntime
 from bookfriend.novel_app.eval import (
     VERIFIER_VERSION,
     BookCorpus,
+    active_route_details,
     load_cases,
     parse_citations,
     prepare_run_dir,
     rescore_run,
+    resolve_configured_endpoint,
     run_case,
     summarise,
     verify_answer,
+    wait_for_turn,
 )
-from support.local import make_novel_runtime
+from support.local import local_settings, make_novel_runtime, model_endpoint
 from support.scripted import text_script
 
 SAMPLE_BOOK = (
@@ -109,6 +113,56 @@ def test_parse_citations_does_not_leak_chapter_context_across_paragraphs() -> No
         (19, 11, "explicit"),
         (19, 431, "context"),
     ]
+
+
+def test_parse_citations_supports_cite_protocol_links_and_ignores_labels() -> None:
+    text = (
+        "见[第9章 第1行](cite:8:107)与[后文](cite:8:109-110)，"
+        "裸[cite:8:95]。"
+    )
+    parsed = parse_citations(text)
+    assert [
+        (
+            item["chapter"],
+            item["seqHint"],
+            item["startLine"],
+            item["endLine"],
+            item["source"],
+        )
+        for item in parsed
+    ] == [
+        (None, 8, 107, 107, "cite"),
+        (None, 8, 109, 110, "cite"),
+        (None, 8, 95, 95, "cite"),
+    ]
+    assert all(item["raw"] for item in parsed)
+
+
+def test_verify_answer_scores_cite_protocol_anchors_and_source_quotes(
+    tmp_path: Path,
+) -> None:
+    library = NovelLibrary(tmp_path)
+    book = library.import_upload(SAMPLE_BOOK.encode("utf-8"), "sample.txt", title="样本")["book"]
+    corpus = BookCorpus(library, book["id"])
+    evidence = [{"seq": 2, "chapter": 2, "title": "重逢", "lines": [[1, 1]]}]
+    verified = verify_answer(
+        "见[“郭靖送出汗血宝马”](cite:2:1)。",
+        evidence,
+        corpus,
+    )
+    assert verified["evidence"]["hitRanges"] == 1
+    assert verified["evidence"]["totalRanges"] == 1
+    assert verified["citationSummary"] == {
+        "total": 1,
+        "withLines": 1,
+        "chapterOnly": 0,
+        "invalidChapter": 0,
+        "invalidRange": 0,
+    }
+    assert verified["quotes"]["linked"] == 1
+    assert verified["quotes"]["verified"] == 1
+    assert verified["quotes"]["sourceLinked"] == 1
+    assert verified["quotes"]["sourceVerified"] == 1
 
 
 def test_verify_answer_scores_anchors_citations_and_quotes(tmp_path: Path) -> None:
@@ -349,3 +403,96 @@ def test_rescore_run_rebuilds_metrics_from_stored_answer(tmp_path: Path) -> None
     assert output["summary"]["evidence"]["hitRanges"] == 1
     assert data["cases"][0]["verification"]["quotes"]["verified"] == 1
     assert (run_dir / "report.md").exists()
+
+
+def _wait_view(
+    *,
+    status: str = "idle",
+    event_count: int = 4,
+    assistant_text: str = "已派出子代理，等结果返回后梳理。",
+    subagent_statuses: tuple[str, ...] = (),
+    active: int = 0,
+) -> dict:
+    return {
+        "status": status,
+        "busy": status == "running",
+        "eventCount": event_count,
+        "messages": [
+            {
+                "role": "assistant",
+                "content": [{"type": "text", "text": assistant_text}],
+            }
+        ],
+        "subagents": {
+            "enabled": True,
+            "capacity": {"forSession": active},
+            "subagents": [{"status": item} for item in subagent_statuses],
+        },
+    }
+
+
+class _StubRuntime:
+    def __init__(self, views: list[dict]) -> None:
+        self._views = views
+        self._index = 0
+
+    def get_session(self, _session_id: str) -> dict:
+        view = self._views[min(self._index, len(self._views) - 1)]
+        self._index += 1
+        return view
+
+
+def test_wait_for_turn_waits_for_subagents_and_followup_synthesis() -> None:
+    spawned = _wait_view(
+        event_count=4,
+        subagent_statuses=("running", "running"),
+        active=2,
+    )
+    finished = _wait_view(
+        event_count=4,
+        subagent_statuses=("completed", "completed"),
+    )
+    synthesis = _wait_view(
+        event_count=8,
+        assistant_text="最终综合回答。",
+        subagent_statuses=("completed", "completed"),
+    )
+    runtime = _StubRuntime([spawned, finished, synthesis, synthesis, synthesis, synthesis])
+    view, timed_out = wait_for_turn(
+        runtime,
+        "session-1",
+        before_event_count=1,
+        timeout_s=1.0,
+        poll_s=0.001,
+        quiet_s=0.001,
+    )
+    assert timed_out is False
+    assert view["eventCount"] == 8
+    assert view["messages"][-1]["content"][-1]["text"] == "最终综合回答。"
+
+
+def test_eval_route_resolution_and_active_route_metadata(tmp_path: Path) -> None:
+    settings = local_settings(
+        tmp_path,
+        primary=model_endpoint(provider="p", model="m"),
+        fallback=model_endpoint(provider="q", model="m2"),
+    )
+    primary = resolve_configured_endpoint(settings, "p/m")
+    assert (primary.provider, primary.model, primary.protocol) == (
+        "p",
+        "m",
+        "chat_completions",
+    )
+    fallback = resolve_configured_endpoint(settings, "q/m2/chat_completions")
+    assert (fallback.provider, fallback.model) == ("q", "m2")
+    with pytest.raises(ValueError, match="not configured"):
+        resolve_configured_endpoint(settings, "missing/m")
+    with pytest.raises(ValueError, match="must not be empty"):
+        resolve_configured_endpoint(settings, " ")
+    runtime = LocalRuntime(settings)
+    try:
+        active, next_route = active_route_details(runtime, settings)
+        assert (active.provider, active.model) == ("p", "m")
+        assert next_route is not None and (next_route.provider, next_route.model) == ("q", "m2")
+    finally:
+        runtime.close()

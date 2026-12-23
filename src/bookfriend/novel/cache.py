@@ -8,7 +8,7 @@ from typing import Any
 SEARCH_CACHE_MAX_BOOKS = 4
 SEARCH_CACHE_MAX_CHARS = 4_000_000
 SEARCH_QUERY_CACHE_MAX_ENTRIES = 8
-SEARCH_QUERY_CACHE_MAX_MATCHES = 2000
+SEARCH_QUERY_CACHE_MAX_MATCHES = 100_000
 
 
 @dataclass
@@ -18,7 +18,7 @@ class BookTextEntry:
     lines: tuple[dict[str, Any], ...]
     char_count: int
     folded: tuple[str, ...] | None = None
-    query_cache: OrderedDict[tuple[str, bool], tuple[dict[str, Any], ...]] = field(
+    query_cache: OrderedDict[tuple[str, bool], tuple[int, ...]] = field(
         default_factory=OrderedDict
     )
 

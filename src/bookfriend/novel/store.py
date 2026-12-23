@@ -703,10 +703,30 @@ def _read_book_payload(book_dir: Path, expected_id: str) -> dict[str, Any]:
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise NovelError("BOOK_CORRUPT", "书数据损坏（book.json 无法解析）。") from exc
     validated = _validate_book_payload(payload, expected_id)
-    if not (book_dir / _CHAPTERS_DIR_NAME).is_dir():
+    chapters_dir = book_dir / _CHAPTERS_DIR_NAME
+    if not chapters_dir.is_dir():
         raise NovelError("BOOK_CORRUPT", "书数据损坏（缺少章节目录）。")
+    try:
+        existing_files: set[str] = set()
+        with os.scandir(chapters_dir) as iterator:
+            for entry in iterator:
+                if entry.is_symlink():
+                    try:
+                        _chapter_file_path(
+                            book_dir,
+                            {"file": f"{_CHAPTERS_DIR_NAME}/{entry.name}"},
+                        )
+                    except NovelError:
+                        continue
+                if entry.is_file():
+                    existing_files.add(entry.name)
+    except OSError as exc:
+        raise NovelError(
+            "BOOK_CORRUPT", "书数据损坏（无法读取章节目录）。"
+        ) from exc
     for chapter in validated["chapters"]:
-        if not _chapter_file_path(book_dir, chapter).is_file():
+        file_name = chapter["file"].rsplit("/", 1)[-1]
+        if file_name not in existing_files:
             raise NovelError("BOOK_CORRUPT", "书数据损坏（章节文件缺失）。")
     return validated
 
@@ -949,6 +969,20 @@ def _chapter_file_path(book_dir: Path, chapter: Mapping[str, Any]) -> Path:
     if not isinstance(relative, str):
         raise NovelError("BOOK_CORRUPT", "书数据损坏（章节文件路径非法）。")
     chapters_dir = book_dir / _CHAPTERS_DIR_NAME
+    parts = relative.split("/")
+    if (
+        len(parts) == 2
+        and parts[0] == _CHAPTERS_DIR_NAME
+        and parts[1] not in {"", ".", ".."}
+        and "\\" not in parts[1]
+        and ":" not in parts[1]
+    ):
+        fast_path = chapters_dir / parts[1]
+        try:
+            if not fast_path.is_symlink():
+                return fast_path
+        except OSError:
+            pass
     path = book_dir / relative
     try:
         resolved_base = chapters_dir.resolve()

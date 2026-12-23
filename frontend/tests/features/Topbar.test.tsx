@@ -22,6 +22,8 @@ function topbarProps(overrides: Partial<TopbarProps> = {}): TopbarProps {
     onCopySessionId: vi.fn(),
     onDeleteSession: vi.fn(),
     onNewChat: vi.fn(),
+    onExportMarkdown: vi.fn(),
+    onExportJson: vi.fn(),
     ...overrides,
   };
 }
@@ -106,6 +108,8 @@ describe("Topbar", () => {
     for (const [item, expected] of [
       ["手动压缩上下文", "onCompact"],
       ["复制会话 ID", "onCopySessionId"],
+      ["导出会话 Markdown", "onExportMarkdown"],
+      ["导出会话 JSON", "onExportJson"],
       ["删除会话", "onDeleteSession"],
       ["新建对话", "onNewChat"],
     ] as const) {

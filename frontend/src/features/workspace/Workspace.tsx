@@ -14,10 +14,19 @@ import { Topbar } from "@/features/sessions/Topbar";
 import { Composer } from "@/features/thread/Composer";
 import { PendingInputsBar } from "@/features/thread/PendingInputsBar";
 import { Thread } from "@/features/thread/Thread";
+import {
+  exportFileName,
+  exportSessionJson,
+  exportSessionMarkdown,
+  loadFullSessionHistory,
+} from "@/features/thread/sessionExport";
 import type { ThreadController } from "@/features/thread/useThread";
 import { useIsDesktop, useIsWide } from "@/hooks/useMediaQuery";
+import type { CitationRef } from "@/lib/citations";
 import { copyText } from "@/lib/clipboard";
 import { INSPECTOR_STORAGE_KEY } from "@/lib/constants";
+import { downloadTextFile } from "@/lib/download";
+import { errorDetail } from "@/lib/errorGuidance";
 import {
   composerDisabledState,
   manualCompactDisabledReason,
@@ -74,6 +83,7 @@ export interface WorkspaceProps {
 
   onSuggestion: (prompt: string) => void;
   readOnly?: boolean;
+  citationLabel?: (reference: CitationRef) => string | null | undefined;
 }
 
 interface DeleteTarget {
@@ -125,6 +135,7 @@ export function Workspace({
   toolLabels,
   onSuggestion,
   readOnly = false,
+  citationLabel,
 }: WorkspaceProps) {
   const { push: pushToast } = useToast();
   const queryClient = useQueryClient();
@@ -140,6 +151,7 @@ export function Workspace({
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("overview");
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
   const pendingSearchFocus = useRef(false);
 
   const view = controller.state.view;
@@ -291,9 +303,7 @@ export function Workspace({
         tone: "error",
         title: "删除会话失败",
         message: apiError.message,
-        detail: [apiError.code, apiError.status ? `HTTP ${apiError.status}` : ""]
-          .filter(Boolean)
-          .join(" · "),
+        detail: errorDetail(apiError),
       });
     } finally {
       setDeleting(false);
@@ -307,6 +317,47 @@ export function Workspace({
     queryClient,
     sessions,
   ]);
+
+  const handleExport = useCallback(
+    async (format: "markdown" | "json") => {
+      if (!activeSessionId || !view || exportBusy) return;
+      setExportBusy(true);
+      try {
+        const history = await loadFullSessionHistory(activeSessionId, view);
+        const extension = format === "markdown" ? "md" : "json";
+        const content =
+          format === "markdown"
+            ? exportSessionMarkdown({
+                sessionId: activeSessionId,
+                view,
+                history,
+                citationLabel,
+              })
+            : exportSessionJson(activeSessionId, view, history);
+        downloadTextFile(
+          exportFileName(view.title || sessionTitle || "session", extension),
+          content,
+          format === "markdown" ? "text/markdown;charset=utf-8" : "application/json;charset=utf-8",
+        );
+        pushToast({
+          tone: "success",
+          message: "会话已导出。",
+          dedupeKey: "session-exported",
+        });
+      } catch (error) {
+        const apiError = toApiError(error);
+        pushToast({
+          tone: "error",
+          title: "导出会话失败",
+          message: apiError.message,
+          detail: errorDetail(apiError),
+        });
+      } finally {
+        setExportBusy(false);
+      }
+    },
+    [activeSessionId, citationLabel, exportBusy, pushToast, sessionTitle, view],
+  );
 
   const composerDefault = composerDisabledState({
     modelConfigured,
@@ -409,6 +460,13 @@ export function Workspace({
             }}
             onDeleteSession={requestDeleteActive}
             onNewChat={handleNewChat}
+            onExportMarkdown={() => {
+              void handleExport("markdown");
+            }}
+            onExportJson={() => {
+              void handleExport("json");
+            }}
+            exportBusy={exportBusy}
           />
           <Thread
             key={`${threadKey ?? "workspace"}:${activeSessionId ?? "draft"}`}

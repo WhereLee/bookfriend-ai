@@ -129,7 +129,8 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 - 章节规则：行长度上限 `MAX_TITLE_LINE_CHARS=100`；中文标题 `MAX_ZH_TITLE_CHARS=60`；英文/Markdown 标题 `MAX_EN_TITLE_CHARS=100`/`MAX_MD_TITLE_CHARS=100`；以 `。` 结尾、空行、多行均不匹配。内置规则与切片语义见 `docs/novel.md`。
 - 元数据/存储：`MAX_TITLE_CHARS=200`、`MAX_AUTHOR_CHARS=120`、`MAX_SOURCE_NAME_CHARS=255`、slug 上限 55 + `-` + sha256 前 8 位（`book_id` 总长 3..64，正则 `^[a-z0-9][a-z0-9-]{2,63}$`）；`SCHEMA_VERSION=1`；`MAX_TITLE_LINE_CHARS` 等见 `novel/rules.py`/`store.py`。
 - 上传/分页：`/api/novel/import` body 上限 32 MiB（其他端点默认 8 MiB）；`list_chapters` 默认 200/上限 500；`search_text` 默认 50/上限 200；`chapters_page` 默认 200。
-- 搜索缓存（`novel/cache.py::BookTextCache`）：`SEARCH_CACHE_MAX_BOOKS=4`、`SEARCH_CACHE_MAX_CHARS=4_000_000`（按书字符总量 LRU，折叠行计入权重）、`SEARCH_QUERY_CACHE_MAX_ENTRIES=8`、`SEARCH_QUERY_CACHE_MAX_MATCHES=2000`；指纹由 `book.json` + 每章文件 `(mtime_ns,size)` 推导，文件变化即重建并保留 `BOOK_CORRUPT` 校验；超过单查询匹配上限的结果不入查询缓存但仍使用行缓存。
+- 搜索缓存（`novel/cache.py::BookTextCache`）：`SEARCH_CACHE_MAX_BOOKS=4`、`SEARCH_CACHE_MAX_CHARS=4_000_000`（按书字符总量 LRU，折叠行计入权重）、`SEARCH_QUERY_CACHE_MAX_ENTRIES=8`、`SEARCH_QUERY_CACHE_MAX_MATCHES=100_000`（缓存匹配行号元组，翻页按行号切片构建结果）；指纹由 `book.json` + 章文件 `(mtime_ns,size)` 通过目录扫描推导，文件变化即重建并保留 `BOOK_CORRUPT` 校验；超过单查询匹配上限的结果不入查询缓存但仍使用行缓存。
+- 本地运维/验收/基准工具（手工执行，不在自动测试中调用真实模型）：`bookfriend/backup.py` 归档 `schemaVersion=1`（导出 `sessions/`、`session-index/`、`novel/library/`、`novel/rules.json`、`model-selection.json`，可选 `artifacts/`；不导出 `.env`/无关文件）；`novel_app/acceptance.py` 默认 `--route-timeout 90s`、`--browser-timeout-ms 180000`；`benchmark.py` 默认合成 20,000 事件 + 8×200 事件会话、搜索每页 20 条最多 10 页、消息分页最多 30 页、artifact 40×4096 B。真实书导入基准只读源文件并使用临时数据目录，不进入仓库数据。
 - 用户规则 id：`user-<sha256(pattern + "\0" + flags)[:8]>`（`novel/learning.py`）；内置规则 id 保留（`builtin:*` 不得被用户占用）。
 - 锁：同进程读写锁 + 跨进程 `LockFileEx`（Windows）/`flock`（Unix）；锁文件 `<temp>/bookfriend-novel-locks/<hash>.lock`；获取失败 `STORAGE_ERROR`。
 

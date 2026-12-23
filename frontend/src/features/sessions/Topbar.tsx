@@ -42,6 +42,9 @@ export interface TopbarProps {
   onCopySessionId: () => void;
   onDeleteSession: () => void;
   onNewChat: () => void;
+  onExportMarkdown?: () => void;
+  onExportJson?: () => void;
+  exportBusy?: boolean;
 }
 
 export function Topbar({
@@ -65,6 +68,9 @@ export function Topbar({
   onCopySessionId,
   onDeleteSession,
   onNewChat,
+  onExportMarkdown,
+  onExportJson,
+  exportBusy = false,
 }: TopbarProps) {
   const modelConfigured = healthError ? null : health ? health.modelConfigured : null;
   const stateOptions = { subagentsEnabled };
@@ -187,6 +193,15 @@ export function Topbar({
             </MenuItem>
             <MenuItem disabled={!flags.canDelete} onSelect={onCopySessionId}>
               复制会话 ID
+            </MenuItem>
+            <MenuItem
+              disabled={!sessionId || exportBusy || !onExportMarkdown}
+              onSelect={onExportMarkdown}
+            >
+              {exportBusy ? "导出中…" : "导出会话 Markdown"}
+            </MenuItem>
+            <MenuItem disabled={!sessionId || exportBusy || !onExportJson} onSelect={onExportJson}>
+              导出会话 JSON
             </MenuItem>
             <MenuItem danger disabled={!flags.canDelete} onSelect={onDeleteSession}>
               删除会话

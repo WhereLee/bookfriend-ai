@@ -813,6 +813,14 @@ class LocalRuntime(
                 if state.agent is not None:
                     self._cancel_agent_orchestration(state.agent)
                     try:
+                        state.agent.cancel(
+                            AgentCancelCause("disposed"), keep_inbox=False
+                        )
+                    except Exception:
+                        pass
+                self._registry.wait_for_leases(state)
+                if state.agent is not None:
+                    try:
                         state.agent.dispose(keep_inbox=False)
                     except Exception:
                         log.warning(
@@ -820,7 +828,6 @@ class LocalRuntime(
                             session_id,
                             exc_info=True,
                         )
-                self._registry.wait_for_leases(state)
                 try:
                     state.handle.close()
                 except Exception:
@@ -907,12 +914,19 @@ class LocalRuntime(
             if state.agent is not None:
                 self._cancel_agent_orchestration(state.agent)
                 try:
+                    state.agent.cancel(
+                        AgentCancelCause("disposed"), keep_inbox=True
+                    )
+                except Exception:
+                    pass
+            self._registry.wait_for_leases(state)
+            if state.agent is not None:
+                try:
                     state.agent.dispose(keep_inbox=True)
                 except Exception:
                     log.warning(
                         "failed to dispose agent for %s", state.handle.id, exc_info=True
                     )
-            self._registry.wait_for_leases(state)
             try:
                 self._write_session_index(state.handle.session)
             except Exception:

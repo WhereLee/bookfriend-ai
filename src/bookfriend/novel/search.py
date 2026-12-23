@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -22,10 +23,21 @@ def _fingerprint(book: dict[str, Any], book_dir: Path) -> str:
     digest.update(
         json.dumps(book, ensure_ascii=False, sort_keys=True).encode("utf-8")
     )
+    chapters_dir = book_dir / "chapters"
+    try:
+        with os.scandir(chapters_dir) as iterator:
+            entries = {entry.name: entry for entry in iterator}
+    except OSError as exc:
+        raise NovelError(
+            "BOOK_CORRUPT", "书数据损坏（无法读取章节目录）。"
+        ) from exc
     for chapter in book["chapters"]:
-        path = store._chapter_file_path(book_dir, chapter)
+        file_name = chapter["file"].rsplit("/", 1)[-1]
+        entry = entries.get(file_name)
+        if entry is None:
+            raise NovelError("BOOK_CORRUPT", "书数据损坏（章节文件缺失）。")
         try:
-            stat = path.stat()
+            stat = entry.stat()
         except OSError as exc:
             raise NovelError(
                 "BOOK_CORRUPT", "书数据损坏（章节文件缺失）。"
@@ -70,7 +82,7 @@ def _scan_entry(
     *,
     case_sensitive: bool,
     cache: BookTextCache,
-) -> tuple[dict[str, Any], ...]:
+) -> tuple[int, ...]:
     key = (query, case_sensitive)
     cached = entry.query_cache.get(key)
     if cached is not None:
@@ -78,11 +90,11 @@ def _scan_entry(
         return cached
     needle = query if case_sensitive else query.casefold()
     folded = None if case_sensitive else entry.folded_lines()
-    matches: list[dict[str, Any]] = []
+    matches: list[int] = []
     for index, record in enumerate(entry.lines):
         haystack = record["text"] if folded is None else folded[index]
         if needle in haystack:
-            matches.append(dict(record))
+            matches.append(index)
     result = tuple(matches)
     if len(result) <= cache.max_query_matches:
         entry.query_cache[key] = result
@@ -131,14 +143,17 @@ def search(
         if entry is not None:
             active_cache = cache
             assert active_cache is not None
-            all_matches = _scan_entry(
+            positions = _scan_entry(
                 entry,
                 query,
                 case_sensitive=case_sensitive,
                 cache=active_cache,
             )
-            total = len(all_matches)
-            matches = [dict(item) for item in all_matches[offset : offset + limit]]
+            total = len(positions)
+            matches = [
+                dict(entry.lines[index])
+                for index in positions[offset : offset + limit]
+            ]
         else:
             needle = query if case_sensitive else query.casefold()
             matches = []

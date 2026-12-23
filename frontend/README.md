@@ -78,7 +78,8 @@ frontend/
 - **书架/上传/规则**（`BookshelfPage`、`NovelUploadDialog`、`useNovelImport`、`NovelRulesDialog`）：上传 `.txt`（≤32 MiB）→ 若 `422 NEEDS_CHAPTER_FORMAT` 进入第二步“需要第一章标题写法”样例输入（成功才学习规则、入库、刷新书架）；规则弹窗展示内置规则与用户规则（仅用户规则可移除，失败保留并提示）；行尾「小说操作」可移除小说（确认弹窗；成功先自动剔除缓存行再刷新，刷新失败不复活旧行；不删会话）；书架有 skip link 与焦点迁移。
 - **对话与模式**：进入书后复用通用 `Workspace` 壳。草稿态显示 `NovelModeSelector`（radiogroup、方向键/Home/End、单一 Tab 停靠，默认 `regular`）；新会话按会话固定模式（`metadata:{bookId, mode}`），旧无 mode 会话按 `research`。`regular` 隐藏 ResearchActivity、子代理/任务工具；`research` 保留只读子代理记录与 `ResearchActivity`（研究进展栏，可折叠，点击打开 `SubagentDialog`）。`NovelApp` 还通过 props 向通用壳提供模式标签/欢迎文案/工具准备标题/建议（`novelConfig.ts`）。
 - **首条消息握手与导航守卫**：首次发送才 `POST /api/sessions`（懒创建，草稿保存在 `local-harness:draft:novel-new:<bookId>`）。创建后 `pendingSend` 等待该会话 SSE 连接 `live` 且 snapshot 就绪后再 `POST /messages`；3s 未就绪由 `fallbackTimerRef` 单飞回退发送。`navigationEpochRef` 在离开/返回书架/切换会话时递增并清定时器：创建中或等待握手时导航离开，不劫持新导航，发送文本写回目标会话草稿（若原草稿仍是刚发文本才清空）；发送失败同样恢复原草稿并显示错误 toast。
-- **模型切换**：输入框底部 `ModelSelect`（参考 dsh composer 模型 seat / opencode 可搜索模型列表）展示当前模型并打开按供应商分组的菜单（路由 >3 时搜索，当前项选中标记，运行中/切换中禁用）；点击调用 `api.selectModel` 后更新 `["health"]` 并 toast，失败显示错误码/可重试/HTTP 状态。Inspector「模型与路由」只读展示路由与能力，不再作为切换入口。
+- **模型切换**：输入框底部 `ModelSelect`（参考 dsh composer 模型 seat / opencode 可搜索模型列表）展示当前模型并打开按供应商分组的菜单（路由 >3 时搜索，当前项选中标记，运行中/切换中禁用）；点击调用 `api.selectModel` 后更新 `["health"]` 并 toast，失败显示错误码/可重试/HTTP 状态与操作建议。Inspector「模型与路由」只读展示路由与能力，不再作为切换入口。
+- **导出与错误指引**：顶栏更多菜单提供「导出会话 Markdown / JSON」，由 `features/thread/sessionExport.ts` 按 `nextBefore` 游标加载全部历史（去重合并 presentations，最多 10000 页），Markdown 复用 `projectThreadMessages` 过滤 context 源消息并输出用户/助手消息、工具摘要、思考过程 `<details>`、中断草稿与可读引用（`NovelApp` 注入章标题+行号标签，失败/旧会话回退 `第 N 节 · 第 X–Y 行`），文件通过 `lib/download.ts` 本地下载；不修改会话。所有错误详情统一走 `lib/errorGuidance.ts`（错误码/可重试/HTTP 状态/具体处理建议，如 `.env` 模型键、上传上限、恢复输入、审批失效）。
 
 ## 线程控制器与 SSE 协议（`features/thread/`）
 

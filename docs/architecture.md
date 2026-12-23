@@ -100,7 +100,7 @@ bookfriend.composition.create_app()          # 生产组合根；bookfriend.__ma
 
 ## 6. 书友域与 feature（`novel/`、`novel_app/`）
 
-- `NovelLibrary`（`novel/service.py`）业务门面，内建 `BookTextCache`（`novel/cache.py`，按书行缓存 + 有限查询缓存，指纹含 `book.json` 与章节文件 `(mtime_ns,size)`，导入/删书失效）；数据布局、规则/切片、编码、学习、锁、CLI、HTTP、工具、模式、错误映射全部见 [novel.md](novel.md)。
+- `NovelLibrary`（`novel/service.py`）业务门面，内建 `BookTextCache`（`novel/cache.py`，按书行缓存 + 有限查询缓存保存匹配行号，指纹含 `book.json` 与章节文件 `(mtime_ns,size)`，导入/删书失效）；`load_book`/指纹通过目录扫描校验章节文件，规范章节路径走不调用 `Path.resolve()` 的快速路径；数据布局、规则/切片、编码、学习、锁、CLI、HTTP、工具、模式、错误映射全部见 [novel.md](novel.md)。
 - `build_novel_feature(settings)`：唯一 `NovelLibrary(settings.data_dir)` + `NovelSessionPolicy(library)` + `create_novel_domain(library, orchestration_enabled=settings.subagents_enabled)` + `create_novel_router(library)`；upload body override `/api/novel/import` → 32 MiB。`composition.py` 与 `frontend/e2e/fixture_server.py` 共用它。
 - `NovelSessionPolicy`：metadata `bookId`（`validate_book` 预校验，缺书 `BOOK_NOT_FOUND` 404、非法输入 400）、`mode`（默认 regular，旧无 mode 读 research）、`view_fields` 返回 `{bookId,mode}`、`tool_filter` regular 隐藏编排/任务工具；绑定 registry 后动态过滤。`novel_app/mode.py` 为常量/规范化纯函数。
 - 模式：`regular` = 边说边查（主 agent 直接用 `search_text/list_chapters/read_chapter`，无子代理）；`research` = 子代理探索 + 主 agent 梳理（`NOVEL_ORCHESTRATION_GUIDANCE` + `NOVEL_BRIEF_DELEGATION_GUIDANCE`，`subagents_enabled=false` 时回退常规指引）。提示词全文在 `novel_app/domain.py`，不含回答字数/轮次/次数硬限制。

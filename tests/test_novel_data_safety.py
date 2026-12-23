@@ -517,6 +517,23 @@ def test_search_render_labels_match_chapter_and_line_separately(tmp_path: Path) 
     assert "1\t乙" in read_blocks[0].text
 
 
+def test_chapter_file_path_keeps_traversal_guard_behind_canonical_fast_path(
+    tmp_path: Path,
+) -> None:
+    book_dir = tmp_path / "book"
+    (book_dir / "chapters").mkdir(parents=True)
+    safe = store._chapter_file_path(book_dir, {"file": "chapters/0001.txt"})
+    assert safe == book_dir / "chapters" / "0001.txt"
+    for unsafe in (
+        "chapters/../book.json",
+        "../outside.txt",
+        "chapters/nested/0001.txt",
+        "/chapters/0001.txt",
+    ):
+        error = _error(lambda value=unsafe: store._chapter_file_path(book_dir, {"file": value}))
+        assert error.code == "BOOK_CORRUPT"
+
+
 def test_title_author_metadata_is_single_line_and_bounded(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     lib = NovelLibrary(data_dir)
