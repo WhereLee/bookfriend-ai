@@ -4,6 +4,7 @@ import {
   BookOpen,
   Bookmark,
   ChevronRight,
+  Database,
   History,
   MoreHorizontal,
   Moon,
@@ -31,6 +32,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { useToast } from "@/components/ui/Toast";
 import { formatSessionTime } from "@/lib/format";
 import { formatCount } from "@/features/novel/novelUtils";
+import { NovelMemoryDialog } from "./NovelMemoryDialog";
 import { NovelRulesDialog } from "./NovelRulesDialog";
 import { NovelUploadDialog } from "./NovelUploadDialog";
 
@@ -74,6 +76,7 @@ export function BookshelfPage({
   const { push: pushToast } = useToast();
   const [uploadOpen, setUploadOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const [rules, setRules] = useState<NovelRule[]>([]);
   const [rulesLoading, setRulesLoading] = useState(false);
   const [rulesError, setRulesError] = useState<string | null>(null);
@@ -202,6 +205,10 @@ export function BookshelfPage({
           <Button variant="ghost" size="sm" onClick={openRules}>
             <Bookmark aria-hidden="true" className="size-3.5" />
             规则库
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setMemoryOpen(true)}>
+            <Database aria-hidden="true" className="size-3.5" />
+            记忆
           </Button>
           <Button variant="primary" size="sm" onClick={() => setUploadOpen(true)}>
             <Upload aria-hidden="true" className="size-3.5" />
@@ -389,6 +396,8 @@ export function BookshelfPage({
         onRetry={() => void loadRules()}
         onRequestRemove={setRuleToRemove}
       />
+
+      <NovelMemoryDialog open={memoryOpen} onOpenChange={setMemoryOpen} />
 
       <ConfirmDialog
         open={Boolean(bookToRemove)}

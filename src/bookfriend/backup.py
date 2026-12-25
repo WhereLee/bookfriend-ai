@@ -15,6 +15,7 @@ from typing import Any, Sequence
 
 SCHEMA_VERSION = 1
 MANIFEST_NAME = "manifest.json"
+_MEMORY_ENTRY = "memory/memory-snapshot.json"
 _EXPORT_DIRS = ("sessions", "session-index", "novel/library")
 _EXPORT_FILES = ("novel/rules.json", "model-selection.json")
 
@@ -57,6 +58,7 @@ def export_data(
     output: str | Path,
     *,
     include_artifacts: bool = True,
+    memory_dsn: str | None = None,
 ) -> dict[str, Any]:
     root = Path(data_dir).resolve()
     if not root.is_dir():
@@ -82,6 +84,23 @@ def export_data(
                         "sha256": _sha256_file(path),
                     }
                 )
+            memory_included = False
+            if memory_dsn:
+                from .novel_app.memory.backup import export_memory_snapshot
+
+                snapshot = export_memory_snapshot(memory_dsn)
+                payload = (
+                    json.dumps(snapshot, ensure_ascii=False, indent=2) + "\n"
+                ).encode("utf-8")
+                archive.writestr(_MEMORY_ENTRY, payload)
+                entries.append(
+                    {
+                        "path": _MEMORY_ENTRY,
+                        "size": len(payload),
+                        "sha256": hashlib.sha256(payload).hexdigest(),
+                    }
+                )
+                memory_included = True
             manifest = {
                 "schemaVersion": SCHEMA_VERSION,
                 "createdAt": _utc_now(),
@@ -103,6 +122,7 @@ def export_data(
         "files": len(entries),
         "totalBytes": sum(item["size"] for item in entries),
         "includeArtifacts": include_artifacts,
+        "memory": memory_included,
         "createdAt": manifest["createdAt"],
     }
 
@@ -125,6 +145,7 @@ def restore_data(
     target: str | Path,
     *,
     force: bool = False,
+    memory_dsn: str | None = None,
 ) -> dict[str, Any]:
     archive_file = Path(archive_path)
     if not archive_file.is_file():
@@ -155,6 +176,7 @@ def restore_data(
         tempfile.mkdtemp(prefix=".restore-", dir=str(target_dir.parent))
     )
     restored: list[str] = []
+    memory_snapshot: dict[str, Any] | None = None
     try:
         with zipfile.ZipFile(archive_file, "r") as archive:
             try:
@@ -202,6 +224,10 @@ def restore_data(
                 if name in names:
                     raise ValueError(f"duplicate archive entry: {name!r}")
                 names.add(name)
+            if _MEMORY_ENTRY in expected and not memory_dsn:
+                raise ValueError(
+                    "archive contains a memory snapshot; pass --memory-dsn to restore it"
+                )
             missing = set(expected) - names
             if missing:
                 raise ValueError(
@@ -214,6 +240,15 @@ def restore_data(
                 digest = hashlib.sha256(data).hexdigest()
                 if len(data) != size or digest != expected_digest:
                     raise ValueError(f"checksum mismatch for {relative!r}")
+                if relative == _MEMORY_ENTRY:
+                    try:
+                        parsed = json.loads(data.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                        raise ValueError("memory snapshot is corrupt") from exc
+                    if not isinstance(parsed, dict):
+                        raise ValueError("memory snapshot must be an object")
+                    memory_snapshot = parsed
+                    continue
                 destination = staging / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes(data)
@@ -234,10 +269,16 @@ def restore_data(
             except OSError:
                 pass
         raise
+    memory_restored: dict[str, int] | None = None
+    if memory_snapshot is not None:
+        from .novel_app.memory.backup import restore_memory_snapshot
+
+        memory_restored = restore_memory_snapshot(memory_dsn or "", memory_snapshot)
     return {
         "target": str(target_dir),
         "files": len(restored),
         "backup": str(backup_dir) if backup_dir is not None else None,
+        "memory": memory_restored,
     }
 
 
@@ -251,10 +292,20 @@ def build_parser() -> argparse.ArgumentParser:
     export_parser.add_argument("--data-dir", required=True)
     export_parser.add_argument("--output", required=True)
     export_parser.add_argument("--no-artifacts", action="store_true")
+    export_parser.add_argument(
+        "--memory-dsn",
+        default=os.environ.get("HARNESS_MEMORY_PG_DSN", ""),
+        help="optional PostgreSQL DSN to include the memory database snapshot",
+    )
     restore_parser = subparsers.add_parser("restore")
     restore_parser.add_argument("archive")
     restore_parser.add_argument("--target", required=True)
     restore_parser.add_argument("--force", action="store_true")
+    restore_parser.add_argument(
+        "--memory-dsn",
+        default=os.environ.get("HARNESS_MEMORY_PG_DSN", ""),
+        help="optional PostgreSQL DSN to restore the memory database snapshot",
+    )
     return parser
 
 
@@ -267,12 +318,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.data_dir,
                 args.output,
                 include_artifacts=not args.no_artifacts,
+                memory_dsn=args.memory_dsn or None,
             )
         else:
             result = restore_data(
                 args.archive,
                 args.target,
                 force=args.force,
+                memory_dsn=args.memory_dsn or None,
             )
     except (ValueError, OSError, zipfile.BadZipFile) as exc:
         print(f"backup error: {exc}", file=sys.stderr)

@@ -2,6 +2,16 @@
 
 本文记录**最近一次已完成的自动验证快照、真实模型/浏览器有界验证与当前未覆盖边界**。它是测试数、运行时间、构建产物大小与验证结论的唯一常驻记录；其他文档只链接这里，不重复硬编码计数。历史逐轮报告已从文档树移除（需要细节时查 git 历史）。
 
+## 0. 记忆系统阶段验证（2026-12-25，`feat/conversation-first` 工作树）
+
+- 代码基线：`a9d3b6b`（裁撤调研模式、链式编排开始前）+ 当前未提交工作树：完整记忆系统设计实现（`harness/memory`、`novel_app/memory`、通用 feature 生命周期/事件监听/会话删除监听接缝、composition 装配、前端记忆管理页/API、备份恢复接入、测试与配置）；第二轮独立复核补齐被动召回冷却/0 上限/缓存 TTL、confirmed+summary 常驻注入、复合写事务与 `save_item(evidence=...)`、`merge_decision` 队列 job、反思吸收标记/自动确认、晋升独立来源与无质疑门槛、canon 代码守卫、固定/清除/修订/`before` 分页/状态健康、前端固定/清除/修订展示与弹窗 axe。
+- 自动验证（本轮最新）：全量后端 `HARNESS_MEMORY_TEST_PG_DSN=... python -m pytest tests -q` → **227 passed，81.56s**（含 `tests/test_memory_postgres.py` 2 例独立 schema 集成测试）；无 PG DSN 时同一全量套件为 **225 passed，2 skipped**；记忆单测共 **23 例**（`test_memory_system.py` 19、`test_memory_eval.py` 2、`test_memory_postgres.py` 2）；`ruff check src/bookfriend tests`、`python -m compileall -q src/bookfriend tests` 通过。
+- 检索评测：`python -m bookfriend.novel_app.memory.eval --provider offline` 与 `--provider local`（真实 `local-embed`，阈值 `vectorMinScore=0.75`）各 6 条合成用例，lexical/vector/hybrid/hybrid_rerank 四通道均 `hitAtK=1.0`、`recallAtK=1.0`、`mrr=0.8333`、`wrongScopeHits=0`；真实本地模型评估时向量/混合约 315–375ms、重排约 2.2s，测试后已停止 `local-embed`。
+- 前端：`pnpm lint`、`pnpm typecheck`、`pnpm test`（**116 passed**，含 `NovelMemoryDialog` 3 例：禁用态、列表/详情/确认、固定与清除二次确认）、`prettier --check --end-of-line auto .`、`pnpm build` 通过；产物 `index-D4WgsbMs.js`（930,057 B / gzip 281.88 kB）、`index-kb5vAb99.css`（53,807 B / gzip 11.05 kB）。全套 Playwright E2E **9 passed，41.8s**（`e2e/memory.spec.ts` 新增记忆管理弹窗 axe serious/critical=0）。
+- PostgreSQL 与本地模型集成：`tests/test_memory_postgres.py` 在临时 schema 中验证迁移幂等、CRUD、pg_trgm/pgvector、事务回滚、反馈证据原子写、job 租约/失败重试、摘录清除与备份恢复并自动清理 schema；此前隔离库 `bookfriend_memory` 的 `memory.smoke`（`ok: true`）、真实 Mimo（`mimo/mimo-v2.6-flash`）抽取/反思/摘要/召回隔离烟测（约 52s）、真实 PG + `local-embed` + 真实浏览器管理页烟测（新增稳定记忆→查看→归档→恢复，0 console/page error）与 `bookfriend.backup` memory snapshot 导出/恢复实测仍有效；本轮未重跑真实付费模型，本轮新增真实 `local-embed` 检索评测。
+- 已知边界：前端 E2E 使用 fixture memory 后端；真实付费模型与真实浏览器未叠加为同一条长链路自动测试；晋升/衰减/检索权重与向量阈值使用集中配置，后续可在更大样本上继续调参；`memory_embeddings` 本期固定 `vector(768)`，切换 1024 维需先迁移/重建。§1 的 2026-12-24 全量快照保留为上一基线记录。
+- 运行环境：Windows、Python 3.13；PostgreSQL 18.3 + pgvector 0.8.2；`local-embed` 仅在真实烟测/评测时临时启动，测试后已停止。
+
 ## 1. 当前快照（2026-12-24，`feat/local-single-user` 裁撤调研模式 / 统一书友连续阅读）
 
 - 代码基线：`ccdf3c4`（真实验收/日常 UX/剑来基准）+ 本轮工作树：**裁撤书友调研模式**（移除 `novel_app/mode.py`、模式选择器、ResearchActivity 与模式文案/测试）；书友会话统一“边说边查、回答一点做一点”的连续阅读体验，`NovelSessionPolicy` 对书友会话始终隐藏子代理/任务工具（通用 harness/local 仍保留 subagent 能力与 UI 组件，但暂不接入书友 Agent）；旧 `mode` 元数据被忽略并在新会话 metadata 中移除；评测 CLI 移除 `--mode`；所有相关单测/组件/E2E/文档同步。

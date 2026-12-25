@@ -2,6 +2,18 @@
 
 作用域：`bookfriend-ai` 仓库的 `feat/local-single-user` 分支。开始修改前先读本文件，再按需读：架构 [docs/architecture.md](docs/architecture.md)、书友域 [docs/novel.md](docs/novel.md)、数字/策略 [docs/harness-standards.md](docs/harness-standards.md)、最近验证 [docs/verification.md](docs/verification.md)、前端 [frontend/README.md](frontend/README.md)。
 
+## 当前进行中任务（上下文压缩后先读）
+
+- 当前方向：**从记忆系统开始深入**。开发前最终设计见 [docs/memory-system-design.md](docs/memory-system-design.md)，开始任何实现前先读它；除非先修订设计文档，不得偏离其中的边界、表结构、契约。
+- 分支 `feat/conversation-first`，基线 `a9d3b6b`（链式编排/模型对照已回退）。不恢复调研模式、链式编排、分组 handoff 或相关难题链式评测，也不把这些旧方向当成需求。
+- 记忆范围只包含**对话/关系产生的记忆**；**不对小说内容做记忆系统**：不把原文、章节、人物设定、书内事实（canon）存成记忆，不把原文检索改成向量记忆；`bookId` 只作不透明作用域字符串。
+- 书友是读书讨论伙伴，不是虚拟女友/恋爱养成；关系/情绪记忆只用于理解对话语境和相处方式，不做亲密度/好感度数值或角色扮演。
+- 按设计完整实现，不做“最小实现/临时 JSON 替代/先只做向量库”。实施顺序按设计 §15：纯内核 → PG 迁移/存储 → outbox 流水线 → 混合召回/PromptContext/`recall_memory` → API/操作面 → 回归与真实本地服务验证。
+- 本机资源：PostgreSQL 18.3 + pgvector 0.8.2（独立库 `bookfriend_memory`）、`local-embed`（bge-base-zh-v1.5 768 维 + bge-reranker-base，`127.0.0.1:9001`，未运行/失败时降级）、项目 `.env`/现有模型路由；不新增系统软件，Python 依赖声明与数字登记按设计 §11 和本文件规则处理。
+- 实现进度与验证以设计文档 §18 为准：设计范围内后端与前端记忆管理页均已落地，并完成真实 Mimo 抽取/反思/摘要/召回隔离烟测、真实 PG + local-embed + 真实浏览器管理页烟测、全套后端/前端/E2E 与备份恢复验证（详见设计 §18 与 docs/verification.md）。
+- 第二轮独立复核已补齐：被动召回冷却/0 上限/上下文缓存 TTL、confirmed+summary 常驻注入、`transaction()` 与 `save_item(evidence=...)` 复合写原子化、`merge_decision` 队列 job、反思吸收标记与独立来源自动确认、晋升独立来源/无质疑门槛、canon 代码守卫、固定/清除/修订路由与 `before` 分页、状态 schema/vector/rerank 健康、前端固定/清除/修订展示与弹窗 axe；新增 `tests/test_memory_postgres.py`（需显式 `HARNESS_MEMORY_TEST_PG_DSN`，使用隔离 schema，默认无 DSN 时跳过）与 `tests/test_memory_eval.py` / `python -m bookfriend.novel_app.memory.eval`。后续可在更大样本上继续校准阈值；`memory_embeddings` 本期固定 `vector(768)`，切 1024 维需先迁移。
+- 每次阶段进展同步设计/验证记录、测试与本文件；改代码后按下方“本地服务收尾”用 ZCode 后台任务重启并验证。
+
 ## 项目定位
 
 - **本地单用户通用 Agent harness + 本地网页工作台**。不是多用户在线服务，不接 Java 平台/网关/配额，不复用旧 `bookfriend-web`、旧小说/书库业务或旧 `V1-06` 契约。

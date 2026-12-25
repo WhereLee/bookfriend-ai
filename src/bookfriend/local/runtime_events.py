@@ -380,4 +380,12 @@ class RuntimeEventsMixin:
             event.type in {"turn/end", "session/end-seed"} for event in events
         ):
             self._write_session_index(session)
+        with self._lock:
+            listeners = tuple(self._session_event_listeners)
+        event_tuple = tuple(events)
+        for listener in listeners:
+            try:
+                listener(session_id, event_tuple)
+            except Exception:
+                log.warning("session event listener failed", exc_info=True)
 

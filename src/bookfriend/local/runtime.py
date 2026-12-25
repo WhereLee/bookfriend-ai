@@ -135,6 +135,8 @@ class LocalRuntime(
         self._states: dict[str, _SessionState] = self._registry.slots
         self._deleting: set[str] = self._registry.deleting
         self._subscribers: dict[str, set[_Subscription]] = {}
+        self._session_event_listeners: list[Callable[[str, tuple[Any, ...]], None]] = []
+        self._session_deleted_listeners: list[Callable[[str], None]] = []
         self._stream_seq = 0
         self._data_version = 0
         self._list_cache_version = -1
@@ -854,6 +856,13 @@ class LocalRuntime(
                         owner_id,
                         exc_info=True,
                     )
+            with self._lock:
+                listeners = tuple(self._session_deleted_listeners)
+            for listener in listeners:
+                try:
+                    listener(session_id)
+                except Exception:
+                    log.warning("session deleted listener failed", exc_info=True)
             return True
         finally:
             with self._lock:
@@ -861,6 +870,40 @@ class LocalRuntime(
                 self._data_version += 1
                 self._list_cache_version = -1
                 self._registry.notify_all()
+
+    def add_session_event_listener(
+        self, listener: Callable[[str, tuple[Any, ...]], None]
+    ) -> Callable[[], None]:
+        if not callable(listener):
+            raise TypeError("session event listener must be callable")
+        with self._lock:
+            self._session_event_listeners.append(listener)
+
+        def unsubscribe() -> None:
+            with self._lock:
+                try:
+                    self._session_event_listeners.remove(listener)
+                except ValueError:
+                    pass
+
+        return unsubscribe
+
+    def add_session_deleted_listener(
+        self, listener: Callable[[str], None]
+    ) -> Callable[[], None]:
+        if not callable(listener):
+            raise TypeError("session deleted listener must be callable")
+        with self._lock:
+            self._session_deleted_listeners.append(listener)
+
+        def unsubscribe() -> None:
+            with self._lock:
+                try:
+                    self._session_deleted_listeners.remove(listener)
+                except ValueError:
+                    pass
+
+        return unsubscribe
 
     def subscribe(
         self, session_id: str
@@ -898,6 +941,8 @@ class LocalRuntime(
             self._deleting.clear()
             subscriber_buses = list(self._subscribers.values())
             self._subscribers.clear()
+            self._session_event_listeners.clear()
+            self._session_deleted_listeners.clear()
             self._subagent_summary_cache.clear()
             self._data_version += 1
             self._list_cache_version = -1

@@ -52,9 +52,13 @@ from bookfriend.local.config import (
     LocalSettings,
     ModelEndpoint,
 )
+from bookfriend.harness.memory import InMemoryMemoryStore
 from bookfriend.local.runtime import LocalRuntime
 from bookfriend.local.server import LocalServer, create_app
 from bookfriend.novel_app.feature import build_novel_feature
+from bookfriend.novel_app.memory.config import MemoryConfig
+from bookfriend.novel_app.memory.feature import build_memory_feature
+from bookfriend.novel_app.memory.runtime import MemoryRuntime
 
 PROVIDER = "fixture"
 MODEL = "fixture-markdown"
@@ -333,9 +337,37 @@ def build_feature_settings(data_dir: Path) -> LocalSettings:
     )
 
 
-def build_runtime(data_dir: Path) -> tuple[LocalRuntime, object]:
+class _FixtureMemoryEmbedder:
+    def embed(self, texts, *, timeout=None):
+        return [[0.1, 0.2, 0.3, 0.4] for _ in texts]
+
+    def rerank(self, query, documents, *, top_n=None, timeout=None):
+        return [(index, 0.9 - index * 0.05) for index in range(len(documents))]
+
+
+class _FixtureMemoryChat:
+    def complete(self, system, user, *, max_tokens, timeout, purpose):
+        return "{}"
+
+
+def build_runtime(data_dir: Path) -> tuple[LocalRuntime, object, object]:
     settings = build_feature_settings(data_dir)
     feature = build_novel_feature(settings)
+    memory_config = MemoryConfig(
+        enabled=True,
+        pg_dsn="fixture-memory",
+        embedding_dim=4,
+        auto_recall=True,
+    )
+    memory_runtime = MemoryRuntime(
+        memory_config,
+        store=InMemoryMemoryStore(),
+        embedder=_FixtureMemoryEmbedder(),
+        chat_client=_FixtureMemoryChat(),
+    )
+    memory_feature = build_memory_feature(
+        settings, config=memory_config, runtime=memory_runtime
+    )
     fixture_domain = DomainPack(id="fixture-notes", tools=(_save_note_tool(),))
     llm = LlmRuntime()
     llm.register_adapter([PROVIDER, ALT_PROVIDER], FixtureAdapter())
@@ -345,10 +377,10 @@ def build_runtime(data_dir: Path) -> tuple[LocalRuntime, object]:
         route_plan=RoutePlan(
             routes=(Route(PROVIDER, MODEL), Route(ALT_PROVIDER, ALT_MODEL))
         ),
-        domains=(*feature.domains, fixture_domain),
+        domains=(*feature.domains, *memory_feature.domains, fixture_domain),
         session_policy=feature.session_policy,
     )
-    return runtime, feature
+    return runtime, feature, memory_feature
 
 
 def main() -> None:
@@ -360,8 +392,8 @@ def main() -> None:
         if configured:
             shutil.rmtree(data_dir, ignore_errors=True)
         data_dir.mkdir(parents=True, exist_ok=True)
-    runtime, feature = build_runtime(data_dir)
-    app = FailFirstSend(create_app(runtime, features=(feature,)))
+    runtime, feature, memory_feature = build_runtime(data_dir)
+    app = FailFirstSend(create_app(runtime, features=(feature, memory_feature)))
     config = uvicorn.Config(
         app,
         host="127.0.0.1",

@@ -10,6 +10,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.15,<0.16", "coverage>=7"]
+memory = ["psycopg[binary]>=3.2"]
 
 [project.scripts]
 bookfriend = "bookfriend.__main__:main"
@@ -23,6 +24,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "bookfriend.local" = ["web/*", "web/assets/*"]
+"bookfriend.novel_app.memory" = ["migrations/*.sql"]
 
 [tool.ruff]
 target-version = "py310"

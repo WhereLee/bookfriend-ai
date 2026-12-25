@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import queue
 import threading
 import time
@@ -39,6 +40,8 @@ from .errors import (
 )
 from .features import LocalFeature, SessionPolicy
 from .runtime import LocalRuntime, view_derived_fields
+
+log = logging.getLogger(__name__)
 
 WEB_DIR = Path(__file__).with_name("web")
 _PREFIX_ROUTE_ERRORS: dict[int, tuple[str, str]] = {
@@ -532,6 +535,23 @@ def create_app(
             domains=tuple(domains),
             session_policy=policy,
         )
+    attached_lifecycles: list[Any] = []
+    try:
+        for feature in _feature_list:
+            lifecycle = getattr(feature, "lifecycle", None)
+            if lifecycle is None:
+                continue
+            lifecycle.attach(runtime)
+            attached_lifecycles.append(lifecycle)
+    except Exception:
+        for lifecycle in reversed(attached_lifecycles):
+            try:
+                lifecycle.close()
+            except Exception:
+                log.warning("closing feature lifecycle after attach failure", exc_info=True)
+        if owned_runtime:
+            runtime.close()
+        raise
     shutdown = threading.Event()
 
     @asynccontextmanager
@@ -542,6 +562,11 @@ def create_app(
         finally:
             restore_signals()
             shutdown.set()
+            for lifecycle in reversed(attached_lifecycles):
+                try:
+                    lifecycle.close()
+                except Exception:
+                    log.warning("closing feature lifecycle failed", exc_info=True)
             runtime.close()
 
     app = FastAPI(
