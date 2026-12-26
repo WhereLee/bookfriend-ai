@@ -1,12 +1,13 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, ArrowDown, ChevronUp, RefreshCw, WifiOff } from "lucide-react";
 
-import type { HealthPayload } from "@/api/types";
+import type { ChatMessage, HealthPayload } from "@/api/types";
 import { ToolCard } from "@/components/tool/ToolCard";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
 import { MESSAGE_WINDOW } from "@/lib/constants";
 import { cn } from "@/lib/cn";
+import { errorGuidance } from "@/lib/errorGuidance";
 import { connectionInterruption, isThreadStreaming } from "@/lib/sessionState";
 import {
   EMPTY_APPROVALS,
@@ -34,6 +35,7 @@ export interface ThreadProps {
   onSuggestion: (prompt: string) => void;
   onStartNewChat: () => void;
   scrollRequest: number;
+  optimisticMessages?: readonly ChatMessage[];
   welcomeHeading?: string;
   welcomeDescription?: string;
   welcomeSuggestions?: readonly string[];
@@ -140,6 +142,7 @@ export function Thread({
   onSuggestion,
   onStartNewChat,
   scrollRequest,
+  optimisticMessages,
   welcomeHeading,
   welcomeDescription,
   welcomeSuggestions,
@@ -158,12 +161,15 @@ export function Thread({
   const projection = useMemo(
     () =>
       projectThreadMessages({
-        messages,
+        messages:
+          optimisticMessages && optimisticMessages.length
+            ? [...messages, ...optimisticMessages]
+            : messages,
         presentations,
         approvals: pendingApprovals,
         interruptedDraft,
       }),
-    [messages, presentations, pendingApprovals, interruptedDraft],
+    [messages, optimisticMessages, presentations, pendingApprovals, interruptedDraft],
   );
   const { hiddenCount, visibleMessages } = messageWindow(projection.messages, visibleCount);
   const earlierHasMore = state.earlierHasMore;
@@ -332,6 +338,54 @@ export function Thread({
           ) : null}
 
           {visibleDraft ? <InterruptedDraft draft={visibleDraft} /> : null}
+          {view?.retryState?.active ? (
+            <div
+              role="status"
+              className="border-warning/30 bg-warning-soft mt-5 flex items-center gap-2 rounded-lg border px-3 py-2.5"
+            >
+              <Spinner className="size-3.5 shrink-0" />
+              <span className="text-fg-muted text-xs leading-5">
+                模型拒绝回答，正在进行第 {view.retryState.attempt} 次重试（共{" "}
+                {view.retryState.maxAttempts} 次）…
+              </span>
+            </div>
+          ) : null}
+          {!streaming && view?.lastTurnError && !view?.retryState?.active ? (
+            <div
+              role="alert"
+              className="border-danger/30 bg-danger-soft/50 mt-5 flex flex-wrap items-start gap-3 rounded-lg border px-3 py-2.5"
+            >
+              <AlertTriangle aria-hidden="true" className="text-danger mt-0.5 size-4 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-fg text-xs font-medium">上一轮回复未完成</p>
+                <p className="text-fg-muted mt-0.5 text-xs leading-5">
+                  {view.retryState?.exhausted && view.lastTurnError.code === "CONTENT_REFUSED"
+                    ? `当前模型连续重试 ${view.retryState.maxAttempts} 次仍未成功，建议切换模型后重试。`
+                    : (errorGuidance(view.lastTurnError) ?? view.lastTurnError.message)}
+                </p>
+                <p className="text-fg-subtle mt-0.5 font-mono text-[11px]">
+                  {view.lastTurnError.code}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={
+                  controller.retryBusy ||
+                  view.status === "running" ||
+                  Boolean(view.retryState?.active)
+                }
+                onClick={() => void controller.retryTurn()}
+              >
+                {controller.retryBusy ? (
+                  <Spinner className="size-3" />
+                ) : (
+                  <RefreshCw aria-hidden="true" className="size-3.5" />
+                )}
+                重试
+              </Button>
+            </div>
+          ) : null}
           {streaming ? (
             <StreamingMessage
               liveText={state.liveText}

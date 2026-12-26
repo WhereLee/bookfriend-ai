@@ -137,7 +137,7 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 ## 9. 前端常量与 UX 约束
 
 - `frontend/src/lib/constants.ts`（纯 UX/IO，参与模型/压缩决策需另登记）：`MESSAGE_WINDOW=200`、`COMPOSER_MAX_HEIGHT=220`、`SCROLL_PIN_THRESHOLD=96`、`EVENT_REFRESH_MS=60`、`MAX_TOASTS=4`、`TOOLTIP_DELAY_MS=350`、`STORAGE_PREFIX="local-harness:"`、`THEME_STORAGE_KEY`/`INSPECTOR_STORAGE_KEY`、`SSE_RECONNECT_BASE_MS=1000`、`SSE_RECONNECT_MAX_MS=8000`。
-- 其他前端常量：`useThread` 会话列表失效去抖 `450ms`、status 刷新 `30ms`、job/subagent 刷新 `40ms`、overflow 重连 `250ms`、请求页 `staleTime 5s`（health 30s/sessions 3s/books 3s）、首条消息握手回退 `3000ms`（`NovelApp` `fallbackTimerRef`）；布局断点 `1024px`（侧栏抽屉）与 `1280px`（Inspector 常驻）；Vite chunk 警告阈值 `1000 kB`。
+- 其他前端常量：`useThread` 会话列表失效去抖 `450ms`、status 刷新 `30ms`、job/subagent 刷新 `40ms`、overflow 重连 `250ms`、请求页 `staleTime 5s`（health 30s/sessions 3s/books 3s）、布局断点 `1024px`（侧栏抽屉）与 `1280px`（Inspector 常驻）；Vite chunk 警告阈值 `1000 kB`。
 - 主题：深色默认、浅色 `[data-theme="light"]`、`localStorage["local-harness:theme"]`；无远程字体/CDN/遥测；辅助字号 ≥12px；Markdown 禁用 `rehype-raw`/`skipHtml`/`dangerouslySetInnerHTML`，URL 白名单 `http/https/mailto/tel/#`，远程图片仅链接。详见 `frontend/README.md`。
 
 ## 10. 新增数字准入（S1–S8）

@@ -20,6 +20,7 @@ export interface ComposerProps {
   inputDisabled: boolean;
   disabledReason?: string | null;
   modelControl?: ReactNode;
+  contextControl?: ReactNode;
 }
 
 export function Composer({
@@ -35,6 +36,7 @@ export function Composer({
   inputDisabled,
   disabledReason,
   modelControl,
+  contextControl,
 }: ComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const coarsePointer = usePrefersCoarsePointer();
@@ -116,6 +118,7 @@ export function Composer({
               className="text-fg-subtle flex min-w-0 items-center gap-2 text-xs"
             >
               {modelControl ? <span className="min-w-0 shrink-0">{modelControl}</span> : null}
+              {contextControl ? <span className="shrink-0">{contextControl}</span> : null}
               <span className="truncate">{hint}</span>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">

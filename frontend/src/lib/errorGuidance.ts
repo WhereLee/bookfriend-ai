@@ -7,6 +7,7 @@ const HINTS: Readonly<Record<string, string>> = {
     "请在项目根目录 .env 配置 HARNESS_MODEL、HARNESS_BASE_URL、HARNESS_API_KEY、HARNESS_CONTEXT_WINDOW、HARNESS_MAX_OUTPUT_TOKENS 后重启服务。",
   MODEL_UNAVAILABLE: "模型服务暂时不可用，可稍后重试或切换模型路由。",
   CONTEXT_WINDOW_EXCEEDED: "上下文超过模型窗口，请压缩上下文或切换到更大窗口的模型。",
+  CONTENT_REFUSED: "当前模型拒绝了这次回复，可切换到备用模型后点击重试。",
   NETWORK_ERROR: "请确认本地服务仍在运行，且端口可访问。",
   REQUEST_TOO_LARGE: "请求超过本地上传上限：普通请求 8 MB，小说导入 32 MB。",
   PENDING_INPUTS: "当前有等待恢复的输入，请先恢复或清理后再发送。",

@@ -16,6 +16,7 @@ const STREAM_TYPES = new Set([
 
 const REFRESH_EVENT_TYPES = new Set([
   "user/message",
+  "agent/inbox/spliced",
   "assistant/message",
   "assistant/attempt",
   "tool/call",

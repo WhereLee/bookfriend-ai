@@ -8,6 +8,7 @@ import {
   listNovelChapters,
   listNovelRules,
   novelErrorMessage,
+  readNovelChapter,
   removeNovelRule,
   toNovelApiError,
 } from "@/api/novel";
@@ -87,6 +88,33 @@ describe("novel api", () => {
     const calls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>;
     expect(calls[0]?.[0]).toBe("/api/novel/books/book%2F1/chapters");
     expect(calls[0]?.[1]).toMatchObject({ credentials: "same-origin" });
+  });
+
+  it("reads a chapter line range for citation excerpts", async () => {
+    const fetchMock = vi.fn(async () =>
+      fakeResponse(
+        200,
+        JSON.stringify({
+          bookId: "book/1",
+          chapter: 31,
+          title: "第30章 一灯大师",
+          kind: "chapter",
+          startLine: 121,
+          endLine: 122,
+          totalLines: 365,
+          lines: [
+            { line: 121, text: "第一行原文" },
+            { line: 122, text: "第二行原文" },
+          ],
+        }),
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const payload = await readNovelChapter("book/1", 31, { startLine: 121, endLine: 122 });
+    expect(payload.lines).toHaveLength(2);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/novel/books/book%2F1/chapters/31?startLine=121&endLine=122");
+    expect(init).toMatchObject({ credentials: "same-origin" });
   });
 
   it("imports raw txt bodies with query options and repeated samples", async () => {

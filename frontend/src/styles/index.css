@@ -685,17 +685,9 @@
 /* Citations */
 .citation-link {
   display: inline;
-  margin: 0;
-  appearance: none;
-  border: 0;
   border-radius: 3px;
-  background: transparent;
   padding: 0 1px;
   color: inherit;
-  font: inherit;
-  line-height: inherit;
-  text-align: left;
-  vertical-align: baseline;
   cursor: help;
   text-decoration-line: underline;
   text-decoration-style: dotted;

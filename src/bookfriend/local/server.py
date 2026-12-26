@@ -59,6 +59,7 @@ class CreateSessionRequest(BaseModel):
 
 class SendMessageRequest(BaseModel):
     text: str
+    messageId: str | None = None
 
 
 class ApprovalDecisionRequest(BaseModel):
@@ -747,7 +748,7 @@ def create_app(
     def send_message(session_id: str, body: SendMessageRequest) -> dict:
         if not body.text.strip():
             raise LocalValidationError("message must not be empty")
-        return runtime.submit(session_id, body.text)
+        return runtime.submit(session_id, body.text, message_id=body.messageId)
 
     @app.post("/api/sessions/{session_id}/cancel")
     def cancel(session_id: str) -> dict:
@@ -756,6 +757,10 @@ def create_app(
     @app.post("/api/sessions/{session_id}/resume")
     def resume(session_id: str) -> dict:
         return runtime.resume(session_id)
+
+    @app.post("/api/sessions/{session_id}/retry", status_code=202)
+    def retry(session_id: str) -> dict:
+        return runtime.retry(session_id)
 
     @app.post("/api/sessions/{session_id}/compact")
     def compact(session_id: str) -> dict:

@@ -23,6 +23,7 @@ export interface ThreadController {
   retry: () => void;
   cancel: () => Promise<boolean>;
   resume: () => Promise<boolean>;
+  retryTurn: () => Promise<boolean>;
   compact: () => Promise<boolean>;
   killJob: (jobId: string) => Promise<boolean>;
   resolveApproval: (approvalId: string, decision: ApprovalDecision) => Promise<boolean>;
@@ -30,6 +31,7 @@ export interface ThreadController {
   approvalBusyIds: ReadonlySet<string>;
   cancelBusy: boolean;
   resumeBusy: boolean;
+  retryBusy: boolean;
   compactBusy: boolean;
   jobBusyIds: ReadonlySet<string>;
   loadingEarlier: boolean;
@@ -115,6 +117,7 @@ export function useThread(sessionId: string | null): ThreadController {
   const [approvalBusyBySession, setApprovalBusyBySession] = useState<BusyMap>(EMPTY_BUSY_MAP);
   const [cancelSessions, setCancelSessions] = useState<ReadonlySet<string>>(EMPTY_BUSY_IDS);
   const [resumeSessions, setResumeSessions] = useState<ReadonlySet<string>>(EMPTY_BUSY_IDS);
+  const [retrySessions, setRetrySessions] = useState<ReadonlySet<string>>(EMPTY_BUSY_IDS);
   const [compactSessions, setCompactSessions] = useState<ReadonlySet<string>>(EMPTY_BUSY_IDS);
   const [jobBusyBySession, setJobBusyBySession] = useState<BusyMap>(EMPTY_BUSY_MAP);
   const { push: pushToast } = useToast();
@@ -313,6 +316,10 @@ export function useThread(sessionId: string | null): ThreadController {
             reconnectTimer = window.setTimeout(connect, 250);
             return;
           }
+          if (message.code === "CONTENT_REFUSED") {
+            scheduleRefresh();
+            return;
+          }
           pushToast({
             tone: "error",
             title: "运行出错",
@@ -495,6 +502,29 @@ export function useThread(sessionId: string | null): ThreadController {
     }
   }, [pushToast, resumeSessions, scheduleSessionRefresh]);
 
+  const retryTurn = useCallback(async (): Promise<boolean> => {
+    const id = sessionIdRef.current;
+    if (!id || retrySessions.has(id)) return false;
+    setRetrySessions((current) => withAdded(current, id));
+    try {
+      const result = await api.retryLastTurn(id);
+      scheduleSessionRefresh(id, 25);
+      return result.accepted;
+    } catch (error) {
+      const apiError = toApiError(error);
+      pushToast({
+        tone: "error",
+        title: "重试失败",
+        message: apiError.message,
+        detail: errorDetail(apiError),
+      });
+      scheduleSessionRefresh(id, 25);
+      return false;
+    } finally {
+      setRetrySessions((current) => withRemoved(current, id));
+    }
+  }, [pushToast, retrySessions, scheduleSessionRefresh]);
+
   const compact = useCallback(async (): Promise<boolean> => {
     const id = sessionIdRef.current;
     if (!id || compactSessions.has(id)) return false;
@@ -641,6 +671,7 @@ export function useThread(sessionId: string | null): ThreadController {
 
   const cancelBusy = sessionId !== null && cancelSessions.has(sessionId);
   const resumeBusy = sessionId !== null && resumeSessions.has(sessionId);
+  const retryBusy = sessionId !== null && retrySessions.has(sessionId);
   const compactBusy = sessionId !== null && compactSessions.has(sessionId);
   const jobBusyIds =
     sessionId !== null ? (jobBusyBySession.get(sessionId) ?? EMPTY_BUSY_IDS) : EMPTY_BUSY_IDS;
@@ -654,6 +685,7 @@ export function useThread(sessionId: string | null): ThreadController {
       retry,
       cancel,
       resume,
+      retryTurn,
       compact,
       killJob,
       resolveApproval,
@@ -661,6 +693,7 @@ export function useThread(sessionId: string | null): ThreadController {
       approvalBusyIds,
       cancelBusy,
       resumeBusy,
+      retryBusy,
       compactBusy,
       jobBusyIds,
       loadingEarlier: state.loadingEarlier,
@@ -671,6 +704,7 @@ export function useThread(sessionId: string | null): ThreadController {
       retry,
       cancel,
       resume,
+      retryTurn,
       compact,
       killJob,
       resolveApproval,
@@ -678,6 +712,7 @@ export function useThread(sessionId: string | null): ThreadController {
       approvalBusyIds,
       cancelBusy,
       resumeBusy,
+      retryBusy,
       compactBusy,
       jobBusyIds,
     ],

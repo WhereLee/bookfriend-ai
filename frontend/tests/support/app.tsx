@@ -72,30 +72,6 @@ export function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
-export function captureFallbackTimers() {
-  const realSet = window.setTimeout;
-  const realClear = window.clearTimeout;
-  const pending = new Map<number, () => void>();
-  const cleared: number[] = [];
-  let next = 900_000;
-  vi.spyOn(window, "setTimeout").mockImplementation((handler, delay, ...args) => {
-    // React Query schedules its own staleTime=3000 timers; capture only the
-    // first-message fallback timer owned by the app shell.
-    const fromFallback =
-      delay === 3000 && (new Error("timer").stack ?? "").includes("NovelApp.tsx");
-    if (!fromFallback) {
-      return realSet(handler, delay, ...args) as unknown as ReturnType<typeof window.setTimeout>;
-    }
-    const id = next++;
-    pending.set(id, () => typeof handler === "function" && handler(...args));
-    return id as unknown as ReturnType<typeof window.setTimeout>;
-  });
-  vi.spyOn(window, "clearTimeout").mockImplementation((id) => {
-    if (typeof id === "number" && pending.delete(id)) cleared.push(id);
-    else realClear(id);
-  });
-  return { pending, cleared };
-}
 function Wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },

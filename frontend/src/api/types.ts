@@ -242,6 +242,21 @@ export interface SessionSummary {
   needsResume: boolean;
 }
 
+export interface TurnErrorInfo {
+  kind?: string;
+  code: string;
+  message: string;
+  retryable?: boolean;
+}
+
+export interface RetryStateInfo {
+  code?: string;
+  attempt: number;
+  maxAttempts: number;
+  active: boolean;
+  exhausted: boolean;
+}
+
 export interface SessionView {
   id: string;
   title: string;
@@ -258,6 +273,8 @@ export interface SessionView {
   streamSeq: number;
   liveText: string;
   interruptedDraft: InterruptedDraft | null;
+  lastTurnError?: TurnErrorInfo | null;
+  retryState?: RetryStateInfo | null;
   presentations: ToolPresentation[];
   usage: UsageInfo;
   pendingApprovals: PendingApproval[];
@@ -353,6 +370,7 @@ export interface SubagentDetail {
 export interface SendMessageResult {
   accepted: boolean;
   sessionId: string;
+  messageId?: string;
 }
 
 export interface CancelResult {

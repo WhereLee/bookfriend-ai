@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   CITATION_MARKER,
+  formatCitationLinks,
   normalizeCitationSyntax,
   parseCitationHref,
   stripCitationLinks,
@@ -62,5 +63,32 @@ describe("citations", () => {
     expect(normalizeCitationSyntax(text)).toBe(
       "小说明说这套掌法[“乃洪七公生平绝学，一半得自师授，一半是自行参悟出来，虽然招数有限”](cite:13:271)。",
     );
+  });
+
+  it("turns numeric placeholder citation labels into compact markers", () => {
+    expect(normalizeCitationSyntax("可他压根不去争（[40:239](cite:40:239)）。")).toBe(
+      `可他压根不去争[${CITATION_MARKER}](cite:40:239)。`,
+    );
+    expect(normalizeCitationSyntax("（[40:239-245](cite:40:239-245)）")).toBe(
+      `[${CITATION_MARKER}](cite:40:239-245)`,
+    );
+    expect(normalizeCitationSyntax("（[cite:40:239]）")).toBe(`[${CITATION_MARKER}](cite:40:239)`);
+    expect(normalizeCitationSyntax("（[原文](cite:40:239)）")).toBe("（[原文](cite:40:239)）");
+  });
+
+  it("strips numeric placeholder citations and wrapper parentheses when copying", () => {
+    expect(stripCitationLinks("可他压根不去争（[40:239](cite:40:239)）。")).toBe(
+      "可他压根不去争。",
+    );
+    expect(stripCitationLinks("见（[40:239-245](cite:40:239-245)）与（[cite:32:75]）")).toBe(
+      "见与",
+    );
+    expect(stripCitationLinks("（[原文](cite:40:239)）")).toBe("（原文）");
+  });
+
+  it("formats numeric placeholder citations with fallback labels on export", () => {
+    expect(formatCitationLinks("（[40:239](cite:40:239)）")).toBe("（第 40 节 · 第 239 行）");
+    expect(formatCitationLinks("（[cite:40:239]）")).toBe("（第 40 节 · 第 239 行）");
+    expect(formatCitationLinks("（[原文](cite:40:239)）")).toBe("（原文（第 40 节 · 第 239 行））");
   });
 });

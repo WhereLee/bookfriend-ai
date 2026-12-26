@@ -6,6 +6,7 @@ import remarkGfm from "remark-gfm";
 
 import { CITATION_MARKER, normalizeCitationSyntax, parseCitationHref } from "@/lib/citations";
 import { cn } from "@/lib/cn";
+import { normalizeCjkBold } from "@/lib/markdown";
 
 import { CitationLink } from "./CitationLink";
 import { CodeBlock } from "./CodeBlock";
@@ -132,7 +133,7 @@ export const Markdown = memo(function Markdown({ content, className }: MarkdownP
         skipHtml
         components={components}
       >
-        {normalizeCitationSyntax(content)}
+        {normalizeCjkBold(normalizeCitationSyntax(content))}
       </ReactMarkdown>
     </div>
   );

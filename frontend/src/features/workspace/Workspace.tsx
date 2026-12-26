@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query";
 
 import { api, toApiError } from "@/api/client";
-import type { HealthPayload, ModelRouteInfo, SessionSummary } from "@/api/types";
+import type { ChatMessage, HealthPayload, ModelRouteInfo, SessionSummary } from "@/api/types";
 import { ConfirmDialog } from "@/components/ui/AlertDialog";
 import { useToast } from "@/components/ui/Toast";
 import { ApprovalTray } from "@/components/tool/ApprovalTray";
+import { ContextUsage } from "@/features/runtime/ContextUsage";
 import { Inspector, type InspectorTab } from "@/features/runtime/Inspector";
 import { ModelSelect } from "@/features/runtime/ModelSelect";
 import { SubagentDialog } from "@/features/runtime/SubagentDialog";
@@ -63,6 +64,7 @@ export interface WorkspaceProps {
   onSend: (text: string) => void;
   sending: boolean;
   pendingSend: boolean;
+  optimisticMessages?: readonly ChatMessage[];
   scrollRequest: number;
 
   subagentsEnabled?: boolean;
@@ -116,6 +118,7 @@ export function Workspace({
   onSend,
   sending,
   pendingSend,
+  optimisticMessages,
   scrollRequest,
   subagentsEnabled = true,
   showSubagents = true,
@@ -473,6 +476,7 @@ export function Workspace({
             onSuggestion={onSuggestion}
             onStartNewChat={handleNewChat}
             scrollRequest={scrollRequest}
+            optimisticMessages={optimisticMessages}
             welcomeHeading={welcomeHeading}
             welcomeDescription={welcomeDescription}
             welcomeSuggestions={welcomeSuggestions}
@@ -521,6 +525,7 @@ export function Workspace({
                 onSelectModel={onSelectModel}
               />
             }
+            contextControl={<ContextUsage view={view} />}
           />
         </main>
 

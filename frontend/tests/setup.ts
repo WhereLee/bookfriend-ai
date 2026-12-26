@@ -35,6 +35,13 @@ vi.stubGlobal("ResizeObserver", ResizeObserverStub);
 if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = function scrollIntoView() {};
 }
+if (!Element.prototype.scrollTo) {
+  Element.prototype.scrollTo = function scrollTo(this: Element, options?: ScrollToOptions) {
+    if (typeof options === "object" && options !== null && typeof options.top === "number") {
+      this.scrollTop = options.top;
+    }
+  } as Element["scrollTo"];
+}
 if (!Element.prototype.hasPointerCapture) {
   Element.prototype.hasPointerCapture = function hasPointerCapture() {
     return false;

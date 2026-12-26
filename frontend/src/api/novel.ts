@@ -39,6 +39,22 @@ export interface NovelChaptersPayload {
   chapters: NovelChapter[];
 }
 
+export interface NovelChapterLine {
+  line: number;
+  text: string;
+}
+
+export interface NovelChapterContent {
+  bookId: string;
+  chapter: number;
+  title: string;
+  kind: string;
+  startLine: number;
+  endLine: number;
+  totalLines: number;
+  lines: NovelChapterLine[];
+}
+
 export interface NovelBookRemoved {
   id: string;
   title: string;
@@ -158,6 +174,22 @@ export async function listNovelChapters(
 ): Promise<NovelChaptersPayload> {
   return novelRequest<NovelChaptersPayload>(
     `/api/novel/books/${encodeURIComponent(bookId)}/chapters`,
+    { signal },
+  );
+}
+
+export async function readNovelChapter(
+  bookId: string,
+  seq: number,
+  range: { startLine?: number; endLine?: number } = {},
+  signal?: AbortSignal,
+): Promise<NovelChapterContent> {
+  const params = new URLSearchParams();
+  if (range.startLine !== undefined) params.set("startLine", String(range.startLine));
+  if (range.endLine !== undefined) params.set("endLine", String(range.endLine));
+  const query = params.toString();
+  return novelRequest<NovelChapterContent>(
+    `/api/novel/books/${encodeURIComponent(bookId)}/chapters/${seq}${query ? `?${query}` : ""}`,
     { signal },
   );
 }

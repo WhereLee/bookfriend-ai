@@ -287,17 +287,22 @@ class RuntimeEventsMixin:
                 plan = self.route_plan
                 if plan is not None:
                     self._sync_state_route(state, plan)
+        retry_attempt: int | None = None
         with self._lock:
             state = self._states.get(session_id)
             if state is not None:
                 state.status = status
                 if status != "running":
                     state.live_text = ""
+                if status == "idle":
+                    retry_attempt = self._advance_retry_state_locked(state)
             self._data_version += 1
             self._publish(
                 session_id,
                 {"type": "status", "sessionId": session_id, "status": status},
             )
+        if retry_attempt is not None:
+            self._spawn_auto_retry(session_id, retry_attempt)
 
     def _on_live(self, session_id: str, payload: dict[str, Any]) -> None:
         with self._lock:

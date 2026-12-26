@@ -1,18 +1,17 @@
 # Local Harness 开发指南
 
-作用域：`bookfriend-ai` 仓库的 `feat/local-single-user` 分支。开始修改前先读本文件，再按需读：架构 [docs/architecture.md](docs/architecture.md)、书友域 [docs/novel.md](docs/novel.md)、数字/策略 [docs/harness-standards.md](docs/harness-standards.md)、最近验证 [docs/verification.md](docs/verification.md)、前端 [frontend/README.md](frontend/README.md)。
+作用域：`bookfriend-ai` 仓库的 `feat/local-single-user` 分支。开始修改前先读本文件，再按需读：架构 [docs/architecture.md](docs/architecture.md)、书友域 [docs/novel.md](docs/novel.md)、记忆系统 [docs/memory-system-design.md](docs/memory-system-design.md)、数字/策略 [docs/harness-standards.md](docs/harness-standards.md)、最近验证 [docs/verification.md](docs/verification.md)、前端 [frontend/README.md](frontend/README.md)。
 
 ## 当前进行中任务（上下文压缩后先读）
 
-- 当前方向：**从记忆系统开始深入**。开发前最终设计见 [docs/memory-system-design.md](docs/memory-system-design.md)，开始任何实现前先读它；除非先修订设计文档，不得偏离其中的边界、表结构、契约。
-- 分支 `feat/conversation-first`，基线 `a9d3b6b`（链式编排/模型对照已回退）。不恢复调研模式、链式编排、分组 handoff 或相关难题链式评测，也不把这些旧方向当成需求。
-- 记忆范围只包含**对话/关系产生的记忆**；**不对小说内容做记忆系统**：不把原文、章节、人物设定、书内事实（canon）存成记忆，不把原文检索改成向量记忆；`bookId` 只作不透明作用域字符串。
-- 书友是读书讨论伙伴，不是虚拟女友/恋爱养成；关系/情绪记忆只用于理解对话语境和相处方式，不做亲密度/好感度数值或角色扮演。
-- 按设计完整实现，不做“最小实现/临时 JSON 替代/先只做向量库”。实施顺序按设计 §15：纯内核 → PG 迁移/存储 → outbox 流水线 → 混合召回/PromptContext/`recall_memory` → API/操作面 → 回归与真实本地服务验证。
-- 本机资源：PostgreSQL 18.3 + pgvector 0.8.2（独立库 `bookfriend_memory`）、`local-embed`（bge-base-zh-v1.5 768 维 + bge-reranker-base，`127.0.0.1:9001`，未运行/失败时降级）、项目 `.env`/现有模型路由；不新增系统软件，Python 依赖声明与数字登记按设计 §11 和本文件规则处理。
-- 实现进度与验证以设计文档 §18 为准：设计范围内后端与前端记忆管理页均已落地，并完成真实 Mimo 抽取/反思/摘要/召回隔离烟测、真实 PG + local-embed + 真实浏览器管理页烟测、全套后端/前端/E2E 与备份恢复验证（详见设计 §18 与 docs/verification.md）。
-- 第二轮独立复核已补齐：被动召回冷却/0 上限/上下文缓存 TTL、confirmed+summary 常驻注入、`transaction()` 与 `save_item(evidence=...)` 复合写原子化、`merge_decision` 队列 job、反思吸收标记与独立来源自动确认、晋升独立来源/无质疑门槛、canon 代码守卫、固定/清除/修订路由与 `before` 分页、状态 schema/vector/rerank 健康、前端固定/清除/修订展示与弹窗 axe；新增 `tests/test_memory_postgres.py`（需显式 `HARNESS_MEMORY_TEST_PG_DSN`，使用隔离 schema，默认无 DSN 时跳过）与 `tests/test_memory_eval.py` / `python -m bookfriend.novel_app.memory.eval`。后续可在更大样本上继续校准阈值；`memory_embeddings` 本期固定 `vector(768)`，切 1024 维需先迁移。
-- 每次阶段进展同步设计/验证记录、测试与本文件；改代码后按下方“本地服务收尾”用 ZCode 后台任务重启并验证。
+- 当前方向：**书友记忆系统实现已拆除，处于方向讨论记录阶段，未定稿、实现等待**。当前讨论记录见 [docs/memory-system-design.md](docs/memory-system-design.md)（2026-12-26；非最终设计，顶部说明了已记录设想与待讨论项）；当前工作树已删除旧 v2 记忆实现（`novel_app/memory`、后端/前端/测试/备份/配置项均已移除），运行时无记忆 feature。等用户提供更多真实对话数据后，再讨论记忆触发如何挂载/调用、记忆最终形态与层次、读取/展示及实现方案。已记录的设想包括：约 800K 附近按比例（暂选 0.75）触发压缩、压缩触发时并行异步整理会话内 `memory_processed=0` 的可见对话、成功事务置 1、用户明确“记住……”由 Agent 调用记忆工具同步完成并回复确认；对话历史 RAG 检索（混合检索 + query 改写，检索原始可见对话）方向已认可；记忆打分/遗忘曲线仅记录了建议，触发方式待定。讨论定稿前不要按未定稿内容改代码/数据。v1 的 `harness/memory`、旧 PG store/旧表概念/旧测试已删除；不得恢复或为兼容旧行为打补丁（历史查 git）。
+- 当前代码状态：旧 v2 记忆系统已拆除；保留 `CONTENT_REFUSED` 当前模型自动重试 2 次 + 耗尽提示/手动重试周期、CJK 加粗兜底、长引用内联可选中排版、数字占位引用降级（`[40:239](cite:40:239)` → 紧凑 citation marker 并去掉包裹括号）、引用来源卡懒加载并显示对应原文、一级页输入区上下文用量环 + 「上下文容量」Popover（`features/runtime/ContextUsage.tsx`，不显示消息/工具明细）、客户端 `messageId` 乐观对账、首条消息立即发送、取消保留 accepted 消息与 `agent/inbox/spliced` 刷新等既有修复。最新验证见 `docs/verification.md` §0；记忆系统讨论定稿前不要按 `docs/memory-system-design.md` 的未定稿内容实现。
+- 记忆系统当前未实现，旧 v2 已拆除；后续若按讨论结果重新实现，边界约定仍是：只记读者对话产生的信息，不对小说原文/章节/人物设定/书内事实（canon）做记忆，不把原文检索改成向量记忆；`bookId` 只作不透明作用域字符串。
+- 书友是读书讨论伙伴，不是虚拟女友/恋爱养成；不做亲密度/好感度/角色扮演，也不做自动 persona/relationship/affect/反思晋升。
+- 设计核心契约：旧 v2 的 `fact`/`prospective`/`summary`、`turn/end` 抽取、`novel_app/memory` 实现、PostgreSQL `bookfriend_memory` 表与前端记忆管理页均已随拆除移除；未来记忆方案以 `docs/memory-system-design.md` 讨论定稿为准，未定稿前不得擅自恢复或实现。
+- 分支 `feat/conversation-first`。不恢复调研模式、链式编排、分组 handoff、旧难题链式评测；`docs/开发讨论.md` 已删除（含“书内事实记忆/调研模式/Wiki”等废弃方向），旧记忆设计与 v2 实现已拆除，后续记忆讨论记录见 docs/memory-system-design.md（未定稿），历史都在 git。`docs/novel-eval-plan.md` 仅为已归档评测历史，不是当前设计/需求。
+- 本机资源：项目 `.env`/现有模型路由；PostgreSQL/local-embed 为本机可用资源，但当前运行时不依赖它们（旧记忆系统已拆除）；不新增系统软件，数字登记按本文件规则处理。
+- 验证进度同步到 `docs/verification.md`（§0 为最新快照，§1 为上一基线快照）与本文件；改代码后按下方“本地服务收尾”用 ZCode 后台任务重启并验证。
 
 ## 项目定位
 
@@ -33,7 +32,7 @@
 | `frontend/` | 独立前端工程：`src/App.tsx` 仅渲染 `features/novel/NovelApp`；通用壳 `features/workspace/`；线程/SSE 在 `features/thread/`；构建产物输出到 `src/bookfriend/local/web/` |
 | `tests/` | pytest：内核、本地运行时/HTTP/SSE/安全/恢复/编排、书友域/API/阅读流程、静态架构边界；support/conftest 共用 |
 | `frontend/tests/`、`frontend/e2e/` | Vitest 组件/逻辑测试；Playwright 真实浏览器 E2E + 脚本化 fixture server |
-| `docs/` | 架构、标准、书友域契约、验证快照与设计概念；不要恢复已删除的过程文档 |
+| `docs/` | 架构、标准、书友域契约、记忆系统讨论记录（未定稿）、验证快照与设计概念；不要恢复已删除的过程文档 |
 | `.env.example`、`.github/workflows/python-ci.yml` | 本地配置示例；CI（Ubuntu 3.12 backend 覆盖率门禁、Windows 3.13 backend、前端测试/构建产物新鲜度、Chromium E2E） |
 
 ## 硬边界与不变量

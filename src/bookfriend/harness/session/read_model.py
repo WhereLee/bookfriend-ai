@@ -60,6 +60,7 @@ class SessionProjection:
         self._draft_committed = False
         self._draft_turn: int | None = None
         self._draft: dict[str, Any] | None = None
+        self._last_turn_error: dict[str, Any] | None = None
         for event in events:
             self.apply(event)
 
@@ -75,6 +76,10 @@ class SessionProjection:
     def updated_at(self) -> int | None:
         return self._last_time
 
+    @property
+    def last_turn_error(self) -> dict[str, Any] | None:
+        return dict(self._last_turn_error) if self._last_turn_error is not None else None
+
     def apply(self, event: SessionEvent) -> None:
         if event.seq != self._event_count:
             raise SessionValidationError(
@@ -87,6 +92,31 @@ class SessionProjection:
         self._apply_presentation(event)
         self._apply_usage(event)
         self._apply_draft(event)
+        self._apply_turn_error(event)
+
+    def _apply_turn_error(self, event: SessionEvent) -> None:
+        if event.type == "turn/start":
+            self._last_turn_error = None
+            return
+        if event.type != "turn/end":
+            return
+        reason = event.data.get("reason")
+        kind = reason.get("kind") if isinstance(reason, dict) else None
+        if kind != "error":
+            self._last_turn_error = None
+            return
+        raw_error = reason.get("error") if isinstance(reason, dict) else None
+        error = raw_error if isinstance(raw_error, dict) else {}
+        code = error.get("code")
+        message = error.get("message")
+        self._last_turn_error = {
+            "kind": "error",
+            "code": code if isinstance(code, str) and code else "UNKNOWN",
+            "message": message
+            if isinstance(message, str) and message
+            else "Turn failed",
+            "retryable": bool(error.get("retryable", False)),
+        }
 
     def extend(self, events: Iterable[SessionEvent]) -> None:
         for event in events:

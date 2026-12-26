@@ -11,7 +11,6 @@ import { draftKey } from "@/lib/storage";
 import {
   MockEventSource,
   TEST_BOOK_ID,
-  captureFallbackTimers,
   deferred,
   mockAppApi,
   renderApp,
@@ -46,6 +45,27 @@ describe("NovelApp routing and legacy sessions", () => {
     expect(document.querySelector(".topbar")).not.toHaveTextContent("调研");
     expect(document.querySelector(".topbar")).not.toHaveTextContent("常规");
     expect(within(sidebarEl()).queryByText("调研")).not.toBeInTheDocument();
+  });
+
+  it("shows context usage in the primary composer and opens capacity details", async () => {
+    const user = userEvent.setup();
+    mockAppApi(
+      { A: makeView({ id: "A", title: "会话 A", contextTokens: 110_000, contextWindow: 128_000 }) },
+      [makeSessionSummary({ id: "A", title: "会话 A", bookId: TEST_BOOK_ID })],
+    );
+    window.history.replaceState(null, "", "/#A");
+    MockEventSource.autoOpen = true;
+    renderApp();
+    await screen.findByRole("heading", { name: "会话 A" });
+    await user.click(
+      await screen.findByRole("button", {
+        name: "上下文容量，已用 86%（110,000 / 128,000）",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "上下文容量" });
+    expect(within(dialog).getByText("上下文容量")).toBeInTheDocument();
+    expect(within(dialog).getByText("110,000 / 128,000（86%）")).toBeInTheDocument();
+    expect(within(dialog).getByText("102,400")).toBeInTheDocument();
   });
 
   it("switches the active model from the composer selector and updates health", async () => {
@@ -345,7 +365,6 @@ describe("NovelApp reading experience and navigation", () => {
 
   it("ignores a create-session response after leaving and re-entering the same book", async () => {
     const user = userEvent.setup();
-    captureFallbackTimers();
     mockAppApi({}, []);
     window.history.replaceState(null, "", `/?book=${TEST_BOOK_ID}`);
     const created = makeView({ id: "C", title: "新会话" });

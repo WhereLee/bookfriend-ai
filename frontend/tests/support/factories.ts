@@ -100,6 +100,8 @@ export function makeView(overrides: Partial<NovelSessionView> = {}): NovelSessio
     streamSeq: 3,
     liveText: "",
     interruptedDraft: null,
+    lastTurnError: null,
+    retryState: null,
     presentations: [],
     usage: makeUsage({ calls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 }),
     pendingApprovals: [],

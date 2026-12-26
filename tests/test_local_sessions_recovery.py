@@ -15,7 +15,7 @@ from bookfriend.harness.subagent import SubagentActivationSpec
 from bookfriend.local.errors import LocalError
 from bookfriend.local.server import create_app
 from support.local import assistant_texts, make_runtime, wait_view
-from support.scripted import text_script
+from support.scripted import error_script, text_script
 
 BASE = "http://127.0.0.1:8000"
 
@@ -144,6 +144,106 @@ def test_delete_child_session_guard_and_parent_delete_does_not_cascade(tmp_path:
         runtime.close()
 
 
+def test_cancel_preserves_accepted_user_message_for_resume_and_client_id(
+    tmp_path: Path,
+) -> None:
+    started = threading.Event()
+
+    def slow(options):
+        yield TextDelta(index=0, text="partial")
+        started.set()
+        options.cancel.wait(2.0)
+
+    runtime, _adapter = make_runtime(
+        tmp_path / "cancel-keeps", [slow, text_script("resumed second")]
+    )
+    try:
+        session_id = runtime.create_session()["id"]
+        runtime.submit(session_id, "first")
+        assert started.wait(3.0)
+        accepted = runtime.submit(
+            session_id, "second question", message_id="web-client-1"
+        )
+        assert accepted == {
+            "accepted": True,
+            "sessionId": session_id,
+            "messageId": "web-client-1",
+        }
+        pending = runtime.get_session(session_id)
+        assert [(item["id"], item["text"]) for item in pending["pendingInputs"]] == [
+            ("web-client-1", "second question")
+        ]
+        assert runtime.cancel(session_id) is True
+        idle = wait_view(runtime, session_id, lambda item: item["status"] == "idle")
+        assert idle["needsResume"] is True
+        assert [(item["id"], item["text"]) for item in idle["pendingInputs"]] == [
+            ("web-client-1", "second question")
+        ]
+        assert runtime.resume(session_id) == {
+            "resumed": True,
+            "sessionId": session_id,
+        }
+        done = wait_view(
+            runtime,
+            session_id,
+            lambda item: item["status"] == "idle"
+            and not item["needsResume"]
+            and "resumed second" in assistant_texts(item),
+        )
+        assert done["pendingInputs"] == []
+        assert any(
+            message.get("id") == "web-client-1"
+            for message in done["messages"]
+            if message.get("role") == "user"
+        )
+    finally:
+        runtime.close()
+
+
+def test_message_id_http_contract_rejects_invalid_and_duplicate_ids(
+    tmp_path: Path,
+) -> None:
+    runtime, _adapter = make_runtime(tmp_path / "message-id", [text_script("answer")])
+    try:
+        with TestClient(create_app(runtime), base_url=BASE) as client:
+            session_id = client.post("/api/sessions", json={}).json()["id"]
+            invalid = client.post(
+                f"/api/sessions/{session_id}/messages",
+                json={"text": "hello", "messageId": "bad id!"},
+            )
+            assert invalid.status_code == 400
+            assert invalid.json()["error"]["code"] == "INVALID_REQUEST"
+            sent = client.post(
+                f"/api/sessions/{session_id}/messages",
+                json={"text": "hello", "messageId": "web-1"},
+            )
+            assert sent.status_code == 202
+            assert sent.json() == {
+                "accepted": True,
+                "sessionId": session_id,
+                "messageId": "web-1",
+            }
+            done = wait_view(
+                runtime,
+                session_id,
+                lambda item: item["status"] == "idle"
+                and "answer" in assistant_texts(item),
+            )
+            assert any(
+                message.get("id") == "web-1"
+                for message in done["messages"]
+                if message.get("role") == "user"
+            )
+            duplicate = client.post(
+                f"/api/sessions/{session_id}/messages",
+                json={"text": "again", "messageId": "web-1"},
+            )
+            assert duplicate.status_code == 400
+            assert duplicate.json()["error"]["code"] == "INVALID_REQUEST"
+    finally:
+        runtime.close()
+
+
 def test_graceful_close_keeps_queued_input_for_resume(tmp_path: Path) -> None:
     started = threading.Event()
 
@@ -260,5 +360,133 @@ def test_titles_are_normalized_bounded_and_ignore_runtime_context(tmp_path: Path
         assert preserved["title"] == created["title"]
         listed = {item["id"]: item for item in runtime.list_sessions()}
         assert listed[created["id"]]["title"] == created["title"]
+    finally:
+        runtime.close()
+
+
+def test_failed_turn_auto_retries_same_model_and_reuses_user_message(tmp_path: Path) -> None:
+    runtime, adapter = make_runtime(
+        tmp_path,
+        [
+            error_script("CONTENT_REFUSED", "Chat completions content was filtered"),
+            error_script("CONTENT_REFUSED", "Chat completions content was filtered"),
+            text_script("retried answer"),
+        ],
+    )
+    try:
+        with TestClient(create_app(runtime), base_url=BASE) as client:
+            session_id = client.post("/api/sessions", json={}).json()["id"]
+            sent = client.post(
+                f"/api/sessions/{session_id}/messages",
+                json={"text": "请继续讨论这个问题"},
+            )
+            assert sent.status_code == 202
+            done = wait_view(
+                runtime,
+                session_id,
+                lambda item: item["status"] == "idle"
+                and item.get("lastTurnError") is None
+                and item.get("retryState") is None
+                and any(
+                    message.get("role") == "assistant"
+                    for message in item["messages"]
+                ),
+            )
+            assert len(adapter.calls) == 3
+            assert {
+                (call.provider, call.model) for call in adapter.calls
+            } == {("p", "m")}
+            assert all(
+                call.messages[-1].content[0].text == "请继续讨论这个问题"
+                for call in adapter.calls
+            )
+            user_messages = [
+                message for message in done["messages"] if message.get("role") == "user"
+            ]
+            assert len(user_messages) == 3
+            assert user_messages[0].get("source") is None
+            assert all(
+                message["source"]["kind"] == "runtime-context"
+                and message["content"][0]["text"] == "请继续讨论这个问题"
+                for message in user_messages[1:]
+            )
+            assistants = [
+                message
+                for message in done["messages"]
+                if message.get("role") == "assistant"
+            ]
+            assert assistants[-1]["content"][0]["text"] == "retried answer"
+            no_error = client.post(f"/api/sessions/{session_id}/retry")
+            assert no_error.status_code == 400
+            assert no_error.json()["error"]["code"] == "INVALID_REQUEST"
+    finally:
+        runtime.close()
+
+
+def test_failed_turn_retry_exhaustion_and_manual_cycle_restarts_two_retries(
+    tmp_path: Path,
+) -> None:
+    runtime, adapter = make_runtime(
+        tmp_path,
+        [
+            error_script("CONTENT_REFUSED", "filtered"),
+            error_script("CONTENT_REFUSED", "filtered"),
+            error_script("CONTENT_REFUSED", "filtered"),
+            error_script("CONTENT_REFUSED", "filtered"),
+            text_script("manual retry answer"),
+        ],
+    )
+    try:
+        with TestClient(create_app(runtime), base_url=BASE) as client:
+            session_id = client.post("/api/sessions", json={}).json()["id"]
+            client.post(
+                f"/api/sessions/{session_id}/messages",
+                json={"text": "请继续讨论这个问题"},
+            )
+            exhausted = wait_view(
+                runtime,
+                session_id,
+                lambda item: item["status"] == "idle"
+                and item.get("lastTurnError") is not None
+                and isinstance(item.get("retryState"), dict)
+                and item["retryState"].get("exhausted") is True,
+            )
+            assert len(adapter.calls) == 3
+            assert exhausted["lastTurnError"]["code"] == "CONTENT_REFUSED"
+            assert exhausted["retryState"] == {
+                "code": "CONTENT_REFUSED",
+                "attempt": 2,
+                "maxAttempts": 2,
+                "active": False,
+                "exhausted": True,
+            }
+            retried = client.post(f"/api/sessions/{session_id}/retry")
+            assert retried.status_code == 202
+            done = wait_view(
+                runtime,
+                session_id,
+                lambda item: item["status"] == "idle"
+                and item.get("lastTurnError") is None
+                and item.get("retryState") is None
+                and any(
+                    message.get("role") == "assistant"
+                    for message in item["messages"]
+                ),
+            )
+            assert len(adapter.calls) == 5
+            assistants = [
+                message
+                for message in done["messages"]
+                if message.get("role") == "assistant"
+            ]
+            assert assistants[-1]["content"][0]["text"] == "manual retry answer"
+            user_messages = [
+                message for message in done["messages"] if message.get("role") == "user"
+            ]
+            assert len(user_messages) == 5
+            assert all(
+                message["content"][0]["text"] == "请继续讨论这个问题"
+                for message in user_messages
+            )
     finally:
         runtime.close()

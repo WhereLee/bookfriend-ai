@@ -19,6 +19,7 @@ describe("stream protocol", () => {
     expect(eventEffects("assistant/attempt")).toEqual({ refresh: true, clearLive: true });
     expect(eventEffects("turn/end")).toEqual({ refresh: true, clearLive: true });
     expect(eventEffects("user/message")).toEqual({ refresh: true, clearLive: false });
+    expect(eventEffects("agent/inbox/spliced")).toEqual({ refresh: true, clearLive: false });
     expect(eventEffects("tool/result")).toEqual({ refresh: true, clearLive: false });
     expect(eventEffects("assistant/stream")).toEqual({ refresh: false, clearLive: false });
     expect(eventEffects("step/start")).toEqual({ refresh: false, clearLive: false });

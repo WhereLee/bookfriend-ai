@@ -438,6 +438,8 @@ class RuntimeViewsMixin:
             )
             usage = projection.usage()
             draft = projection.interrupted_draft()
+            last_turn_error = projection.last_turn_error
+            retry_state = dict(state.retry_state) if isinstance(state.retry_state, dict) else None
             updated_at = projection.updated_at or session.header.created_at
             catalog = tuple(state.catalog_entries)
         title = self._view_title(session.header, projection)
@@ -464,6 +466,8 @@ class RuntimeViewsMixin:
             "streamSeq": stream_seq,
             "liveText": live_text,
             "interruptedDraft": draft,
+            "lastTurnError": last_turn_error,
+            "retryState": retry_state,
             "presentations": presentations,
             "usage": usage,
             "pendingApprovals": self.approval_broker.pending(session.id),

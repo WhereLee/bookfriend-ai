@@ -115,11 +115,11 @@ CLI 额外会报 `FILE_NOT_FOUND`、`CANCELLED`。
   - `read_chapter`：参数 `book_id?`, `seq`（必填 int）, `start_line?`, `end_line?`；返回行号+完整原文；渲染明确标出章节标题、章序号与行号；参数错误 `INVALID_ARGS`，坏章 `BOOK_CORRUPT`；不截断。
   - `search_text`：参数 `book_id?`, `query`（必填非空）, `offset?`, `limit?`（默认 50，上限 200）, `case_sensitive?`；按行子串匹配并分页。结果逐行标明章节标题、行号、章序号与匹配序号，附下一 `offset` 与剩余匹配数、越界 offset 提示，并提醒涉及因果/时间顺序/师承时用 `read_chapter` 读相邻行确认。
 - 工具卡片 `callView`：`list_books`/`查看书架`、`list_chapters`/`查看章节目录`、`read_chapter`/`读取章节`、`search_text`/`搜索正文`；前端工具标题映射在 `frontend/src/features/novel/novelConfig.ts`。
-- 引用渲染：正文中的 `[显示文本](cite:章序号:起始行[-结束行])` 由通用 `Markdown`/`CitationLink` 解析，`NovelCitationProvider` 用现有 `GET /api/novel/books/{book_id}/chapters` 缓存章节映射并在 `NovelCitation` 中显示悬浮/聚焦/点击来源卡（不直接暴露行号）；无 provider、旧格式文本或无效引用降级为纯文本；“复制回复”通过 `stripCitationLinks` 去掉引用标记。
+- 引用渲染：正文中的 `[显示文本](cite:章序号:起始行[-结束行])` 由通用 `Markdown`/`CitationLink` 解析，`NovelCitationProvider` 用现有 `GET /api/novel/books/{book_id}/chapters` 缓存章节映射并在 `NovelCitation` 中显示悬浮/聚焦/点击/键盘来源卡（不直接暴露行号）；长引用用流式行内 `span[role=button]`，可拖选原文且保持后随标点不换行，拖选文本时不误弹卡；模型偶尔写成数字占位标签（如 `（[40:239](cite:40:239)）`）时，前端归一为紧凑引用 marker 并去掉只包裹该引用的括号，复制/导出同步去掉占位数字；来源卡打开时按引用行范围懒加载 `GET /api/novel/books/{book_id}/chapters/{seq}?startLine=&endLine=` 并在书名/章节/行号下显示对应原文（多行保留换行、去除首尾空白、超长可滚动，失败显示“原文读取失败”），请求由 React Query 缓存且不在渲染消息时预取全部引用；无 provider、旧格式文本或无效引用降级为纯文本；“复制回复”通过 `stripCitationLinks` 去掉引用标记。
 
 ## 8. 前端书友产品壳（摘要）
 
-- `frontend/src/App.tsx` 只渲染 `features/novel/NovelApp`；`NovelApp` 负责书架/`?book=<id>`/裸 `#<sessionId>`/旧会话分组只读/移除小说/元数据创建（`{bookId}`）/模型切换/导航 epoch 与 3s 首条握手回退。
+- `frontend/src/App.tsx` 只渲染 `features/novel/NovelApp`；`NovelApp` 负责书架/`?book=<id>`/裸 `#<sessionId>`/旧会话分组只读/移除小说/元数据创建（`{bookId}`）/模型切换/导航 epoch、客户端 `messageId` 乐观消息与创建后立即发送（不等待 SSE 握手）。
 - `features/novel/` 还包含 `BookshelfPage.tsx`、`NovelUploadDialog.tsx`、`useNovelImport.ts`、`NovelRulesDialog.tsx`、`novelConfig.ts`（欢迎文案/工具标题/建议）。调研模式、模式选择器与研究进展面板已移除；通用壳的 SubagentDialog/子代理页签保留，但书友会话固定隐藏。通用壳与线程组件不得 import 本 feature。
 - 详情见 [frontend/README.md](../frontend/README.md)。
 

@@ -41,7 +41,7 @@ async function waitForAnswer(page, deadline) {
         userMessages: document.querySelectorAll("article.message.user").length,
         assistants: assistants.map((node) => node.innerText.trim()),
         toolCards: document.querySelectorAll(".tool-card").length,
-        citations: document.querySelectorAll("button.citation-link, button.citation-marker").length,
+        citations: document.querySelectorAll(".citation-link, .citation-marker").length,
       };
     });
     const last = snapshot.assistants.at(-1) || "";

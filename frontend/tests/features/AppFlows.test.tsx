@@ -14,7 +14,6 @@ import {
   MockEventSource,
   TEST_BOOK_ID,
   awaitThreadLive,
-  captureFallbackTimers,
   deferred,
   mockAppApi,
   renderApp,
@@ -29,7 +28,7 @@ import {
   viewB,
   waitForComposerEnabled,
 } from "../support/app";
-import { makeApproval, makeSessionSummary, makeView } from "../support/factories";
+import { makeApproval, makeSessionSummary, makeUserMessage, makeView } from "../support/factories";
 beforeEach(setupAppTestEnv);
 afterEach(teardownAppTestEnv);
 describe("F3 approval failure and APPROVAL_NOT_PENDING", () => {
@@ -85,7 +84,7 @@ describe("F3 approval failure and APPROVAL_NOT_PENDING", () => {
     await waitFor(() => expect(getSession.mock.calls.length).toBeGreaterThanOrEqual(2));
   });
 });
-describe("first-message 3s fallback and navigation cleanup", () => {
+describe("first-message immediate send and draft cleanup", () => {
   async function openPendingNewChat(
     user: ReturnType<typeof userEvent.setup>,
     text: string,
@@ -106,82 +105,74 @@ describe("first-message 3s fallback and navigation cleanup", () => {
     await user.keyboard("{Enter}");
     await screen.findByRole("heading", { name: "新会话" });
   }
-  it("falls back to one send after 3s when the live handshake never arrives", async () => {
+  it("sends immediately without waiting for the live handshake", async () => {
     const user = userEvent.setup();
-    const timers = captureFallbackTimers();
     const sendDeferred = deferred<SendMessageResult>();
     const sendSpy = vi.spyOn(api, "sendMessage").mockImplementation(() => sendDeferred.promise);
-    await openPendingNewChat(user, "回退消息");
-    await waitFor(() => expect(timers.pending.size).toBe(1));
-    const timer = [...timers.pending.entries()][0];
-    expect(timer).toBeDefined();
-    expect(sendSpy).not.toHaveBeenCalled();
-    expect(localStorage.getItem(draftKey("novel-new:book-1"))).toBe("回退消息");
+    await openPendingNewChat(user, "立即发送消息");
+    await waitFor(() =>
+      expect(sendSpy).toHaveBeenCalledWith("C", "立即发送消息", {
+        messageId: expect.any(String),
+      }),
+    );
+    const messageId = sendSpy.mock.calls[0]?.[2]?.messageId;
+    expect(typeof messageId).toBe("string");
+    expect(screen.getByLabelText("你的消息")).toHaveTextContent("立即发送消息");
+    expect(localStorage.getItem(draftKey("novel-new:book-1"))).toBe("立即发送消息");
     expect(localStorage.getItem(draftKey("C"))).toBeNull();
-    act(() => timer?.[1]());
-    await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("C", "回退消息"));
     await act(async () => {
-      sendDeferred.resolve({ accepted: true, sessionId: "C" });
+      sendDeferred.resolve({ accepted: true, sessionId: "C", messageId });
     });
     await waitFor(() => expect(localStorage.getItem(draftKey("novel-new:book-1"))).toBeNull());
     expect(localStorage.getItem(draftKey("C"))).toBeNull();
     await waitFor(() => expect(screen.getByLabelText("输入消息")).toHaveValue(""));
     expect(sendSpy).toHaveBeenCalledTimes(1);
-    expect(timers.cleared).toContain(timer?.[0]);
   });
-  it("cancels the fallback on navigation and keeps the text on C's draft", async () => {
+  it("does not resend when clicking the already-active session row during the first send", async () => {
     const user = userEvent.setup();
-    const timers = captureFallbackTimers();
-    const sendSpy = vi
-      .spyOn(api, "sendMessage")
-      .mockRejectedValue(new Error("send must not run after navigation"));
-    await openPendingNewChat(user, "切走消息");
-    await waitFor(() => expect(timers.pending.size).toBe(1));
-    const timerId = [...timers.pending.keys()][0];
-    expect(timerId).toBeDefined();
-    await user.click(within(sidebarEl()).getByText("会话 A"));
-    await screen.findByRole("heading", { name: "会话 A" });
-    await waitFor(() => expect(timers.pending.size).toBe(0));
-    expect(timers.cleared).toContain(timerId);
-    expect(sendSpy).not.toHaveBeenCalled();
-    await waitFor(() => expect(localStorage.getItem(draftKey("C"))).toBe("切走消息"));
-    expect(localStorage.getItem(draftKey("novel-new:book-1"))).toBeNull();
-    expect(localStorage.getItem(draftKey("A"))).toBeNull();
-    await waitFor(() => expect(screen.getByLabelText("输入消息")).toHaveValue(""));
-  });
-  it("keeps the pending fallback when clicking the already-active session row", async () => {
-    const user = userEvent.setup();
-    const timers = captureFallbackTimers();
     const sendDeferred = deferred<SendMessageResult>();
     const sendSpy = vi.spyOn(api, "sendMessage").mockImplementation(() => sendDeferred.promise);
     await openPendingNewChat(user, "当前会话消息", [
       makeSessionSummary({ id: "C", title: "新会话", bookId: TEST_BOOK_ID }),
     ]);
-    await waitFor(() => expect(timers.pending.size).toBe(1));
+    await waitFor(() =>
+      expect(sendSpy).toHaveBeenCalledWith("C", "当前会话消息", {
+        messageId: expect.any(String),
+      }),
+    );
     await user.click(within(sidebarEl()).getByText("新会话"));
     await screen.findByRole("heading", { name: "新会话" });
-    const timer = [...timers.pending.entries()][0];
-    expect(timer).toBeDefined();
-    const timerId = timer?.[0];
-    await waitFor(() => expect(timers.pending.size).toBe(1));
-    expect(timers.pending.has(timerId as number)).toBe(true);
-    expect(timers.cleared).not.toContain(timerId);
-    act(() => timer?.[1]());
-    await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("C", "当前会话消息"));
     expect(sendSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("你的消息")).toHaveTextContent("当前会话消息");
     await act(async () => {
       sendDeferred.resolve({ accepted: true, sessionId: "C" });
     });
     await waitFor(() => expect(localStorage.getItem(draftKey("novel-new:book-1"))).toBeNull());
     expect(localStorage.getItem(draftKey("C"))).toBeNull();
     await waitFor(() => expect(screen.getByLabelText("输入消息")).toHaveValue(""));
-    expect(screen.getByText("正在建立实时连接…")).toBeInTheDocument();
+  });
+  it("shows the first message while the SSE handshake is still pending", async () => {
+    const user = userEvent.setup();
+    const sendDeferred = deferred<SendMessageResult>();
+    const sendSpy = vi.spyOn(api, "sendMessage").mockImplementation(() => sendDeferred.promise);
+    await openPendingNewChat(user, "等待握手也先显示");
+    await waitFor(() =>
+      expect(sendSpy).toHaveBeenCalledWith("C", "等待握手也先显示", {
+        messageId: expect.any(String),
+      }),
+    );
+    expect(screen.getByLabelText("你的消息")).toHaveTextContent("等待握手也先显示");
   });
   it("keeps a new-chat draft edited while the first message send is still in flight", async () => {
     const user = userEvent.setup();
     const sendDeferred = deferred<SendMessageResult>();
     const sendSpy = vi.spyOn(api, "sendMessage").mockImplementation(() => sendDeferred.promise);
     await openPendingNewChat(user, "第一条消息");
+    await waitFor(() =>
+      expect(sendSpy).toHaveBeenCalledWith("C", "第一条消息", {
+        messageId: expect.any(String),
+      }),
+    );
     await waitFor(() =>
       expect(
         MockEventSource.instances.some((item) => item.url.includes("/sessions/C/events")),
@@ -190,7 +181,6 @@ describe("first-message 3s fallback and navigation cleanup", () => {
     act(() => {
       MockEventSource.lastFor("C").open();
     });
-    await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("C", "第一条消息"));
     const listSessions = vi.spyOn(api, "listSessions");
     await waitFor(() => expect(listSessions.mock.calls.length).toBeGreaterThanOrEqual(2));
     const callsBefore = listSessions.mock.calls.length;
@@ -224,7 +214,11 @@ describe("first-message 3s fallback and navigation cleanup", () => {
     await waitForComposerEnabled();
     await user.type(screen.getByLabelText("输入消息"), "现有会话消息");
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("A", "现有会话消息"));
+    await waitFor(() =>
+      expect(sendSpy).toHaveBeenCalledWith("A", "现有会话消息", {
+        messageId: expect.any(String),
+      }),
+    );
     await waitFor(() => expect(localStorage.getItem(draftKey("A"))).toBeNull());
     await waitFor(() => expect(screen.getByLabelText("输入消息")).toHaveValue(""));
   });
@@ -317,6 +311,152 @@ describe("F3 session-scoped refresh and busy state", () => {
   });
 });
 describe("F3 send/draft targets and first-message handshake", () => {
+  it("shows a sent message immediately and removes the optimistic copy once persisted", async () => {
+    const user = userEvent.setup();
+    const views = {
+      A: makeView({ id: "A", title: "会话 A" }),
+      B: viewB,
+    };
+    mockAppApi(views);
+    const sendDeferred = deferred<SendMessageResult>();
+    const sendSpy = vi.spyOn(api, "sendMessage").mockImplementation(() => sendDeferred.promise);
+    MockEventSource.autoOpen = true;
+    renderApp();
+    await screen.findByRole("heading", { name: "会话 A" });
+    await waitForComposerEnabled();
+    await user.type(screen.getByLabelText("输入消息"), "马上显示的消息");
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(sendSpy).toHaveBeenCalledWith("A", "马上显示的消息", {
+        messageId: expect.any(String),
+      }),
+    );
+    const messageId = sendSpy.mock.calls[0]?.[2]?.messageId;
+    expect(typeof messageId).toBe("string");
+    expect(screen.getByLabelText("你的消息")).toHaveTextContent("马上显示的消息");
+
+    views.A = makeView({
+      id: "A",
+      title: "会话 A",
+      messages: [{ ...makeUserMessage("马上显示的消息"), id: messageId }],
+    });
+    act(() => {
+      MockEventSource.lastFor("A").emit({
+        type: "event",
+        sessionId: "A",
+        seq: 99,
+        event: { type: "user/message" },
+      });
+    });
+    await waitFor(() => expect(screen.getAllByLabelText("你的消息")).toHaveLength(1));
+    expect(screen.getByLabelText("你的消息")).toHaveTextContent("马上显示的消息");
+    await act(async () => {
+      sendDeferred.resolve({ accepted: true, sessionId: "A", messageId });
+    });
+    expect(screen.getAllByLabelText("你的消息")).toHaveLength(1);
+    expect(screen.getByLabelText("你的消息")).toHaveTextContent("马上显示的消息");
+  });
+  it("refreshes pendingInputs when a queued message is accepted during a running turn", async () => {
+    const user = userEvent.setup();
+    const views = {
+      A: makeView({ id: "A", title: "会话 A", status: "running", busy: true }),
+      B: viewB,
+    };
+    mockAppApi(views);
+    const sendDeferred = deferred<SendMessageResult>();
+    const sendSpy = vi.spyOn(api, "sendMessage").mockImplementation(() => sendDeferred.promise);
+    MockEventSource.autoOpen = true;
+    renderApp();
+    await screen.findByRole("heading", { name: "会话 A" });
+    await waitForComposerEnabled();
+    await user.type(screen.getByLabelText("输入消息"), "运行中排队消息");
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(sendSpy).toHaveBeenCalledWith("A", "运行中排队消息", {
+        messageId: expect.any(String),
+      }),
+    );
+    const messageId = sendSpy.mock.calls[0]?.[2]?.messageId;
+    views.A = makeView({
+      id: "A",
+      title: "会话 A",
+      status: "running",
+      busy: true,
+      pendingInputs: [{ id: messageId, role: "user", text: "运行中排队消息" }],
+    });
+    act(() => {
+      MockEventSource.lastFor("A").emit({
+        type: "event",
+        sessionId: "A",
+        seq: 99,
+        event: { type: "agent/inbox/spliced" },
+      });
+    });
+    expect(await screen.findByText("已排队 1 条")).toBeInTheDocument();
+    expect(screen.getByLabelText("已排队的输入")).toHaveTextContent("运行中排队消息");
+    await act(async () => {
+      sendDeferred.resolve({ accepted: true, sessionId: "A", messageId });
+    });
+    expect(screen.getAllByLabelText("你的消息")).toHaveLength(1);
+  });
+  it("keeps an accepted queued message and its optimistic bubble through stop/resume", async () => {
+    const user = userEvent.setup();
+    const views = {
+      A: makeView({ id: "A", title: "会话 A", status: "running", busy: true }),
+      B: viewB,
+    };
+    mockAppApi(views);
+    const sendDeferred = deferred<SendMessageResult>();
+    const sendSpy = vi.spyOn(api, "sendMessage").mockImplementation(() => sendDeferred.promise);
+    const cancelSpy = vi.spyOn(api, "cancel").mockResolvedValue({ cancelled: true });
+    const resumeSpy = vi.spyOn(api, "resume").mockResolvedValue({ resumed: true, sessionId: "A" });
+    MockEventSource.autoOpen = true;
+    renderApp();
+    await screen.findByRole("heading", { name: "会话 A" });
+    await waitForComposerEnabled();
+    await user.type(screen.getByLabelText("输入消息"), "停止后保留消息");
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(sendSpy).toHaveBeenCalledWith("A", "停止后保留消息", {
+        messageId: expect.any(String),
+      }),
+    );
+    const messageId = sendSpy.mock.calls[0]?.[2]?.messageId;
+    await act(async () => {
+      sendDeferred.resolve({ accepted: true, sessionId: "A", messageId });
+    });
+    await user.click(screen.getByRole("button", { name: "停止生成" }));
+    await waitFor(() => expect(cancelSpy).toHaveBeenCalledWith("A"));
+    views.A = makeView({
+      id: "A",
+      title: "会话 A",
+      status: "idle",
+      pendingInputs: [{ id: messageId, role: "user", text: "停止后保留消息" }],
+      needsResume: true,
+    });
+    act(() => {
+      MockEventSource.lastFor("A").emit({
+        type: "status",
+        sessionId: "A",
+        seq: 100,
+        status: "idle",
+      });
+    });
+    expect(await screen.findByText(/有 1 条输入等待恢复/)).toBeInTheDocument();
+    expect(screen.getAllByLabelText("你的消息")).toHaveLength(1);
+    expect(screen.getByLabelText("你的消息")).toHaveTextContent("停止后保留消息");
+    views.A = makeView({
+      id: "A",
+      title: "会话 A",
+      status: "idle",
+      messages: [{ ...makeUserMessage("停止后保留消息"), id: messageId }],
+    });
+    await user.click(screen.getByRole("button", { name: "恢复执行" }));
+    await waitFor(() => expect(resumeSpy).toHaveBeenCalledWith("A"));
+    await waitFor(() => expect(screen.queryByText(/有 1 条输入等待恢复/)).not.toBeInTheDocument());
+    expect(screen.getAllByLabelText("你的消息")).toHaveLength(1);
+    expect(screen.getByLabelText("你的消息")).toHaveTextContent("停止后保留消息");
+  });
   it("restores a failed send to the originating session draft, never into the switched-to session", async () => {
     const user = userEvent.setup();
     const sendDeferred = deferred<SendMessageResult>();
@@ -328,7 +468,11 @@ describe("F3 send/draft targets and first-message handshake", () => {
     await waitForComposerEnabled();
     await user.type(screen.getByLabelText("输入消息"), "A 的消息");
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("A", "A 的消息"));
+    await waitFor(() =>
+      expect(sendSpy).toHaveBeenCalledWith("A", "A 的消息", {
+        messageId: expect.any(String),
+      }),
+    );
     await user.click(within(sidebarEl()).getByText("会话 B"));
     await screen.findByRole("heading", { name: "会话 B" });
     await waitForComposerEnabled();
@@ -346,7 +490,7 @@ describe("F3 send/draft targets and first-message handshake", () => {
     await screen.findByRole("heading", { name: "会话 A" });
     await waitFor(() => expect(screen.getByLabelText("输入消息")).toHaveValue("A 的消息"));
   });
-  it("keeps the new-chat draft through the first-message handshake and clears it only after acceptance", async () => {
+  it("keeps the new-chat draft and clears it only after send acceptance", async () => {
     const user = userEvent.setup();
     const created = makeView({ id: "C", title: "新会话" });
     vi.spyOn(api, "createSession").mockResolvedValue(created);
@@ -365,20 +509,14 @@ describe("F3 send/draft targets and first-message handshake", () => {
     await user.keyboard("{Enter}");
     await screen.findByRole("heading", { name: "新会话" });
     await waitFor(() =>
-      expect(
-        MockEventSource.instances.some((item) => item.url.includes("/sessions/C/events")),
-      ).toBe(true),
+      expect(sendSpy).toHaveBeenCalledWith("C", "第一条消息", {
+        messageId: expect.any(String),
+      }),
     );
-    expect(sendSpy).not.toHaveBeenCalled();
-    expect(localStorage.getItem(draftKey("novel-new:book-1"))).toBe("第一条消息");
-    act(() => {
-      MockEventSource.lastFor("C").open();
-    });
-    await waitFor(() => expect(sendSpy).toHaveBeenCalledWith("C", "第一条消息"));
-    expect(sendSpy).toHaveBeenCalledTimes(1);
+    const messageId = sendSpy.mock.calls[0]?.[2]?.messageId;
     expect(localStorage.getItem(draftKey("novel-new:book-1"))).toBe("第一条消息");
     await act(async () => {
-      sendDeferred.resolve({ accepted: true, sessionId: "C" });
+      sendDeferred.resolve({ accepted: true, sessionId: "C", messageId });
     });
     await waitFor(() => expect(localStorage.getItem(draftKey("novel-new:book-1"))).toBeNull());
     expect(localStorage.getItem(draftKey("C"))).toBeNull();

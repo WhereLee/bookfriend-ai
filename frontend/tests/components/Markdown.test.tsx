@@ -69,6 +69,23 @@ describe("Markdown safety and rendering", () => {
       expect(source, file).not.toMatch(/innerHTML\s*=/);
     }
   });
+  it("repairs CJK bold delimiters before adjacent text while preserving code", () => {
+    const content = [
+      "**但王重阳早就把他看穿了。**师兄给他的判词是另一回事。",
+      "",
+      "`**窗口。**下一句`",
+      "",
+      "```",
+      "**代码。**仍原样",
+      "```",
+    ].join("\n");
+    const { container } = render(<Markdown content={content} />);
+    expect(container.querySelector("strong")?.textContent).toBe("但王重阳早就把他看穿了。");
+    expect(container.textContent).not.toContain("**但王重阳");
+    const code = container.querySelector("code.md-inline-code");
+    expect(code?.textContent).toBe("**窗口。**下一句");
+    expect(container.querySelector("pre")?.textContent).toContain("**代码。**仍原样");
+  });
 });
 declare global {
   interface Window {

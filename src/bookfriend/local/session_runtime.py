@@ -34,6 +34,7 @@ class SessionSlot:
     lifecycle: str = "ready"
     active_leases: int = 0
     last_used: float = field(default_factory=time.monotonic)
+    retry_state: dict[str, Any] | None = None
 
 
 class _LoadAttempt:

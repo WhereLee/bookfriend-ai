@@ -6,7 +6,7 @@
 - 通用内核保持业务无关；书友长文本域在 `src/bookfriend/novel/`，装配在 `src/bookfriend/novel_app/`。
 - 旧 M2 阅读器/目录/overlay/`?view=novel` 已删除；旧无 `bookId` 会话保留为只读“旧会话”，有 `bookId` 的旧会话可从裸 `#<sessionId>` 自动定位。
 
-> 技术细节：[架构与工程地图](docs/architecture.md) · [书友域契约](docs/novel.md) · [数字与策略标准](docs/harness-standards.md) · [最近验证快照](docs/verification.md) · [设计概念](docs/设计概念.md) · [小说侧评测计划](docs/novel-eval-plan.md) · [前端开发说明](frontend/README.md) · [开发指南/AGENTS](AGENTS.md)
+> 技术细节：[架构与工程地图](docs/architecture.md) · [书友域契约](docs/novel.md) · [记忆系统讨论记录（未实现）](docs/memory-system-design.md) · [数字与策略标准](docs/harness-standards.md) · [最近验证快照](docs/verification.md) · [设计概念](docs/设计概念.md) · [小说侧评测计划（已归档）](docs/novel-eval-plan.md) · [前端开发说明](frontend/README.md) · [开发指南/AGENTS](AGENTS.md)
 
 ## 快速开始
 
@@ -46,7 +46,7 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源�
 | `src/bookfriend/composition.py`、`__main__.py`、`backup.py`、`benchmark.py` | 生产组合根与 `bookfriend` CLI（uvicorn factory `bookfriend.composition:create_app`）；本地数据备份/恢复 CLI；合成会话与可选只读 TXT 基准 CLI（不调用真实模型） |
 | `frontend/` | React 19 + TypeScript + Vite 8 + Tailwind CSS 4；`App.tsx` 只渲染 `features/novel/NovelApp`，通用壳 `features/workspace/`，线程/SSE 在 `features/thread/` |
 | `tests/` | pytest：内核、本地运行时/HTTP/SSE/安全/恢复/编排、书友域/API/阅读流程、导入边界；当前规模与结果见 `docs/verification.md` |
-| `docs/` | `architecture.md`、`novel.md`、`harness-standards.md`、`verification.md`、`设计概念.md` 与历史截图 |
+| `docs/` | `architecture.md`、`novel.md`、`memory-system-design.md`（讨论记录，未实现）、`harness-standards.md`、`verification.md`、`设计概念.md` 与历史截图 |
 | `.env.example`、`.github/workflows/python-ci.yml` | 配置示例；CI（后端 ruff/pytest/compileall、前端 lint/typecheck/test/build 产物新鲜度、Chromium E2E） |
 
 ## 本地运行模型
@@ -71,7 +71,7 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/（产物需与源�
 - `GET /api/health`：模式、当前活动路由、全部路由能力、压缩生效值、instructions 元数据、熔断快照、审批模式、编排容量；不返回数据目录/密钥/指令正文。
 - `PUT /api/model`：切换活动模型路由并返回最新 health。
 - `GET /api/sessions`、`POST /api/sessions`（`{title, metadata}`；兼容旧顶层 `bookId` 合并进 metadata，同键类型/值冲突 400）、`GET /api/sessions/{id}`、`GET /api/sessions/{id}/messages?before=<anchorSeq>&limit=<n>`（更早消息页）、`DELETE /api/sessions/{id}`。
-- `POST /api/sessions/{id}/messages`（202；运行中入队）、`POST .../cancel`、`POST .../resume`、`POST .../compact`。
+- `POST /api/sessions/{id}/messages`（202；运行中入队）、`POST .../cancel`、`POST .../resume`、`POST .../retry`（重试最近失败回合；`CONTENT_REFUSED` 默认自动重试 2 次并前端显示进度，耗尽后提示切换模型，手动重试再开启 2 次周期；复用原用户消息、不新增可见气泡）、`POST .../compact`。
 - `POST /api/sessions/{id}/approvals/{approval_id}`（`{"decision":"allow"|"reject"}`；非 pending `409 APPROVAL_NOT_PENDING`）。
 - `GET /api/sessions/{id}/subagents`、`GET .../subagents/{child_id}`；直接 GET 子代理会话 `409 SUBAGENT_SESSION_READ_ONLY`。
 - `GET /api/sessions/{id}/jobs`、`POST .../jobs/{job_id}/kill`。

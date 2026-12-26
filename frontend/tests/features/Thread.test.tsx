@@ -39,6 +39,7 @@ function controllerFor(state: Partial<ThreadState> = {}): ThreadController {
     retry: vi.fn(),
     cancel: vi.fn(async () => true),
     resume: vi.fn(async () => true),
+    retryTurn: vi.fn(async () => true),
     compact: vi.fn(async () => true),
     killJob: vi.fn(async () => true),
     resolveApproval: vi.fn(async () => true),
@@ -46,6 +47,7 @@ function controllerFor(state: Partial<ThreadState> = {}): ThreadController {
     approvalBusyIds: new Set(),
     cancelBusy: false,
     resumeBusy: false,
+    retryBusy: false,
     compactBusy: false,
     jobBusyIds: new Set(),
     loadingEarlier: false,
@@ -316,5 +318,59 @@ describe("Thread", () => {
     expect(rendered.queryByTestId("mode-selector")).toBeNull();
     rendered.rerender(<Thread {...threadProps()} />);
     expect(rendered.queryByTestId("welcome-extra")).toBeNull();
+  });
+  it("shows retry progress while an automatic retry is running", () => {
+    const props = threadProps({
+      sessionId: "session-1",
+      state: {
+        view: makeView({
+          status: "running",
+          busy: true,
+          messages: [makeUserMessage("请继续讨论")],
+          retryState: {
+            code: "CONTENT_REFUSED",
+            attempt: 1,
+            maxAttempts: 2,
+            active: true,
+            exhausted: false,
+          },
+        }),
+      },
+    });
+    render(<Thread {...props} />);
+    expect(screen.getByText("模型拒绝回答，正在进行第 1 次重试（共 2 次）…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "重试" })).not.toBeInTheDocument();
+  });
+
+  it("shows the exhausted hint and manual retry action after automatic retries fail", async () => {
+    const user = userEvent.setup();
+    const props = threadProps({
+      sessionId: "session-1",
+      state: {
+        view: makeView({
+          messages: [makeUserMessage("请继续讨论")],
+          lastTurnError: {
+            kind: "error",
+            code: "CONTENT_REFUSED",
+            message: "Chat completions content was filtered",
+            retryable: false,
+          },
+          retryState: {
+            code: "CONTENT_REFUSED",
+            attempt: 2,
+            maxAttempts: 2,
+            active: false,
+            exhausted: true,
+          },
+        }),
+      },
+    });
+    render(<Thread {...props} />);
+    expect(screen.getByText("上一轮回复未完成")).toBeInTheDocument();
+    expect(
+      screen.getByText("当前模型连续重试 2 次仍未成功，建议切换模型后重试。"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    expect(props.controller.retryTurn).toHaveBeenCalled();
   });
 });

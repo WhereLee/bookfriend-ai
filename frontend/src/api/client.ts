@@ -209,11 +209,15 @@ export const api = {
   deleteSession: (sessionId: string) =>
     apiRequest<void>(sessionPath(sessionId), { method: "DELETE" }),
 
-  sendMessage: (sessionId: string, text: string, signal?: AbortSignal) =>
+  sendMessage: (
+    sessionId: string,
+    text: string,
+    options?: { signal?: AbortSignal; messageId?: string },
+  ) =>
     apiRequest<SendMessageResult>(sessionPath(sessionId, "/messages"), {
       method: "POST",
-      body: { text },
-      signal,
+      body: { text, ...(options?.messageId ? { messageId: options.messageId } : {}) },
+      signal: options?.signal,
     }),
 
   cancel: (sessionId: string) =>
@@ -221,6 +225,12 @@ export const api = {
 
   resume: (sessionId: string) =>
     apiRequest<ResumeResult>(sessionPath(sessionId, "/resume"), { method: "POST" }),
+
+  retryLastTurn: (sessionId: string) =>
+    apiRequest<{ accepted: boolean; sessionId: string; retry?: boolean }>(
+      sessionPath(sessionId, "/retry"),
+      { method: "POST" },
+    ),
 
   compact: (sessionId: string) =>
     apiRequest<CompactResult>(sessionPath(sessionId, "/compact"), {

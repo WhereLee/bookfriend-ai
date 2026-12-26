@@ -9,6 +9,12 @@ export const CITATION_MARKER = "\u200b";
 const CITATION_HREF_RE = /^cite:(\d+):(\d+)(?:-(\d+))?$/;
 const CITATION_LINK_RE = /\[((?:\\.|[^\]\\])*)\]\(cite:(\d+):(\d+)(?:-(\d+))?\)/g;
 const RAW_CITATION_RE = /\[cite:(\d+):(\d+)(?:-(\d+))?\]/g;
+const RAW_BRACKET_CITATION_RE = /\[cite:(\d+):(\d+)(?:-(\d+))?\](?!\()/g;
+const NUMERIC_CITATION_LABEL_RE = /^\d+:\d+(?:[-–]\d+)?$/;
+const PARENTHESIZED_CITATION_LINK_RE =
+  /[（(][ \t]*\[((?:\\.|[^\]\\\n])*)\]\((cite:\d+:\d+(?:-\d+)?)\)[ \t]*[）)]/g;
+const PARENTHESIZED_RAW_CITATION_RE = /[（(][ \t]*\[cite:(\d+):(\d+)(?:-(\d+))?\][ \t]*[）)]/g;
+const PARENTHESIZED_MARKER_RE = /[（(][ \t]*\[\u200b\]\((cite:\d+:\d+(?:-\d+)?)\)[ \t]*[）)]/g;
 const FENCE_RE = /^\s*(```|~~~)/;
 const DUPLICATE_QUOTE_LINK_RE =
   /“([^”\n]{6,})”\s*\[(?:“([^”\n]{6,})”|"([^"\n]{6,})")\]\((cite:\d+:\d+(?:-\d+)?)\)/g;
@@ -57,6 +63,19 @@ function positiveInt(value: string): number | null {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
+function plainCitationLabel(label: string): string {
+  return label.replace(/\\([\\[\]])/g, "$1");
+}
+
+function isPlaceholderCitationLabel(label: string): boolean {
+  const plain = plainCitationLabel(label).trim();
+  return NUMERIC_CITATION_LABEL_RE.test(plain);
+}
+
+function isHiddenCitationLabel(label: string): boolean {
+  return plainCitationLabel(label).trim() === CITATION_MARKER || isPlaceholderCitationLabel(label);
+}
+
 export function parseCitationHref(href: string | null | undefined): CitationRef | null {
   if (!href) return null;
   const match = CITATION_HREF_RE.exec(href.trim());
@@ -89,8 +108,8 @@ export function normalizeCitationSyntax(content: string): string {
         return line;
       }
       if (inFence) return line;
-      const normalized = line.replace(
-        /\[cite:(\d+):(\d+)(?:-(\d+))?\](?!\()/g,
+      const rawMarkers = line.replace(
+        RAW_BRACKET_CITATION_RE,
         (full, seq: string, start: string, end?: string) => {
           const reference = parseCitationHref(`cite:${seq}:${start}${end ? `-${end}` : ""}`);
           return reference
@@ -98,6 +117,16 @@ export function normalizeCitationSyntax(content: string): string {
             : full;
         },
       );
+      const normalized = rawMarkers
+        .replace(
+          CITATION_LINK_RE,
+          (full, label: string, seq: string, start: string, end?: string) => {
+            if (!isPlaceholderCitationLabel(label)) return full;
+            const href = `cite:${seq}:${start}${end ? `-${end}` : ""}`;
+            return parseCitationHref(href) ? `[${CITATION_MARKER}](${href})` : full;
+          },
+        )
+        .replace(PARENTHESIZED_MARKER_RE, (_full, href: string) => `[${CITATION_MARKER}](${href})`);
       return collapseDuplicateCitationQuotes(normalized);
     })
     .join("\n");
@@ -115,8 +144,22 @@ export function formatCitationLinks(
   text: string,
   formatLabel: (reference: CitationRef) => string = fallbackCitationLabel,
 ): string {
-  if (!text) return text;
+  if (!text || !text.includes("cite:")) return text;
   return text
+    .replace(PARENTHESIZED_CITATION_LINK_RE, (full, label: string, href: string) => {
+      if (!isHiddenCitationLabel(label)) return full;
+      const reference = parseCitationHref(href);
+      return reference ? `（${formatLabel(reference)}）` : full;
+    })
+    .replace(
+      PARENTHESIZED_RAW_CITATION_RE,
+      (full, seqText: string, startText: string, endText?: string) => {
+        const reference = parseCitationHref(
+          `cite:${seqText}:${startText}${endText ? `-${endText}` : ""}`,
+        );
+        return reference ? `（${formatLabel(reference)}）` : full;
+      },
+    )
     .replace(RAW_CITATION_RE, (full, seqText: string, startText: string, endText?: string) => {
       const reference = parseCitationHref(
         `cite:${seqText}:${startText}${endText ? `-${endText}` : ""}`,
@@ -131,16 +174,30 @@ export function formatCitationLinks(
         );
         if (!reference) return full;
         const formatted = formatLabel(reference);
-        const plain = label.replace(/\\([\\[\]])/g, "$1");
-        if (!plain || plain === CITATION_MARKER) return `（${formatted}）`;
-        return `${plain}（${formatted}）`;
+        if (!plainCitationLabel(label) || isHiddenCitationLabel(label)) {
+          return `（${formatted}）`;
+        }
+        return `${plainCitationLabel(label)}（${formatted}）`;
       },
     );
 }
 
 export function stripCitationLinks(text: string): string {
-  if (!text) return text;
+  if (!text || !text.includes("cite:")) return text;
   return text
+    .replace(PARENTHESIZED_CITATION_LINK_RE, (full, label: string, href: string) => {
+      if (!isHiddenCitationLabel(label)) return full;
+      return parseCitationHref(href) ? "" : full;
+    })
+    .replace(
+      PARENTHESIZED_RAW_CITATION_RE,
+      (full, seqText: string, startText: string, endText?: string) => {
+        const reference = parseCitationHref(
+          `cite:${seqText}:${startText}${endText ? `-${endText}` : ""}`,
+        );
+        return reference ? "" : full;
+      },
+    )
     .replace(RAW_CITATION_RE, (full, seqText: string, startText: string, endText?: string) => {
       const reference = parseCitationHref(
         `cite:${seqText}:${startText}${endText ? `-${endText}` : ""}`,
@@ -153,7 +210,8 @@ export function stripCitationLinks(text: string): string {
         const reference = parseCitationHref(
           `cite:${seqText}:${startText}${endText ? `-${endText}` : ""}`,
         );
-        return reference ? label.replace(/\\([\\[\]])/g, "$1") : full;
+        if (!reference) return full;
+        return isHiddenCitationLabel(label) ? "" : plainCitationLabel(label);
       },
     );
 }

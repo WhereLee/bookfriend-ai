@@ -8,7 +8,7 @@ import {
   type NovelBook,
   type NovelSessionSummary,
 } from "@/api/novel";
-import type { ModelRouteInfo } from "@/api/types";
+import type { ChatMessage, ModelRouteInfo } from "@/api/types";
 import { useToast } from "@/components/ui/Toast";
 import { BookshelfPage } from "@/features/novel/BookshelfPage";
 import { NovelCitationProvider } from "@/features/novel/NovelCitation";
@@ -38,6 +38,13 @@ interface PendingSend {
   text: string;
   epoch: number;
   originDraftKey: string;
+  optimisticId: string;
+}
+
+interface OptimisticUserMessage {
+  id: string;
+  sessionId: string;
+  text: string;
 }
 
 function addSendTarget(current: ReadonlySet<string>, target: string): ReadonlySet<string> {
@@ -141,13 +148,14 @@ export function NovelApp() {
   const [routeReady, setRouteReady] = useState(false);
   const [sendingTargets, setSendingTargets] = useState<ReadonlySet<string>>(EMPTY_SEND_TARGETS);
   const [pendingSend, setPendingSend] = useState<PendingSend | null>(null);
+  const [optimisticMessages, setOptimisticMessages] = useState<OptimisticUserMessage[]>([]);
   const [scrollRequest, setScrollRequest] = useState(0);
   const [modelSwitchBusy, setModelSwitchBusy] = useState(false);
   const activeSessionIdRef = useRef<string | null>(activeSessionId);
   const bookIdRef = useRef<string | null>(bookId);
   const navigationEpochRef = useRef(0);
-  const fallbackTimerRef = useRef<number | null>(null);
   const pendingSourceDraftRef = useRef<DraftController | null>(null);
+  const optimisticCounterRef = useRef(0);
 
   const books = booksQuery.data ?? EMPTY_BOOKS;
   const booksLoaded = booksQuery.data !== undefined;
@@ -201,6 +209,43 @@ export function NovelApp() {
   const sessionsError =
     sessionsQuery.isError && !sessionsQuery.data ? toApiError(sessionsQuery.error).message : null;
 
+  const removeOptimisticMessage = useCallback((id: string) => {
+    setOptimisticMessages((current) => current.filter((message) => message.id !== id));
+  }, []);
+
+  const remapOptimisticMessage = useCallback((previousId: string, nextId: string) => {
+    if (previousId === nextId) return;
+    setOptimisticMessages((current) =>
+      current.map((message) => (message.id === previousId ? { ...message, id: nextId } : message)),
+    );
+  }, []);
+
+  const addOptimisticMessage = useCallback((sessionId: string, text: string): string => {
+    const counter = ++optimisticCounterRef.current;
+    const id =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? `web-${crypto.randomUUID()}`
+        : `web-${Date.now().toString(36)}-${counter}`;
+    setOptimisticMessages((current) => [...current, { id, sessionId, text }]);
+    return id;
+  }, []);
+
+  const visibleOptimisticMessages = useMemo<ChatMessage[]>(() => {
+    if (!activeSessionId || !view || view.id !== activeSessionId) return [];
+    const realIds = new Set(
+      view.messages
+        .map((message) => message.id)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    );
+    return optimisticMessages
+      .filter((message) => message.sessionId === activeSessionId && !realIds.has(message.id))
+      .map((message) => ({
+        id: message.id,
+        role: "user" as const,
+        content: [{ type: "text" as const, text: message.text }],
+      }));
+  }, [activeSessionId, optimisticMessages, view]);
+
   useEffect(() => {
     activeSessionIdRef.current = activeSessionId;
   }, [activeSessionId]);
@@ -209,22 +254,12 @@ export function NovelApp() {
     bookIdRef.current = bookId;
   }, [bookId]);
 
-  const clearFallbackTimer = useCallback(() => {
-    if (fallbackTimerRef.current !== null) {
-      window.clearTimeout(fallbackTimerRef.current);
-      fallbackTimerRef.current = null;
-    }
-  }, []);
-
   const bumpNavigation = useCallback(() => {
     navigationEpochRef.current += 1;
-    clearFallbackTimer();
     setSendingTargets((current) =>
       current.has(DRAFT_SEND_KEY) ? removeSendTarget(current, DRAFT_SEND_KEY) : current,
     );
-  }, [clearFallbackTimer]);
-
-  useEffect(() => clearFallbackTimer, [clearFallbackTimer]);
+  }, []);
 
   const sessionActivity = hasSessionActivity(view, { subagentsEnabled: false });
   const previousSessionActivity = useRef(sessionActivity);
@@ -320,9 +355,9 @@ export function NovelApp() {
 
   const abandonPendingSend = useCallback(
     (target: PendingSend) => {
-      clearFallbackTimer();
       const sourceDraft = pendingSourceDraftRef.current;
       pendingSourceDraftRef.current = null;
+      removeOptimisticMessage(target.optimisticId);
       setPendingSend((current) => (current === target ? null : current));
       if (draftHoldsSentText(target.originDraftKey, target.text)) sourceDraft?.clear();
       writeStorage(draftKey(target.sessionId), target.text);
@@ -330,80 +365,67 @@ export function NovelApp() {
         removeSendTarget(removeSendTarget(current, target.sessionId), DRAFT_SEND_KEY),
       );
     },
-    [clearFallbackTimer],
+    [removeOptimisticMessage],
   );
 
   useEffect(() => {
     if (!pendingSend) return;
     const target = pendingSend;
     if (activeSessionId !== target.sessionId) return;
-    const clearFallback = () => {
-      if (fallbackTimerRef.current !== null) {
-        window.clearTimeout(fallbackTimerRef.current);
-        fallbackTimerRef.current = null;
-      }
-    };
-    const send = () => {
-      clearFallback();
-      if (navigationEpochRef.current !== target.epoch) {
-        abandonPendingSend(target);
-        return;
-      }
-      setPendingSend((current) => (current === target ? null : current));
-      const sourceDraft = pendingSourceDraftRef.current;
-      pendingSourceDraftRef.current = null;
-      void (async () => {
-        try {
-          await api.sendMessage(target.sessionId, target.text);
-          // The user may have returned to the origin draft and typed new text while this
-          // send was in flight: only clear it while it still holds the text that was sent.
-          if (draftHoldsSentText(target.originDraftKey, target.text)) sourceDraft?.clear();
-          void queryClient.invalidateQueries({ queryKey: ["sessions"] });
-          if (activeSessionIdRef.current === target.sessionId) {
-            setScrollRequest((current) => current + 1);
-          }
-        } catch (error) {
-          const apiError = toApiError(error);
-          // Restore only to the originating session's draft, never the currently viewed one.
-          if (draftHoldsSentText(target.originDraftKey, target.text)) sourceDraft?.clear();
-          writeStorage(draftKey(target.sessionId), target.text);
-          pushToast({
-            tone: "error",
-            title: "发送消息失败",
-            message: apiError.message,
-            detail: errorDetail(apiError),
-          });
-          void queryClient.invalidateQueries({ queryKey: ["sessions"] });
-        } finally {
-          setSendingTargets((current) =>
-            removeSendTarget(removeSendTarget(current, target.sessionId), DRAFT_SEND_KEY),
-          );
-        }
-      })();
-    };
-    if (controller.connection === "live" && controller.state.view?.id === target.sessionId) {
-      send();
-    } else {
-      clearFallback();
-      fallbackTimerRef.current = window.setTimeout(send, 3000);
+    if (navigationEpochRef.current !== target.epoch) {
+      abandonPendingSend(target);
+      return;
     }
-    return clearFallback;
+    setPendingSend((current) => (current === target ? null : current));
+    const sourceDraft = pendingSourceDraftRef.current;
+    pendingSourceDraftRef.current = null;
+    void (async () => {
+      try {
+        const result = await api.sendMessage(target.sessionId, target.text, {
+          messageId: target.optimisticId,
+        });
+        remapOptimisticMessage(target.optimisticId, result.messageId ?? target.optimisticId);
+        // The user may have returned to the origin draft and typed new text while this
+        // send was in flight: only clear it while it still holds the text that was sent.
+        if (draftHoldsSentText(target.originDraftKey, target.text)) sourceDraft?.clear();
+        void queryClient.invalidateQueries({ queryKey: ["sessions"] });
+        if (activeSessionIdRef.current === target.sessionId) {
+          setScrollRequest((current) => current + 1);
+        }
+      } catch (error) {
+        const apiError = toApiError(error);
+        removeOptimisticMessage(target.optimisticId);
+        // Restore only to the originating session's draft, never the currently viewed one.
+        if (draftHoldsSentText(target.originDraftKey, target.text)) sourceDraft?.clear();
+        writeStorage(draftKey(target.sessionId), target.text);
+        pushToast({
+          tone: "error",
+          title: "发送消息失败",
+          message: apiError.message,
+          detail: errorDetail(apiError),
+        });
+        void queryClient.invalidateQueries({ queryKey: ["sessions"] });
+      } finally {
+        setSendingTargets((current) =>
+          removeSendTarget(removeSendTarget(current, target.sessionId), DRAFT_SEND_KEY),
+        );
+      }
+    })();
   }, [
     abandonPendingSend,
     activeSessionId,
-    controller.connection,
-    controller.state.view?.id,
     pendingSend,
     pushToast,
     queryClient,
+    remapOptimisticMessage,
+    removeOptimisticMessage,
   ]);
 
-  /* eslint-disable react-hooks/set-state-in-effect -- navigation cleanup drops the abandoned first-message handshake */
+  /* eslint-disable react-hooks/set-state-in-effect -- navigation cleanup drops an unsent first message */
   useEffect(() => {
     if (!pendingSend || activeSessionId === pendingSend.sessionId) return;
-    // The user navigated away while the first message waited for its live handshake:
-    // drop the pending send, keep the text on the created session's draft, and never
-    // leave a timer that would send to the abandoned target later.
+    // The user navigated away before the created session's send effect attached:
+    // drop the pending send and keep the text on the created session's draft.
     abandonPendingSend(pendingSend);
   }, [abandonPendingSend, activeSessionId, pendingSend]);
   /* eslint-enable react-hooks/set-state-in-effect */
@@ -593,9 +615,16 @@ export function NovelApp() {
             return;
           }
           pendingSourceDraftRef.current = sourceDraft;
+          const optimisticId = addOptimisticMessage(created.id, trimmed);
           setActiveSessionId(created.id);
           writeHash(created.id);
-          setPendingSend({ sessionId: created.id, text: trimmed, epoch, originDraftKey });
+          setPendingSend({
+            sessionId: created.id,
+            text: trimmed,
+            epoch,
+            originDraftKey,
+            optimisticId,
+          });
           setSendingTargets((current) => {
             const next = removeSendTarget(current, DRAFT_SEND_KEY);
             return addSendTarget(next, created.id);
@@ -622,6 +651,7 @@ export function NovelApp() {
         return;
       }
       const targetSessionId = activeSessionId;
+      const optimisticId = addOptimisticMessage(targetSessionId, trimmed);
       setSendingTargets((current) => addSendTarget(current, targetSessionId));
       const wasRunning =
         controller.state.view?.status === "running" ||
@@ -629,7 +659,10 @@ export function NovelApp() {
         Boolean(controller.state.liveReasoning) ||
         controller.state.liveTools.length > 0;
       try {
-        await api.sendMessage(targetSessionId, trimmed);
+        const result = await api.sendMessage(targetSessionId, trimmed, {
+          messageId: optimisticId,
+        });
+        remapOptimisticMessage(optimisticId, result.messageId ?? optimisticId);
         // Only clear the session draft while it still holds the text that was sent; the
         // user may have navigated away and edited it while this send was in flight.
         if (draftHoldsSentText(draftKey(targetSessionId), trimmed)) sourceDraft.clear();
@@ -646,6 +679,7 @@ export function NovelApp() {
         }
       } catch (error) {
         const apiError = toApiError(error);
+        removeOptimisticMessage(optimisticId);
         // Restore the failed text to the originating session's draft (storage key and
         // current UI only when that session is still the active one), never into B.
         sourceDraft.setValue(trimmed);
@@ -662,6 +696,7 @@ export function NovelApp() {
     },
     [
       activeSessionId,
+      addOptimisticMessage,
       controller.connection,
       controller.state.liveReasoning,
       controller.state.liveText,
@@ -674,6 +709,8 @@ export function NovelApp() {
       modelConfigured,
       pushToast,
       queryClient,
+      removeOptimisticMessage,
+      remapOptimisticMessage,
       sendingTargets,
     ],
   );
@@ -790,6 +827,7 @@ export function NovelApp() {
         }}
         sending={sending}
         pendingSend={pendingSend !== null && pendingSend.sessionId === activeSessionId}
+        optimisticMessages={visibleOptimisticMessages}
         scrollRequest={scrollRequest}
         subagentsEnabled={false}
         showSubagents={false}

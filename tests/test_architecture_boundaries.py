@@ -84,3 +84,28 @@ def test_novel_app_is_not_imported_by_inner_layers() -> None:
         f"imported by local/harness/novel: {violations[:12]}"
     )
     assert NOVEL_APP.is_dir()
+
+
+def test_memory_system_stays_removed() -> None:
+    for owner, path in (
+        ("harness", HARNESS / "memory"),
+        ("local", LOCAL / "memory"),
+        ("novel", NOVEL / "memory"),
+        ("novel_app", NOVEL_APP / "memory"),
+    ):
+        assert not path.exists(), f"{owner}/memory must stay removed"
+    for root in (LOCAL, HARNESS, NOVEL, NOVEL_APP):
+        for path in sorted(root.rglob("*.py")):
+            for lineno, name in _module_imports(path):
+                if _matches(name, "bookfriend.harness.memory") or _matches(
+                    name, "bookfriend.novel_app.memory"
+                ):
+                    raise AssertionError(
+                        f"{path.relative_to(SRC)}:{lineno}: imports removed memory module: {name}"
+                    )
+    for path in sorted(SRC.rglob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        if "InMemoryMemoryStore" in text:
+            raise AssertionError(
+                f"production code must not define/use InMemoryMemoryStore: {path.relative_to(SRC)}"
+            )

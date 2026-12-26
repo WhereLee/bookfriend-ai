@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 import uuid
@@ -44,8 +45,10 @@ from ..harness.session import (
     now_ms,
 )
 from ..harness.session.jsonl import JsonlSessionHandle
+from ..harness.session.events import derive_event_message, message_text
 from ..harness.session.read_model import SessionProjection
 from ..harness.session.titles import (
+    is_context_source,
     normalise_title,
 )
 from ..harness.session.types import (
@@ -103,6 +106,8 @@ from .session_runtime import SessionRegistry, SessionSlot as _SessionState
 from .sse import SubscriptionBuffer as _Subscription
 
 log = logging.getLogger(__name__)
+
+MESSAGE_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 
 
 
@@ -639,7 +644,9 @@ class LocalRuntime(
         self._maybe_evict_idle()
         return view
 
-    def submit(self, session_id: str, text: str) -> dict[str, Any]:
+    def submit(
+        self, session_id: str, text: str, *, message_id: str | None = None
+    ) -> dict[str, Any]:
         with self._registry.lease(session_id) as state:
             if not self.model_configured:
                 raise ModelNotConfiguredError(
@@ -650,16 +657,214 @@ class LocalRuntime(
             if not message:
                 raise LocalValidationError("message must not be empty")
             assert state.agent is not None
+            if message_id is not None:
+                message_id = message_id.strip() if isinstance(message_id, str) else ""
+                if not MESSAGE_ID_RE.fullmatch(message_id):
+                    raise LocalValidationError(
+                        "messageId must be 1-128 URL-safe characters"
+                    )
+                used_in_events = any(
+                    event.type == "user/message"
+                    and event.data.get("id") == message_id
+                    for event in state.handle.session.events
+                )
+                used_in_inbox = any(
+                    pending.get("id") == message_id
+                    for pending in (
+                        *state.agent.inbox.next_step,
+                        *state.agent.inbox.next_turn,
+                    )
+                )
+                if used_in_events or used_in_inbox:
+                    raise LocalValidationError("messageId is already in use")
             if state.status != "running" and not state.agent.busy and state.agent.inbox.has_pending:
                 raise PendingInputsError(
                     "pending inputs require an explicit resume before sending a new message"
                 )
-            state.agent.followup(new_user_message(message))
+            with self._lock:
+                state.retry_state = None
+            pending = new_user_message(message, message_id=message_id)
+            state.agent.followup(pending, committed=True)
         self._maybe_evict_idle()
-        return {"accepted": True, "sessionId": session_id}
+        return {
+            "accepted": True,
+            "sessionId": session_id,
+            "messageId": pending["id"],
+        }
+
+    def _last_real_user_text(self, events: Sequence[Any]) -> str:
+        for event in reversed(events):
+            if event.type != "user/message":
+                continue
+            message = derive_event_message(event)
+            if message is None or is_context_source(message):
+                continue
+            text = message_text(message).strip()
+            if text:
+                return text
+        return ""
+
+    def _retry_user_message(self, text: str) -> dict[str, Any]:
+        message = new_user_message(text)
+        message["source"] = {
+            "kind": "runtime-context",
+            "form": "snapshot",
+            "channel": "retry",
+            "sections": [{"name": "retry", "text": "retry failed turn"}],
+        }
+        return message
+
+    def _advance_retry_state_locked(self, state: Any) -> int | None:
+        projection = state.projection
+        failure = (
+            projection.last_turn_error
+            if isinstance(projection, SessionProjection)
+            else None
+        )
+        if failure is None:
+            state.retry_state = None
+            return None
+        if failure.get("code") != "CONTENT_REFUSED":
+            state.retry_state = None
+            return None
+        max_attempts = 2
+        retry_state = state.retry_state
+        if (
+            not isinstance(retry_state, dict)
+            or retry_state.get("code") != "CONTENT_REFUSED"
+        ):
+            retry_state = {
+                "code": "CONTENT_REFUSED",
+                "attempt": 0,
+                "maxAttempts": max_attempts,
+                "active": False,
+                "exhausted": False,
+            }
+        if retry_state.get("active") and int(retry_state.get("attempt") or 0) > 0:
+            attempt = int(retry_state["attempt"])
+            if attempt < max_attempts:
+                retry_state["attempt"] = attempt + 1
+                retry_state["active"] = True
+                retry_state["exhausted"] = False
+                state.retry_state = retry_state
+                return int(retry_state["attempt"])
+            retry_state["active"] = False
+            retry_state["exhausted"] = True
+            state.retry_state = retry_state
+            return None
+        retry_state["attempt"] = 1
+        retry_state["active"] = True
+        retry_state["exhausted"] = False
+        state.retry_state = retry_state
+        return 1
+
+    def _spawn_auto_retry(self, session_id: str, attempt: int) -> None:
+        threading.Thread(
+            target=self._start_retry_turn,
+            args=(session_id, attempt),
+            name=f"bookfriend-retry-{session_id[:8]}",
+            daemon=True,
+        ).start()
+
+    def _start_retry_turn(self, session_id: str, attempt: int) -> bool:
+        try:
+            with self._registry.lease(session_id) as state:
+                with self._lock:
+                    retry_state = state.retry_state
+                    if (
+                        not isinstance(retry_state, dict)
+                        or not retry_state.get("active")
+                        or int(retry_state.get("attempt") or 0) != attempt
+                    ):
+                        return False
+                if state.agent is None or state.agent.busy or state.status == "running":
+                    return False
+                if state.agent.inbox.has_pending:
+                    with self._lock:
+                        if isinstance(state.retry_state, dict):
+                            state.retry_state = {
+                                **state.retry_state,
+                                "active": False,
+                                "exhausted": True,
+                            }
+                    return False
+                projection = state.projection
+                if not isinstance(projection, SessionProjection):
+                    projection = SessionProjection(state.handle.session.events)
+                if projection.last_turn_error is None:
+                    with self._lock:
+                        state.retry_state = None
+                    return False
+                original_text = self._last_real_user_text(state.handle.session.events)
+                if not original_text:
+                    with self._lock:
+                        if isinstance(state.retry_state, dict):
+                            state.retry_state = {
+                                **state.retry_state,
+                                "active": False,
+                                "exhausted": True,
+                            }
+                    return False
+                with self._lock:
+                    state.retry_state = {
+                        **state.retry_state,
+                        "active": True,
+                    }
+                state.agent.followup(self._retry_user_message(original_text))
+                return True
+        except Exception:  # noqa: BLE001 - auto retry never crashes runtime
+            log.warning("automatic retry failed to start", exc_info=True)
+            return False
+
+    def retry(self, session_id: str) -> dict[str, Any]:
+        with self._registry.lease(session_id) as state:
+            if not self.model_configured:
+                raise ModelNotConfiguredError(
+                    "model is not configured; set HARNESS_API_KEY and "
+                    "HARNESS_BASE_URL (or DEEPSEEK_API_KEY) in the environment"
+                )
+            if state.status == "running" or (
+                state.agent is not None and state.agent.busy
+            ):
+                raise SessionBusyError(
+                    "agent is busy; wait for the current turn to finish"
+                )
+            assert state.agent is not None
+            if state.agent.inbox.has_pending:
+                raise PendingInputsError(
+                    "pending inputs require an explicit resume before retrying"
+                )
+            projection = state.projection
+            if not isinstance(projection, SessionProjection):
+                projection = SessionProjection(state.handle.session.events)
+            failure = projection.last_turn_error
+            if failure is None:
+                raise LocalValidationError("no failed turn to retry")
+            with self._lock:
+                if isinstance(state.retry_state, dict) and state.retry_state.get("active"):
+                    return {"accepted": True, "sessionId": session_id, "retry": True}
+            original_text = self._last_real_user_text(state.handle.session.events)
+            if not original_text:
+                raise LocalValidationError("no user message available to retry")
+            with self._lock:
+                if failure.get("code") == "CONTENT_REFUSED":
+                    state.retry_state = {
+                        "code": "CONTENT_REFUSED",
+                        "attempt": 1,
+                        "maxAttempts": 2,
+                        "active": True,
+                        "exhausted": False,
+                    }
+                else:
+                    state.retry_state = None
+            state.agent.followup(self._retry_user_message(original_text))
+        self._maybe_evict_idle()
+        return {"accepted": True, "sessionId": session_id, "retry": True}
 
     def cancel(self, session_id: str) -> bool:
         with self._registry.lease(session_id) as state:
+            with self._lock:
+                state.retry_state = None
             if state.agent is None:
                 result = False
             else:
