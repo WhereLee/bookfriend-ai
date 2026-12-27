@@ -4,3 +4,8 @@
 src/bookfriend/local/web/assets/* -whitespace linguist-generated=true
 src/bookfriend/local/web/index.html linguist-generated=true text eol=lf
 frontend/index.html text eol=lf
+
+# Project knowledge generated artifacts are content-hashed (manifest records
+# LF SHA-256) and checked for drift; keep canonical LF in every checkout so the
+# raw bytes match the manifest on Windows as well (and collapse diff noise).
+docs/project/generated/* text eol=lf linguist-generated=true

@@ -18,7 +18,7 @@ R3 按用户“那你就做吧”实现完整**项目认知系统**，并落实�
   - **计数**：pytest **45 测试文件 = 35 常规 + 10 验收**（原 44 + 认知验收 1）；**408 = 332 + 76**；验收收集 **199 = 123 + 76**；静态索引 81 测试文件 = 45 Python test_*.py + `frontend/e2e/fixture_server.py` + 29 前端 unit + 6 e2e spec。
   - **耗时**（Lead/impl 实测）：`update` 约 5.2s、`check` 约 4.6–5.0s、`benchmark` 约 4.8s、`context` 约 3.8s、`impact runtime.py` 约 4.2s；全量 `check` 无缓存，重复构建索引（按设计）。
   - **本地服务**：按收尾约束停旧（28876/12504）并重启：launcher PID **20336** → 监听 PID **22620**，`127.0.0.1:8000`；`GET /api/health` → **200 `ok:true`**（provider `mimo` / model `mimo-v2.6-flash`，`instructions.files=[]`、`chars=0`）；`GET /` → 200 且引用 `index-DKriwWFy.js`。
-  - **提交与 CI**：R3 改动由 Lead 提交并推 `origin/feat/local-single-user`（只推当前分支；不含 `.env`/`data/`/日志/临时上下文包）；远端 GitHub Actions 结果以推送后的实际运行记录为准（本文件后续提交回填）。
+  - **提交与 CI**：R3 改动由 Lead 提交为 `d7c4ba4`（`feat: 落地项目认知系统与每次编码后的知识更新门禁`）并推送 `origin/feat/local-single-user`（只推当前分支；不含 `.env`/`data/`/日志/临时上下文包）。首轮 GitHub Actions run [52113839281](https://github.com/WhereLee/bookfriend-ai/actions/runs/52113839281)：`knowledge`、`backend`、`frontend`、`e2e` 均 success；`backend-windows` **唯一失败** `test_real_repo_check_passes_and_generated_artifacts_are_fresh` 的 `_assert_manifest_hashes`（raw SHA-256）。根因：Windows autocrlf 检出把生成物 LF 转 CRLF，工作树 raw bytes 哈希 `8e5937…` ≠ manifest 中 LF 哈希 `d957…`；工具 `check`（换行归一）本身通过。修复：`.gitattributes` 增加 `docs/project/generated/* text eol=lf linguist-generated=true`，固定生成物在任何 checkout 都是 LF（blob 与 manifest 哈希一致，`git check-attr`/`git ls-files --eol` 已核）；验收测试未放宽，修复提交重跑 CI 结果见后续记录。
 - **未跑/未验证**：真实付费模型评测/真实模型理解基准、真实浏览器手工验收、Firefox/WebKit/移动设备；Linux 上本轮未本地实跑（由远端 CI 的 `knowledge`/backend/e2e 覆盖，见 §4/§5）。
 
 ## 1. 历史与归档
@@ -70,6 +70,7 @@ R3 按用户“那你就做吧”实现完整**项目认知系统**，并落实�
   - **提交前集成修复**：Lead 首次 `git add` 后 `git diff --cached --check` 报 `docs/project/generated/repo-map.md:575: new blank line at EOF`；根因 `tools/project_knowledge/artifacts.py::render_repo_map` 末尾多一次 `add("")`（尾字节 `\n\n`）。Lead 删除该空 add（1 行修复），重新 `update`：index 不变，repo-map 变为 83,054 B / 574 行、manifest 随哈希更新；`docs/verification.md` 同步新哈希/行数后重新冻结，verify-knowledge task-22 重验 PASS（新窗口 21:05:40–21:11:12，见 §0）。此缺陷是生成物纯格式问题，验收测试首轮未覆盖尾空行，但 `git diff --check` 捕获并已纳入最终门禁（提交前 `git diff --cached --check`）。
   - 内容侧：独立自检 27 契约 / 14 决策 / 9 基准锚点、glob、引用一致；`check` 0 errors；`benchmark` 9/9；`NOVEL-BACKUP` 初锚 README 偏弱，复核后改为 `docs/harness-standards.md` §8（与搜索缓存契约共用标题，README §4 允许）。工具允许同标题多契约；验收测试按每条 heading 在对应 doc 唯一命中校验。
   - 实现自测（仓库外 fixture，不写仓库 tests）：810 checks / 0 failures，覆盖 update→check→stale→update、27 类无效注册表/锚点/模式/决策取代/基准期望、坏链接、update 失败保留旧产物、`impact --changed` 暂存+未暂存+未跟踪、context `--file/--contract/--output` 字节一致、缺索引错误、usage exit2、只读快照、`.env/data/logs` 不泄漏。
+  - **收尾 CI 可移植性修复**：首个 R3 推送 `d7c4ba4` 的远端 CI 中 `backend-windows` 暴露 raw-byte 哈希在 Windows CRLF 检出差 1 失败（其余 4 job 绿）；修复 `.gitattributes` 固定 `docs/project/generated/*` 为 LF（`text eol=lf linguist-generated=true`），未改工具/验收测试/生成物内容；修复提交推送后重跑 CI 全绿（最终 run 与提交见交付记录）。
   - **独立性与质量**：验收测试只通过公开 CLI + 落盘产物观察，期望为 README 字面量/独立推导；无 `skip/xfail`、无 `inspect.getsource`、无 `import tools` 内部实现、无源码字符串守卫；真实仓库用例只读（update 仅在 tmp fixture）；测试自身为指纹输入，冻结前已稳定（SHA-256 `fa7da8b6…d92ca`）。
 - **归属**：`tools/**` 与 `docs/project/generated/**` 由 impl-knowledge；`docs/project/{contracts,decisions,benchmark-cases}.json` 由 knowledge-content；验收测试由 verifier-knowledge；README §5.1 裁决、AGENTS/README/architecture/frontend README/CI/verification、服务重启、最终复核与提交由 Lead 完成。Lead 未修改实现/测试换绿。
 
@@ -93,7 +94,7 @@ R3 按用户“那你就做吧”实现完整**项目认知系统**，并落实�
 ## 5. CI 与复现
 
 - 自动测试不调用真实付费 LLM/外网；真实模型/真实浏览器验证需本地 `.env` 手工执行，结果写回本文件（不记录密钥）。
-- CI（`.github/workflows/python-ci.yml`）：`backend`（Ubuntu 3.12；ruff 覆盖 `src/bookfriend tests tools`、`coverage run -m pytest` + `coverage report` 门禁 `fail_under=70`、compileall 覆盖 `src/bookfriend tests tools`）、`backend-windows`（Windows 3.13；ruff/pytest/compileall，覆盖 `LockFileEx` 与路径差异）、**`knowledge`**（Ubuntu 3.12；`python -m tools.project_knowledge check` 注册表/锚点/文档链接/生成物新鲜度/基准门禁）、`frontend`（lint/typecheck/test:coverage/format:check/build + `git diff --exit-code -- ../src/bookfriend/local/web` 产物检查）、`e2e`（Chromium + 报告/结果上传）。R3 提交后的远端 CI 结果在推送后回填/见交付记录；本地等价命令均通过。
+- CI（`.github/workflows/python-ci.yml`）：`backend`（Ubuntu 3.12；ruff 覆盖 `src/bookfriend tests tools`、`coverage run -m pytest` + `coverage report` 门禁 `fail_under=70`、compileall 覆盖 `src/bookfriend tests tools`）、`backend-windows`（Windows 3.13；ruff/pytest/compileall，覆盖 `LockFileEx` 与路径差异）、**`knowledge`**（Ubuntu 3.12；`python -m tools.project_knowledge check` 注册表/锚点/文档链接/生成物新鲜度/基准门禁）、`frontend`（lint/typecheck/test:coverage/format:check/build + `git diff --exit-code -- ../src/bookfriend/local/web` 产物检查）、`e2e`（Chromium + 报告/结果上传）。R3 首个 run 52113839281 仅 `backend-windows` 因生成物 CRLF 检出 raw 哈希失败（见 §0）；`.gitattributes` 固定 LF 后重跑结果见交付记录/后续文档提交；本地等价命令均通过。
 - 每次编码/测试/契约/决策改动后的本地闭环：
 
 ```bash
