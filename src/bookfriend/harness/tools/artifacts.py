@@ -7,13 +7,23 @@ import threading
 import uuid
 from pathlib import Path
 
+from ..standards import SESSION_ID_MAX_CHARS
+
 _SAFE = re.compile(r"[^A-Za-z0-9_.-]+")
+_SESSION_ID_RE = re.compile(
+    rf"^[A-Za-z0-9][A-Za-z0-9_-]{{0,{SESSION_ID_MAX_CHARS - 1}}}$"
+)
+_UNOWNED_DIR = "_unowned"
 
 
 def _component(value: object, fallback: str) -> str:
     raw = str(value or "")
     cleaned = _SAFE.sub("_", raw).strip("._")
     return cleaned[:80] or fallback
+
+
+def _is_valid_session_id(value: object) -> bool:
+    return isinstance(value, str) and bool(_SESSION_ID_RE.fullmatch(value))
 
 
 class ArtifactStore:
@@ -47,8 +57,12 @@ class ArtifactStore:
                     continue
         self._entries = entries
 
-    def _owner_dir(self, session_id: str | None) -> Path:
-        return self.root / _component(session_id, "unowned")
+    def _owner_dir(self, session_id: str | None) -> Path | None:
+        if session_id is None:
+            return self.root / _UNOWNED_DIR
+        if _is_valid_session_id(session_id):
+            return self.root / session_id
+        return None
 
     def _prune_locked(self, keep: Path | None = None) -> int:
         limit = self.max_total_bytes
@@ -84,9 +98,11 @@ class ArtifactStore:
         tool_name: str,
         text: str,
     ) -> tuple[str | None, str | None]:
+        owner = self._owner_dir(session_id)
+        if owner is None:
+            return None, "spill write failed: invalid session id"
         try:
             with self._lock:
-                owner = self._owner_dir(session_id)
                 owner.mkdir(parents=True, exist_ok=True)
                 name = (
                     f"{_component(tool_name, 'output')}-"
@@ -112,14 +128,13 @@ class ArtifactStore:
             return None, f"spill write failed: {exc}"
 
     def delete_session(self, session_id: str) -> int:
+        if not _is_valid_session_id(session_id):
+            return 0
         with self._lock:
-            owner = self._owner_dir(session_id)
-            if owner == self.root or not owner.is_dir():
+            owner = self.root / session_id
+            if not owner.is_dir():
                 return 0
-            try:
-                shutil.rmtree(owner)
-            except OSError:
-                return 0
+            shutil.rmtree(owner)
             removed = 0
             for path in [p for p in self._entries if owner in p.parents or p == owner]:
                 self._entries.pop(path, None)
@@ -130,7 +145,11 @@ class ArtifactStore:
         with self._lock:
             if not self.root.is_dir():
                 return 0
-            known = {_component(session_id, "unowned") for session_id in known_sessions}
+            known = {
+                session_id
+                for session_id in known_sessions
+                if _is_valid_session_id(session_id)
+            }
             removed = 0
             for child in list(self.root.iterdir()):
                 try:

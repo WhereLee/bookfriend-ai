@@ -10,6 +10,7 @@ from .events import (
     message_text,
 )
 from .types import SessionEvent, SessionValidationError
+from .views import USAGE_EVENT_TYPES, apply_fallback_notice
 
 _USAGE_FIELDS = (
     "inputTokens",
@@ -43,6 +44,7 @@ class MessagePage:
     has_earlier: bool
     next_before: int | None
     anchors: tuple[int, ...]
+    cursor_stale: bool = False
 
 
 class SessionProjection:
@@ -65,6 +67,7 @@ class SessionProjection:
         self._draft_turn: int | None = None
         self._draft: dict[str, Any] | None = None
         self._last_turn_error: dict[str, Any] | None = None
+        self._last_fallback: dict[str, Any] | None = None
         for event in events:
             self.apply(event)
 
@@ -84,6 +87,10 @@ class SessionProjection:
     def last_turn_error(self) -> dict[str, Any] | None:
         return dict(self._last_turn_error) if self._last_turn_error is not None else None
 
+    @property
+    def last_fallback(self) -> dict[str, Any] | None:
+        return dict(self._last_fallback) if self._last_fallback is not None else None
+
     def apply(self, event: SessionEvent) -> None:
         if event.seq != self._event_count:
             raise SessionValidationError(
@@ -97,6 +104,7 @@ class SessionProjection:
         self._apply_usage(event)
         self._apply_draft(event)
         self._apply_turn_error(event)
+        self._last_fallback = apply_fallback_notice(self._last_fallback, event)
 
     def _apply_turn_error(self, event: SessionEvent) -> None:
         if event.type == "turn/start":
@@ -233,7 +241,7 @@ class SessionProjection:
                     record[key] = data[key]
 
     def _apply_usage(self, event: SessionEvent) -> None:
-        if event.type not in {"assistant/message", "assistant/attempt"}:
+        if event.type not in USAGE_EVENT_TYPES:
             return
         usage = event.data.get("usage")
         if not isinstance(usage, dict):
@@ -320,7 +328,9 @@ class SessionProjection:
             try:
                 end = self._visible.index(before)
             except ValueError:
-                return MessagePage([], total, False, None, ())
+                return MessagePage(
+                    [], total, False, None, (), cursor_stale=(before > 0)
+                )
         if end == 0:
             return MessagePage([], total, False, None, ())
         if limit is None:

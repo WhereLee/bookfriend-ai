@@ -551,6 +551,237 @@
       ],
       "supersedes": [],
       "supersededBy": null
+    },
+    {
+      "id": "DEC-015",
+      "title": "架构与实现禁止静默降级/静默状态替换；运行时韧性必须显式设计且可观测",
+      "status": "accepted",
+      "recordedOn": "2026-12-28",
+      "context": "用户确立工程级红线：工程级架构不允许降级，指的是架构与实现质量降级（简化替代、该拆边界不拆、特判补丁、静默兜底/降级、绕过契约换能跑）。全仓审计发现 10 处静默吞异常、静默改写/回退、伪装空态或不可观测状态切换，用户拍板“都修”。",
+      "decision": "在 `docs/architecture.md` §9 第 12 条确立跨层不变量：禁止通过 `except Exception: pass/continue/return []`、静默扁平化改写、自动替换配置协议、先改内存后落盘、伪装 `missing`/`[]` 等方式掩盖失败或替换状态；跨模型容灾回退与熔断跳路由属于允许保留的提前设计韧性，但必须持久化事件、暴露视图字段并在前端显式提示；配置非法在启动期归一 fail-fast；写操作先预检/先落盘再改状态；读取失败走统一错误信封或 `{items, errors}` 部分成功报告。",
+      "consequences": [
+        "10 处静默降级按各自根因重构收敛，不以局部特判或放宽测试断言换绿。",
+        "跨模型回退/熔断保留容灾能力，但从“悄悄换模型”变为持久事件 + 视图 + toast/常驻横幅全链路可观测。",
+        "新增代码若引入吞异常兜底、静默替代或伪装空态，违反架构不变量第 12 条。"
+      ],
+      "contracts": [
+        "ARCH-NO-SILENT-DEGRADATION"
+      ],
+      "code": [
+        "docs/architecture.md"
+      ],
+      "tests": [
+        "tests/acceptance/test_novel_rule_atomic_contracts.py",
+        "tests/acceptance/test_local_state_observability_contracts.py",
+        "tests/acceptance/test_fallback_usage_compaction_contracts.py"
+      ],
+      "tags": [
+        "禁止静默降级",
+        "静默状态替换",
+        "工程红线",
+        "可观测",
+        "fail-fast",
+        "错误信封"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-016",
+      "title": "协议启动期归一、跨路由回退持久事件与摘要暖前缀不静默扁平化",
+      "status": "accepted",
+      "recordedOn": "2026-12-28",
+      "context": "LLM 子系统存在三处静默替换/不可观测：`protocols.py` 保留无人调用的多协议自动选择/替换入口且协议环境变量多源；跨路由回退与熔断跳路由只发内存帧不落会话事件；`LlmSummarizer` 暖前缀不可重放时静默改扁平 transcript 丢角色/消息且摘要携带 tools、usage 漏算压缩。",
+      "decision": "协议只从 `{prefix}PROTOCOL`→`HARNESS_PROTOCOL`→`chat_completions` 单源解析并在 `ModelEndpoint` 启动期 `normalize_protocol` fail-fast，删除 `select_protocols`/`configured_protocol_order`/`protocol_preference`/`ProtocolSelection`，`mimo` 在 api_key 非空且未显式配置（大小写不敏感）时默认注入 `api-key` 头；`FallbackExecutor` 熔断跳过前 yield `CircuitSkip`（含 `next_provider/next_model`），`AgentLoop` 将 `FallbackSchedule`/`CircuitSkip` 落为 `llm/fallback` 事件（`kind=switch|circuit-skip`），`SessionView.lastFallback` 纯 fold 派生；`LlmSummarizer` 默认 `warm_prefix=True` 且不传 `tools`，暖前缀不可 1:1 重放或估算输入超 `max_input_tokens` 直接抛 `CompactionError(code=\"summary\")`（仅显式 `warm_prefix=False` 用扁平 transcript）；usage 汇总纳入 `compaction/summary`，缺失 usage 估算时标 `usageEstimated: true` 并计入 `estimatedCalls`。",
+      "consequences": [
+        "协议配置错误在启动期即暴露，运行期不再出现静默换协议；删除死代码消除双轨真相。",
+        "每次跨模型切换与熔断跳过都有持久审计轨迹、SSE 实时通知和界面提示，重启后可恢复展示。",
+        "摘要失败显式化：宁可本轮压缩报错也不静默篡改对话结构或超预算调用；token 统计覆盖压缩开销，估算值显式标注。"
+      ],
+      "contracts": [
+        "LLM-PROTOCOL-RESOLVE",
+        "LLM-FALLBACK-OBSERVABLE",
+        "COMPACT-SUMMARY-INTEGRITY"
+      ],
+      "code": [
+        "src/bookfriend/harness/llm/protocols.py",
+        "src/bookfriend/harness/llm/fallback.py",
+        "src/bookfriend/harness/agent/loop.py",
+        "src/bookfriend/harness/compaction/summarizer.py",
+        "src/bookfriend/harness/session/views.py",
+        "src/bookfriend/local/config.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_local_state_observability_contracts.py",
+        "tests/acceptance/test_fallback_usage_compaction_contracts.py"
+      ],
+      "tags": [
+        "协议归一",
+        "CircuitSkip",
+        "llm/fallback",
+        "lastFallback",
+        "warm_prefix",
+        "usageEstimated",
+        "摘要"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-017",
+      "title": "模型选择先写盘后改内存、会话列表/状态读取显式错误与游标失效 cursorStale",
+      "status": "accepted",
+      "recordedOn": "2026-12-28",
+      "context": "本地状态管理存在静默替换：模型选择先改内存后落盘且读坏文件无提示；会话列表吞掉坏会话异常并混用列表缓存；`_events_need_resume` 吞所有异常返回 False；子代理/任务状态读取失败伪装 `missing`/`[]`；分页游标失效返回空页伪装无更多历史。",
+      "decision": "`select_model` 先 `_persist_model_selection` 再改内存，失败清理临时文件并抛 `500 MODEL_SELECTION_PERSIST_FAILED`（retryable=true）且内存路由不变；`model-selection.json` 不存在静默、损坏/路由失效回退基础路由并在 health/视图暴露 `modelSelectionWarning={code:\"MODEL_SELECTION_IGNORED\",message}`，成功切换后清除。`GET /api/sessions` 返回 `{sessions, errors}`（`list_sessions_report()`，`errors` 含消毒后的 `SESSION_CORRUPT`/`SESSION_VERSION_UNSUPPORTED`，`_list_cache` 与 `_list_errors_cache` 成对失效）；`_events_need_resume` 不吞异常；`_subagent_summary` 仅真不存在才 `missing`、`subagents_info`/`jobs_info` 读取失败抛 `CorruptSessionError`（422）或 `LocalError(code=\"STATE_READ_FAILED\")`（500 retryable）。分页 `page(before)` 在游标已不可见且 `before>0` 时返回 `cursor_stale=True`，HTTP 输出 `cursorStale`，前端重新 `getSession` 以 `snapshot` 重置窗口。",
+      "consequences": [
+        "持久化失败不会留下“内存已切、重启还原”的分裂状态；坏选择文件有显式非阻塞告警。",
+        "单个坏会话不拖垮整个列表也不无声消失，与书架 `{books, errors}` 契约对称；损坏会话详情仍走严格错误码。",
+        "子代理/任务/恢复状态故障可被调用方感知并重试；游标过期由前端权威重同步而非误报空历史。"
+      ],
+      "contracts": [
+        "MODEL-SELECTION-PERSIST",
+        "SESSION-LIST-ERRORS",
+        "STATE-READ-ENVELOPE",
+        "SESSION-CURSOR-STALE"
+      ],
+      "code": [
+        "src/bookfriend/local/runtime_routing.py",
+        "src/bookfriend/local/runtime_index.py",
+        "src/bookfriend/local/runtime_views.py",
+        "src/bookfriend/local/runtime_support.py",
+        "src/bookfriend/harness/session/read_model.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_local_state_observability_contracts.py",
+        "tests/acceptance/test_fallback_usage_compaction_contracts.py"
+      ],
+      "tags": [
+        "model-selection.json",
+        "modelSelectionWarning",
+        "MODEL_SELECTION_PERSIST_FAILED",
+        "list_sessions_report",
+        "STATE_READ_FAILED",
+        "cursorStale"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-018",
+      "title": "remove_rule 全量两阶段预检与先写 rulesUsed 后删 rules.json 提交顺序",
+      "status": "accepted",
+      "recordedOn": "2026-12-28",
+      "context": "`remove_rule` 原先调用 `_clear_rule_usage` 时对坏书 `except NovelError: continue` 静默跳过，导致被删规则 id 残留在坏书 `rulesUsed` 中；且若先删 `rules.json` 再改书会留下悬空引用。",
+      "decision": "`remove_rule` 在独占写锁内先执行零写入全量预检：遍历符合 `BOOK_ID_RE` 的非隐藏书目录，用 `_book_target` 与 `_read_book_payload` 严格校验路径包含与书籍载荷，在内存预计算剔除 `rule_id` 后的 `book.json` 文本；任何书校验失败/越界/IO 失败立即抛对应 `NovelError` 且零文件改动。预检全过后先原子写所有需更新的 `book.json`、最后原子写 `rules.json` 删除规则定义；中途写失败抛 `STORAGE_ERROR` 且 `rules.json` 未删，重试可收敛。",
+      "consequences": [
+        "坏书或越界链接不再被静默跳过，也不会留下悬空 `rulesUsed`。",
+        "提交顺序保证任何时刻都不出现“定义已删但引用残留”。",
+        "代价：含未引用目标规则的坏书存在时删除会被阻断，需先修复或移除坏书——显式失败优于静默脏数据。"
+      ],
+      "contracts": [
+        "NOVEL-RULE-ATOMIC"
+      ],
+      "code": [
+        "src/bookfriend/novel/store.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_novel_rule_atomic_contracts.py",
+        "tests/test_novel_rules.py"
+      ],
+      "tags": [
+        "remove_rule",
+        "两阶段预检",
+        "rulesUsed",
+        "rules.json",
+        "原子提交",
+        "坏书"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-019",
+      "title": "前端 SSE 异常帧权威重同步而非盲重连、回退与坏数据/模型告警显式可见",
+      "status": "accepted",
+      "recordedOn": "2026-12-28",
+      "context": "前端 `useThread` 对 `parseStreamMessage` 返回 `null` 的异常帧直接忽略，若异常帧恰好携带关键状态变更就会长期停留在旧视图；同时会话列表 errors、模型选择告警与回退事件缺少界面呈现。",
+      "decision": "`onmessage` 解析为 `null` 时弹 `dedupeKey=\"sse-invalid-frame\"` 去抖 warning toast 并调用既有 `scheduleRefresh()` 串行合流拉取 `GET /api/sessions/{id}`，不关闭也不重连 EventSource（避免重连风暴，与 DEC-011 的 overflow/closed/onerror 重连策略互补）；`event` 帧 `llm/fallback` 立即弹按事件 `seq` 去重的 warning toast 并经 `eventEffects.refresh` 触发合流刷新，`Thread` 渲染 `view.lastFallback` 常驻 `role=\"status\"` 警告条（含 `circuit-skip` 下一候选“继续尝试”与“已无后续候选线路”说明）；`api.listSessions` 返回归一化 `SessionsPayload {sessions, errors}`，`SessionIssuesBanner` 在书架与工作区挂载，health `modelSelectionWarning` 触发去重 toast 与工作区警告条，`cursorStale` 触发 snapshot 重置与 info toast。",
+      "consequences": [
+        "异常帧不再被静默丢弃，也不把可恢复的数据问题放大为连接重连风暴。",
+        "回退切换、坏会话跳过、模型配置回退都在界面上对用户可见且非阻塞。",
+        "DEC-011 的 SSE_OVERFLOW/closed/onerror 重连契约保持不变，本条只补齐非连接类异常帧分支。"
+      ],
+      "contracts": [
+        "UI-SSE-FRAME-INTEGRITY",
+        "UI-STATE-WARNINGS",
+        "LLM-FALLBACK-OBSERVABLE",
+        "SESSION-CURSOR-STALE"
+      ],
+      "code": [
+        "frontend/src/features/thread/useThread.ts",
+        "frontend/src/features/thread/Thread.tsx",
+        "frontend/src/api/client.ts",
+        "frontend/src/features/sessions/SessionIssuesBanner.tsx",
+        "frontend/src/features/novel/NovelApp.tsx",
+        "frontend/src/features/workspace/Workspace.tsx"
+      ],
+      "tests": [
+        "frontend/tests/api/sessionList.test.ts",
+        "frontend/tests/features/DegradationVisibility.test.tsx",
+        "frontend/tests/features/ThreadConnection.test.tsx"
+      ],
+      "tags": [
+        "SSE",
+        "异常帧",
+        "scheduleRefresh",
+        "llm/fallback",
+        "SessionIssuesBanner",
+        "modelSelectionWarning",
+        "cursorStale"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-020",
+      "title": "删会话父子归属预检前置、artifacts 目录原名无碰撞且先收目录后删父日志",
+      "status": "accepted",
+      "recordedOn": "2026-12-28",
+      "context": "审计附注发现 _artifact_owner_ids 用 except Exception: pass 在读父日志/catalog 失败时退回 [session_id]，先删父 .jsonl 再 best-effort 删 artifacts 且吞 OSError 返回 204，导致子会话 artifacts 永久漏删（子 .jsonl 保留使启动孤儿清理无法识别）；进一步核查还发现 ArtifactStore 用 _component 清洗并截断 80 位目录名，造成两个前 80 位相同的合法长 ID（上限 128）共用目录互相误删，以及 ../session-b 清洗后映射成 session-b、空串/.. 映射成 unowned 的跨会话/公共目录误删风险。",
+      "decision": "① 保留既有契约：子会话 .jsonl 在删父后原样保留（409 SUBAGENT_SESSION_READ_ONLY、字节不变，由 test_local_sessions_recovery.py 锁定），不级联删子日志。② ArtifactStore 归属目录名对合法 session ID（正则对齐 SESSION_ID_MAX_CHARS=128）取原字符串，不清洗不截断；非合法 owner 的 delete_session 返回 0 不触碰任何目录，非 None 非法 ID 的 write 返回 (None, 错误文案) 不落盘；仅 session_id is None 落 _unowned（_ 开头不与合法 ID 冲突）。③ delete_session 三阶段：预检在 _states.pop/_deleting/agent 取消前用统一事件 _catalog_entries 提取 childId 并用 persistence.path 校验合法性，正文损坏/非法 childId 抛固定无路径文案的 CorruptSessionError（422 SESSION_CORRUPT，UnsupportedSessionVersionError 子类单独放行保 422 SESSION_VERSION_UNSUPPORTED），预检失败零文件/零状态副作用；提交保持 lease/dispose/close 顺序，先回收全部主+子 artifacts 目录（OSError 上抛后包装为 500 SESSION_DELETE_FAILED retryable=true 中文无路径文案）再 unlink 父 .jsonl（仍 500 AGENT_ERROR）；ArtifactStore.delete_session 不再吞 rmtree 的 OSError。④ 旧版 >80 位 ID 的截断目录不做按前缀猜测的兼容删除（防误删另一会话），留给启动孤儿清理或全局配额 LRU 自然回收。",
+      "consequences": [
+        "彻底消除因父日志损坏导致的“报 204 成功但永久残留子 artifacts 目录”静默半清理；损坏时返回显式 422 且原文件保留。",
+        "消除目录截断碰撞与路径清洗跨会话误删 artifacts 的安全隐患。",
+        "代价：若 artifacts 目录因外部占用/权限长期无法删除，父会话删除会持续报 500 SESSION_DELETE_FAILED（retryable=true）直到故障解除，不会退化为先删会话记录——显式可重试优于不可逆半清理。",
+        "旧 >80 位 ID 对应的历史 80 位截断目录在旧目录名下不再归属任何会话，后续由启动孤儿清理或配额裁剪回收，不残留永久脏数据。"
+      ],
+      "contracts": [
+        "SESSION-ARTIFACT-CLEANUP",
+        "ARCH-NO-SILENT-DEGRADATION"
+      ],
+      "code": [
+        "src/bookfriend/harness/tools/artifacts.py",
+        "src/bookfriend/local/runtime.py",
+        "src/bookfriend/local/errors.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_session_artifact_cleanup_contracts.py",
+        "tests/test_artifacts_and_index.py",
+        "tests/test_local_features.py",
+        "tests/test_local_sessions_recovery.py"
+      ],
+      "tags": [
+        "ArtifactStore",
+        "delete_session",
+        "目录碰撞",
+        "无碰撞",
+        "两阶段预检",
+        "SESSION_DELETE_FAILED",
+        "父子清理"
+      ],
+      "supersedes": [],
+      "supersededBy": null
     }
   ]
 }

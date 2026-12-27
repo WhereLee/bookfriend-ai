@@ -79,11 +79,21 @@ class FallbackSchedule:
     type: str = "fallback-schedule"
 
 
+@dataclass(frozen=True)
+class CircuitSkip:
+    provider: str
+    model: str
+    next_provider: str | None = None
+    next_model: str | None = None
+    type: str = "circuit-skip"
+
+
 FallbackFrame = Union[
     CallFrame,
     RetrySchedule,
     RetryStarted,
     FallbackSchedule,
+    CircuitSkip,
 ]
 
 
@@ -113,6 +123,17 @@ class FallbackExecutor:
                 log.warning(
                     "LLM provider circuit open; skipping route provider=%s model=%s",
                     route.provider, route.model,
+                )
+                next_route = (
+                    plan.routes[index + 1]
+                    if index + 1 < len(plan.routes)
+                    else None
+                )
+                yield CircuitSkip(
+                    provider=route.provider,
+                    model=route.model,
+                    next_provider=next_route.provider if next_route else None,
+                    next_model=next_route.model if next_route else None,
                 )
                 continue
             attempted = True
@@ -216,6 +237,7 @@ class FallbackExecutor:
 
 __all__ = [
     "DEFAULT_FALLBACK_CODES",
+    "CircuitSkip",
     "FallbackExecutor",
     "FallbackFrame",
     "FallbackSchedule",

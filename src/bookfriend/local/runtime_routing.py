@@ -23,6 +23,7 @@ from .config import (
     ModelEndpoint,
 )
 from .errors import (
+    LocalError,
     LocalValidationError,
     ModelNotConfiguredError,
 )
@@ -117,14 +118,47 @@ class RuntimeRoutingMixin:
     def _model_selection_path(self) -> Path:
         return self._data_dir / "model-selection.json"
 
-    def _load_model_selection(self) -> None:
-        try:
-            payload = json.loads(
-                self._model_selection_path().read_text(encoding="utf-8")
+    @property
+    def model_selection_warning(self) -> dict[str, Any] | None:
+        if self._model_selection_warning is None:
+            return None
+        return dict(self._model_selection_warning)
+
+    def _ignore_model_selection(self, error: BaseException | None) -> None:
+        if error is not None:
+            log.warning(
+                "saved model selection is unreadable or invalid; using default primary route",
+                exc_info=(type(error), error, error.__traceback__),
             )
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        else:
+            log.warning(
+                "saved model selection does not match a configured route; using default primary route"
+            )
+        self._active_model_index = 0
+        if self._base_route_plan is not None:
+            self.route_plan = self._base_route_plan
+        self._model_selection_warning = {
+            "code": "MODEL_SELECTION_IGNORED",
+            "message": "保存的模型选择不可用，已恢复默认模型；可在模型选择器中重新选择。",
+        }
+
+    def _load_model_selection(self) -> None:
+        self._model_selection_warning = None
+        path = self._model_selection_path()
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return
+        except (OSError, UnicodeDecodeError) as exc:
+            self._ignore_model_selection(exc)
+            return
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            self._ignore_model_selection(exc)
             return
         if not isinstance(payload, dict):
+            self._ignore_model_selection(None)
             return
         provider = payload.get("provider")
         model = payload.get("model")
@@ -133,9 +167,11 @@ class RuntimeRoutingMixin:
             isinstance(value, str) and value
             for value in (provider, model, protocol)
         ):
+            self._ignore_model_selection(None)
             return
         index = self._match_model_choice(provider, model, protocol)
         if index is None:
+            self._ignore_model_selection(None)
             return
         self._active_model_index = index
         self.route_plan = self._route_plan_for_choice(index)
@@ -159,12 +195,16 @@ class RuntimeRoutingMixin:
                 encoding="utf-8",
             )
             os.replace(temp, target)
-        except OSError:
+        except OSError as exc:
             log.warning("failed to persist model selection", exc_info=True)
             try:
                 temp.unlink(missing_ok=True)
             except OSError:
-                pass
+                log.warning("failed to clean temporary model selection file", exc_info=True)
+            raise LocalError(
+                "模型选择保存失败，请检查本地存储后重试。",
+                code="MODEL_SELECTION_PERSIST_FAILED",
+            ) from exc
 
     def select_model(
         self,
@@ -184,18 +224,22 @@ class RuntimeRoutingMixin:
                 raise LocalValidationError(
                     f"model route is not configured: {label}"
                 )
-            if target_index == self._active_model_index:
+            if (
+                target_index == self._active_model_index
+                and self._model_selection_warning is None
+            ):
                 return self._model_choices[target_index].endpoint
             new_plan = self._route_plan_for_choice(target_index)
+            endpoint = self._model_choices[target_index].endpoint
+            self._persist_model_selection(endpoint)
             if self.subagents is not None:
                 self.subagents.set_route_plan(new_plan)
             with self._lock:
                 self._active_model_index = target_index
                 self.route_plan = new_plan
+                self._model_selection_warning = None
                 for state in self._states.values():
                     self._sync_state_route(state, new_plan)
-            endpoint = self._model_choices[target_index].endpoint
-            self._persist_model_selection(endpoint)
             log.info("switched active model route to %s", endpoint.describe())
             return endpoint
 

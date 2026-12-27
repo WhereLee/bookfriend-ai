@@ -49,6 +49,9 @@ ERROR_CATALOG: dict[str, ErrorSpec] = {
     "ORIGIN_NOT_ALLOWED": ErrorSpec(403),
     "REQUEST_TOO_LARGE": ErrorSpec(413),
     "SSE_OVERFLOW": ErrorSpec(503, retryable=True),
+    "MODEL_SELECTION_PERSIST_FAILED": ErrorSpec(500, retryable=True),
+    "STATE_READ_FAILED": ErrorSpec(500, retryable=True),
+    "SESSION_DELETE_FAILED": ErrorSpec(500, retryable=True),
     "UNKNOWN": ErrorSpec(500),
     "AGENT_ERROR": ErrorSpec(500),
 }

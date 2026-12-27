@@ -257,6 +257,17 @@ export interface RetryStateInfo {
   exhausted: boolean;
 }
 
+export interface FallbackInfo {
+  kind: string;
+  fromProvider: string;
+  fromModel: string;
+  toProvider?: string | null;
+  toModel?: string | null;
+  code: string;
+  turn: number;
+  step: number;
+}
+
 export interface SessionView {
   id: string;
   title: string;
@@ -275,6 +286,7 @@ export interface SessionView {
   interruptedDraft: InterruptedDraft | null;
   lastTurnError?: TurnErrorInfo | null;
   retryState?: RetryStateInfo | null;
+  lastFallback?: FallbackInfo | null;
   presentations: ToolPresentation[];
   usage: UsageInfo;
   pendingApprovals: PendingApproval[];
@@ -321,6 +333,7 @@ export interface HealthPayload {
   ok: boolean;
   mode: string;
   modelConfigured: boolean;
+  modelSelectionWarning?: { code: string; message: string } | null;
   provider: string;
   model: string;
   protocol: string;
@@ -340,8 +353,15 @@ export interface HealthPayload {
   orchestration: OrchestrationInfo;
 }
 
+export interface SessionListIssue {
+  id: string;
+  code: string;
+  message: string;
+}
+
 export interface SessionsPayload {
   sessions: SessionSummary[];
+  errors: SessionListIssue[];
 }
 
 export interface SessionMessagesPage {
@@ -351,6 +371,7 @@ export interface SessionMessagesPage {
   messagesTotal: number;
   hasEarlierMessages: boolean;
   nextBefore: number | null;
+  cursorStale?: boolean;
   messageWindow: number;
   eventCount: number;
   streamSeq: number;

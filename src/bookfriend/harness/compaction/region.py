@@ -475,6 +475,7 @@ def compact_region(
                 model=output.model,
                 max_tokens=output.max_tokens,
                 usage=output.usage,
+                usage_estimated=output.usage_estimated,
                 raw_output=(
                     list(output.raw_output)
                     if output.raw_output is not None

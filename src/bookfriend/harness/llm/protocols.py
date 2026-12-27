@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
-from typing import Collection, Mapping, Sequence
 
 CHAT_COMPLETIONS = "chat_completions"
 RESPONSES = "responses"
@@ -12,10 +10,6 @@ PROTOCOL_ORDER: tuple[str, ...] = (
     CHAT_COMPLETIONS,
     RESPONSES,
     ANTHROPIC_MESSAGES,
-)
-
-AGENT_REQUIRED_CAPABILITIES: frozenset[str] = frozenset(
-    {"tools", "parallel_tools", "reasoning_replay"}
 )
 
 REASONING_REPLAY_NONE = "none"
@@ -45,25 +39,6 @@ class ProtocolCapabilities:
     cache_usage: bool = False
     system_updates: bool = False
     stateful: bool = False
-
-    def supports(self, required: frozenset[str]) -> bool:
-        for capability in required:
-            if capability == "reasoning_replay":
-                if self.reasoning_replay == REASONING_REPLAY_NONE:
-                    return False
-                continue
-            if capability not in {
-                "tools",
-                "parallel_tools",
-                "cache_usage",
-                "system_updates",
-                "stateful",
-                "replay_reasoning_without_tools",
-            }:
-                raise ValueError(f"unknown protocol capability: {capability!r}")
-            if not bool(getattr(self, capability)):
-                return False
-        return True
 
 
 PROTOCOLS: dict[str, ProtocolCapabilities] = {
@@ -130,136 +105,17 @@ def route_protocol(provider: str, route_id: str) -> str | None:
     return None
 
 
-def configured_protocol_order(
-    provider: str,
-    *,
-    supported: Sequence[str] = PROTOCOL_ORDER,
-    environ: Mapping[str, str] | None = None,
-) -> tuple[str, ...]:
-    env = os.environ if environ is None else environ
-    explicit_raw = (
-        env.get(f"{provider.upper()}_PROTOCOL")
-        or env.get("HARNESS_PROTOCOL")
-        or ""
-    ).strip()
-    supported_normalized = tuple(normalize_protocol(item) for item in supported)
-    if explicit_raw:
-        explicit = normalize_protocol(explicit_raw)
-        ordered = (explicit,) + tuple(
-            name for name in supported_normalized if name != explicit
-        )
-        return ordered
-    return supported_normalized
-
-
-def protocol_preference(
-    provider: str,
-    *,
-    supported: Sequence[str] = PROTOCOL_ORDER,
-    environ: Mapping[str, str] | None = None,
-) -> tuple[tuple[str, ...], str]:
-    env = os.environ if environ is None else environ
-    explicit_raw = (
-        env.get(f"{provider.upper()}_PROTOCOL")
-        or env.get("HARNESS_PROTOCOL")
-        or ""
-    ).strip()
-    order = configured_protocol_order(
-        provider, supported=supported, environ=env
-    )
-    if explicit_raw:
-        return order, normalize_protocol(explicit_raw)
-    return order, order[0] if order else ""
-
-
-@dataclass(frozen=True)
-class ProtocolSelection:
-    requested: str
-    protocols: tuple[str, ...]
-    skipped: tuple[tuple[str, str], ...] = ()
-    fallback_reason: str = ""
-
-    @property
-    def selected(self) -> str:
-        return self.protocols[0] if self.protocols else ""
-
-
-def select_protocols(
-    provider: str,
-    *,
-    available: Collection[str],
-    required: frozenset[str] = frozenset(),
-    supported: Sequence[str] = PROTOCOL_ORDER,
-    environ: Mapping[str, str] | None = None,
-) -> ProtocolSelection:
-    order, requested = protocol_preference(
-        provider, supported=supported, environ=environ
-    )
-    available_set = {normalize_protocol(item) for item in available}
-    selected: list[str] = []
-    skipped: list[tuple[str, str]] = []
-    for name in order:
-        if name not in available_set:
-            skipped.append((name, "not_registered"))
-            continue
-        capabilities = PROTOCOLS[name]
-        if not capabilities.supports(required):
-            missing = sorted(
-                capability
-                for capability in required
-                if capability != "reasoning_replay"
-                and not bool(getattr(capabilities, capability, False))
-            )
-            if (
-                "reasoning_replay" in required
-                and capabilities.reasoning_replay == REASONING_REPLAY_NONE
-            ):
-                missing.append("reasoning_replay")
-            skipped.append((name, "missing:" + ",".join(missing)))
-            continue
-        selected.append(name)
-    selected_tuple = tuple(selected)
-    fallback_reason = ""
-    if requested and requested not in selected_tuple:
-        reasons = {
-            name: reason for name, reason in skipped if name == requested
-        }
-        if reasons:
-            fallback_reason = (
-                f"{requested} skipped ({reasons[requested]}); "
-                f"using {selected_tuple[0] if selected_tuple else 'no protocol'}"
-            )
-        else:
-            fallback_reason = (
-                f"{requested} unavailable; "
-                f"using {selected_tuple[0] if selected_tuple else 'no protocol'}"
-            )
-    elif not selected_tuple:
-        fallback_reason = "no capable protocol registered"
-    return ProtocolSelection(
-        requested=requested,
-        protocols=selected_tuple,
-        skipped=tuple(skipped),
-        fallback_reason=fallback_reason,
-    )
-
-
 __all__ = [
-    "AGENT_REQUIRED_CAPABILITIES",
     "ANTHROPIC_MESSAGES",
     "CHAT_COMPLETIONS",
     "PROTOCOLS",
     "PROTOCOL_ORDER",
     "ProtocolCapabilities",
-    "ProtocolSelection",
     "REASONING_REPLAY_CONTENT",
     "REASONING_REPLAY_NONE",
     "REASONING_REPLAY_SIGNED",
     "RESPONSES",
-    "configured_protocol_order",
     "normalize_protocol",
-    "protocol_preference",
     "protocol_route_id",
     "route_protocol",
-    "select_protocols",
 ]

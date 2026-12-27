@@ -25,6 +25,7 @@ from ..harness.jobs import (
     DEFAULT_MAX_CONCURRENT_PER_OWNER,
     DEFAULT_MAX_CONCURRENT_TOTAL,
 )
+from ..harness.llm.protocols import normalize_protocol
 from .instructions import (
     DEFAULT_INSTRUCTIONS_MAX_BYTES,
     discover_instruction_files,
@@ -240,6 +241,7 @@ class ModelEndpoint:
             raise ValueError("model must not be empty")
         if not self.protocol:
             raise ValueError("protocol must not be empty")
+        object.__setattr__(self, "protocol", normalize_protocol(self.protocol))
         for name in ("context_window", "max_output_tokens"):
             value = getattr(self, name)
             if value is not None and (
@@ -763,6 +765,9 @@ def _provider_defaults(provider: str) -> tuple[str, str, str, str]:
     return "", "default", "", ""
 
 
+_PROVIDER_DEFAULT_AUTH_HEADERS: Mapping[str, str] = {"mimo": "api-key"}
+
+
 def _endpoint_from_env(
     env: Mapping[str, str],
     *,
@@ -786,8 +791,13 @@ def _endpoint_from_env(
         env, "HARNESS_PROTOCOL", "chat_completions"
     )
     headers = _headers(env, prefix)
-    if provider == "mimo" and "api-key" not in headers:
-        headers = {**headers, "api-key": api_key}
+    default_auth_header = _PROVIDER_DEFAULT_AUTH_HEADERS.get(provider)
+    if (
+        default_auth_header
+        and api_key
+        and default_auth_header.lower() not in {key.lower() for key in headers}
+    ):
+        headers = {**headers, default_auth_header: api_key}
     return ModelEndpoint(
         provider=provider,
         model=model,

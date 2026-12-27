@@ -12,6 +12,9 @@ _USAGE_FIELDS = (
     "cacheWriteTokens",
     "reasoningTokens",
 )
+USAGE_EVENT_TYPES = frozenset(
+    {"assistant/message", "assistant/attempt", "compaction/summary"}
+)
 
 
 def _message_text(message: Any) -> str:
@@ -92,7 +95,7 @@ def usage_from_events(events: Iterable[SessionEvent]) -> dict[str, Any]:
     calls = 0
     estimated = 0
     for event in events:
-        if event.type not in {"assistant/message", "assistant/attempt"}:
+        if event.type not in USAGE_EVENT_TYPES:
             continue
         usage = event.data.get("usage")
         if not isinstance(usage, dict):
@@ -109,6 +112,37 @@ def usage_from_events(events: Iterable[SessionEvent]) -> dict[str, Any]:
     if not totals["totalTokens"]:
         totals["totalTokens"] = totals["inputTokens"] + totals["outputTokens"]
     return totals
+
+
+def apply_fallback_notice(
+    current: dict[str, Any] | None, event: SessionEvent
+) -> dict[str, Any] | None:
+    if event.type == "turn/start":
+        return None
+    if event.type != "llm/fallback":
+        return current
+    data = event.data
+    failure = data.get("failure")
+    code = failure.get("code") if isinstance(failure, dict) else None
+    return {
+        "kind": data.get("kind"),
+        "fromProvider": data.get("fromProvider"),
+        "fromModel": data.get("fromModel"),
+        "toProvider": data.get("toProvider"),
+        "toModel": data.get("toModel"),
+        "code": code,
+        "turn": data.get("turn"),
+        "step": data.get("step"),
+    }
+
+
+def last_fallback_from_events(
+    events: Iterable[SessionEvent],
+) -> dict[str, Any] | None:
+    current: dict[str, Any] | None = None
+    for event in events:
+        current = apply_fallback_notice(current, event)
+    return current
 
 
 def annotate_interrupted_messages(
@@ -187,8 +221,11 @@ def interrupted_draft_from_events(
 
 
 __all__ = [
+    "USAGE_EVENT_TYPES",
     "annotate_interrupted_messages",
+    "apply_fallback_notice",
     "interrupted_draft_from_events",
+    "last_fallback_from_events",
     "presentations_from_events",
     "usage_from_events",
 ]

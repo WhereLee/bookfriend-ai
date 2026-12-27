@@ -10,7 +10,7 @@ import {
   type NovelBooksPayload,
   type NovelSessionSummary,
 } from "@/api/novel";
-import type { ChatMessage, ModelRouteInfo } from "@/api/types";
+import type { ChatMessage, ModelRouteInfo, SessionListIssue } from "@/api/types";
 import { useToast } from "@/components/ui/Toast";
 import { BookshelfPage } from "@/features/novel/BookshelfPage";
 import { NovelCitationProvider } from "@/features/novel/NovelCitation";
@@ -186,7 +186,11 @@ export function NovelApp() {
     };
   }, [chaptersQuery.data]);
   const sessions = useMemo(
-    () => (sessionsQuery.data ?? []) as NovelSessionSummary[],
+    () => (sessionsQuery.data?.sessions ?? []) as NovelSessionSummary[],
+    [sessionsQuery.data],
+  );
+  const sessionErrors = useMemo<SessionListIssue[]>(
+    () => sessionsQuery.data?.errors ?? [],
     [sessionsQuery.data],
   );
   const bookSessions = useMemo(
@@ -212,6 +216,17 @@ export function NovelApp() {
   const modelConfigured = health?.modelConfigured === true;
   const sessionsError =
     sessionsQuery.isError && !sessionsQuery.data ? toApiError(sessionsQuery.error).message : null;
+  const modelSelectionWarningMessage = health?.modelSelectionWarning?.message ?? null;
+
+  useEffect(() => {
+    if (!modelSelectionWarningMessage) return;
+    pushToast({
+      tone: "warning",
+      title: "已恢复默认模型",
+      message: modelSelectionWarningMessage,
+      dedupeKey: "model-selection-warning",
+    });
+  }, [modelSelectionWarningMessage, pushToast]);
 
   const removeOptimisticMessage = useCallback((id: string) => {
     setOptimisticMessages((current) => current.filter((message) => message.id !== id));
@@ -277,7 +292,7 @@ export function NovelApp() {
   /* eslint-disable react-hooks/set-state-in-effect -- one-shot route initialization from the books/sessions queries */
   useEffect(() => {
     if (routeReady || !sessionsQuery.data || booksQuery.isPending) return;
-    const sessionList = sessionsQuery.data as NovelSessionSummary[];
+    const sessionList = (sessionsQuery.data?.sessions ?? []) as NovelSessionSummary[];
     const bookList = booksQuery.data?.books ?? [];
     const hashId = readHash();
     const urlBookId = readNovelBookFromUrl();
@@ -781,6 +796,7 @@ export function NovelApp() {
       <BookshelfPage
         books={books}
         bookErrors={bookErrors}
+        sessionErrors={sessionErrors}
         loading={booksQuery.isFetching}
         error={!booksLoaded && booksQuery.isError ? toApiError(booksQuery.error).message : null}
         onRetry={() => void booksQuery.refetch()}
@@ -813,6 +829,7 @@ export function NovelApp() {
         sessions={isLegacy ? legacySessions : bookSessions}
         sessionsLoading={sessionsQuery.isPending}
         sessionsError={sessionsError}
+        sessionErrors={sessionErrors}
         activeSessionId={activeSessionId}
         onSelectSession={handleSelectSession}
         onNewChat={handleNewChat}

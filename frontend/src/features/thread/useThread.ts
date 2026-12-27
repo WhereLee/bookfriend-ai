@@ -255,6 +255,36 @@ export function useThread(sessionId: string | null): ThreadController {
           if (message.sessionId !== activeSession) return;
           const effects = eventEffects(message.event?.type ?? "");
           dispatch({ type: "event", seq: message.seq, clearLive: effects.clearLive });
+          if (message.event?.type === "llm/fallback") {
+            const rawData: unknown = message.event.data;
+            const data =
+              rawData && typeof rawData === "object" && !Array.isArray(rawData)
+                ? (rawData as Record<string, unknown>)
+                : {};
+            const textOf = (value: unknown): string => (typeof value === "string" ? value : "");
+            const rawFailure = data.failure;
+            const failure =
+              rawFailure && typeof rawFailure === "object" && !Array.isArray(rawFailure)
+                ? (rawFailure as Record<string, unknown>)
+                : {};
+            const fromLabel = [textOf(data.fromProvider), textOf(data.fromModel)]
+              .filter(Boolean)
+              .join(" / ");
+            const toLabel = [textOf(data.toProvider), textOf(data.toModel)]
+              .filter(Boolean)
+              .join(" / ");
+            const kind = textOf(data.kind);
+            pushToast({
+              tone: "warning",
+              title: kind === "circuit-skip" ? "模型线路熔断跳过" : "已切换备用模型",
+              message:
+                kind === "circuit-skip"
+                  ? `${fromLabel || "当前模型"} 熔断冷却中，${toLabel ? `改为尝试 ${toLabel}` : "已跳过该线路"}。`
+                  : `${fromLabel || "原模型"} 暂不可用，已切换到 ${toLabel || "备用模型"} 继续回复。`,
+              detail: textOf(failure.code) || undefined,
+              dedupeKey: `llm-fallback:${String(message.event.seq ?? message.seq ?? "frame")}`,
+            });
+          }
           if (effects.refresh) scheduleRefresh();
           return;
         }
@@ -378,7 +408,17 @@ export function useThread(sessionId: string | null): ThreadController {
       current.onmessage = (event) => {
         if (stopped || source !== current) return;
         const message = parseStreamMessage(event.data);
-        if (message) handleFrame(message);
+        if (message) {
+          handleFrame(message);
+        } else {
+          pushToast({
+            tone: "warning",
+            title: "实时流数据异常",
+            message: "收到无法识别的实时帧，正在同步最新会话状态。",
+            dedupeKey: "sse-invalid-frame",
+          });
+          scheduleRefresh();
+        }
       };
       current.onerror = () => {
         if (stopped || source !== current) return;
@@ -646,6 +686,37 @@ export function useThread(sessionId: string | null): ThreadController {
     try {
       const page = await api.getSessionMessages(id, before);
       if (sessionIdRef.current !== id || epochRef.current !== epoch) return false;
+      if (page.cursorStale) {
+        try {
+          const freshView = await api.getSession(id);
+          if (sessionIdRef.current !== id || epochRef.current !== epoch) return false;
+          dispatch({ type: "snapshot", view: freshView });
+          pushToast({
+            tone: "info",
+            message: "会话历史已压缩更新，已同步最新窗口。",
+            dedupeKey: "history-cursor-stale",
+          });
+          return true;
+        } catch (error) {
+          if (isAbortError(error)) {
+            if (sessionIdRef.current === id && epochRef.current === epoch) {
+              dispatch({ type: "earlier_error" });
+            }
+            return false;
+          }
+          const apiError = toApiError(error);
+          if (sessionIdRef.current !== id || epochRef.current !== epoch) return false;
+          dispatch({ type: "earlier_error" });
+          pushToast({
+            tone: "error",
+            title: "同步最新会话失败",
+            message: apiError.message,
+            detail: errorDetail(apiError),
+            dedupeKey: "history-cursor-stale-error",
+          });
+          return false;
+        }
+      }
       dispatch({ type: "earlier", page });
       return true;
     } catch (error) {

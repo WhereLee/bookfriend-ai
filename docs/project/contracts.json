@@ -92,7 +92,8 @@
         "tests/test_session_read_model.py",
         "tests/test_local_read_model.py",
         "tests/test_local_view_model.py",
-        "tests/test_artifacts_and_index.py"
+        "tests/test_artifacts_and_index.py",
+        "tests/acceptance/test_fallback_usage_compaction_contracts.py"
       ]
     },
     {
@@ -124,7 +125,9 @@
       "tests": [
         "tests/test_local_http_sse.py",
         "tests/test_local_sse_wake.py",
-        "tests/test_local_view_model.py"
+        "tests/test_local_view_model.py",
+        "tests/acceptance/test_fallback_usage_compaction_contracts.py",
+        "tests/acceptance/test_local_state_observability_contracts.py"
       ]
     },
     {
@@ -220,7 +223,8 @@
         "tests/test_compaction_invariants.py",
         "tests/acceptance/test_http_compact_resume_contracts.py",
         "tests/test_standards_config.py",
-        "tests/test_local_errors_parity.py"
+        "tests/test_local_errors_parity.py",
+        "tests/acceptance/test_fallback_usage_compaction_contracts.py"
       ]
     },
     {
@@ -353,7 +357,8 @@
         "tests/test_novel_rules.py",
         "tests/test_novel_cli.py",
         "tests/test_novel_service.py",
-        "tests/test_novel_data_safety.py"
+        "tests/test_novel_data_safety.py",
+        "tests/acceptance/test_novel_rule_atomic_contracts.py"
       ]
     },
     {
@@ -657,7 +662,9 @@
         "frontend/tests/features/NovelApp.test.tsx",
         "frontend/tests/features/NovelImport.test.tsx",
         "frontend/e2e/integrity.spec.ts",
-        "tests/test_novel_data_safety.py"
+        "tests/test_novel_data_safety.py",
+        "frontend/tests/api/sessionList.test.ts",
+        "frontend/tests/features/DegradationVisibility.test.tsx"
       ]
     },
     {
@@ -723,7 +730,8 @@
       "tests": [
         "frontend/tests/features/ThreadConnection.test.tsx",
         "frontend/tests/lib/stream.test.ts",
-        "frontend/tests/lib/threadReducer.test.ts"
+        "frontend/tests/lib/threadReducer.test.ts",
+        "frontend/tests/features/DegradationVisibility.test.tsx"
       ]
     },
     {
@@ -855,6 +863,351 @@
       ],
       "tests": [
         "tests/acceptance/test_project_knowledge_contracts.py"
+      ]
+    },
+    {
+      "id": "ARCH-NO-SILENT-DEGRADATION",
+      "title": "禁止静默降级与静默状态替换（跨层总纲）",
+      "owner": "架构",
+      "doc": "docs/architecture.md",
+      "heading": "9. 跨层不变量（修改前对照）",
+      "tags": [
+        "禁止静默降级",
+        "静默状态替换",
+        "no silent fallback",
+        "可观测",
+        "fail-fast",
+        "两阶段预检",
+        "错误信封",
+        "core"
+      ],
+      "code": [
+        "src/bookfriend/harness/llm/**",
+        "src/bookfriend/harness/compaction/**",
+        "src/bookfriend/harness/session/**",
+        "src/bookfriend/local/config.py",
+        "src/bookfriend/local/runtime_routing.py",
+        "src/bookfriend/local/runtime_index.py",
+        "src/bookfriend/local/runtime_views.py",
+        "src/bookfriend/novel/store.py",
+        "frontend/src/features/thread/useThread.ts"
+      ],
+      "tests": [
+        "tests/acceptance/test_novel_rule_atomic_contracts.py",
+        "tests/acceptance/test_local_state_observability_contracts.py",
+        "tests/acceptance/test_fallback_usage_compaction_contracts.py",
+        "frontend/tests/api/sessionList.test.ts",
+        "frontend/tests/features/DegradationVisibility.test.tsx",
+        "tests/acceptance/test_session_artifact_cleanup_contracts.py"
+      ]
+    },
+    {
+      "id": "NOVEL-RULE-ATOMIC",
+      "title": "remove_rule 两阶段预检与先清引用后删定义提交顺序",
+      "owner": "书友域",
+      "doc": "docs/novel.md",
+      "heading": "4. 用户样例学习与全局规则库",
+      "tags": [
+        "remove_rule",
+        "两阶段预检",
+        "原子性",
+        "rulesUsed",
+        "rules.json",
+        "BOOK_CORRUPT",
+        "STORAGE_ERROR",
+        "INVALID_BOOK_ID",
+        "坏书不跳过"
+      ],
+      "code": [
+        "src/bookfriend/novel/store.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_novel_rule_atomic_contracts.py",
+        "tests/test_novel_rules.py"
+      ]
+    },
+    {
+      "id": "SESSION-LIST-ERRORS",
+      "title": "会话列表 {sessions, errors} 报告、错误码消毒与成对缓存",
+      "owner": "本地运行时",
+      "doc": "docs/harness-standards.md",
+      "heading": "5. 指令、上下文与会话/恢复",
+      "tags": [
+        "list_sessions_report",
+        "GET /api/sessions",
+        "sessions",
+        "errors",
+        "SESSION_CORRUPT",
+        "SESSION_VERSION_UNSUPPORTED",
+        "成对缓存",
+        "_list_errors_cache",
+        "坏会话"
+      ],
+      "code": [
+        "src/bookfriend/local/runtime_index.py",
+        "src/bookfriend/local/runtime.py",
+        "src/bookfriend/local/server.py",
+        "src/bookfriend/local/runtime_support.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_local_state_observability_contracts.py",
+        "tests/test_novel_api.py",
+        "tests/test_local_sessions_recovery.py"
+      ]
+    },
+    {
+      "id": "STATE-READ-ENVELOPE",
+      "title": "子代理/任务/状态读取失败显式错误信封而非伪装空态",
+      "owner": "本地运行时",
+      "doc": "docs/harness-standards.md",
+      "heading": "5. 指令、上下文与会话/恢复",
+      "tags": [
+        "STATE_READ_FAILED",
+        "subagents_info",
+        "jobs_info",
+        "_subagent_summary",
+        "CorruptSessionError",
+        "错误信封",
+        "missing",
+        "不伪装空态"
+      ],
+      "code": [
+        "src/bookfriend/local/runtime_views.py",
+        "src/bookfriend/local/runtime_support.py",
+        "src/bookfriend/local/errors.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_local_state_observability_contracts.py",
+        "tests/test_local_errors_parity.py",
+        "tests/test_local_orchestration.py"
+      ]
+    },
+    {
+      "id": "SESSION-CURSOR-STALE",
+      "title": "分页 keyset 游标失效显式 cursorStale 与前端窗口重置",
+      "owner": "内核与前端",
+      "doc": "docs/harness-standards.md",
+      "heading": "5. 指令、上下文与会话/恢复",
+      "tags": [
+        "cursorStale",
+        "cursor_stale",
+        "nextBefore",
+        "before",
+        "分页游标",
+        "snapshot",
+        "loadEarlier",
+        "历史压缩"
+      ],
+      "code": [
+        "src/bookfriend/harness/session/read_model.py",
+        "src/bookfriend/local/runtime_views.py",
+        "frontend/src/features/thread/useThread.ts",
+        "frontend/src/api/types.ts"
+      ],
+      "tests": [
+        "tests/acceptance/test_fallback_usage_compaction_contracts.py",
+        "frontend/tests/features/DegradationVisibility.test.tsx",
+        "frontend/tests/features/ThreadPaging.test.tsx"
+      ]
+    },
+    {
+      "id": "LLM-PROTOCOL-RESOLVE",
+      "title": "协议环境变量单一来源与启动期归一 fail-fast、mimo 默认认证头",
+      "owner": "配置与 LLM",
+      "doc": "docs/harness-standards.md",
+      "heading": "3. LLM 运行时自保（`harness/standards.py`、`harness/llm/`）",
+      "tags": [
+        "normalize_protocol",
+        "HARNESS_PROTOCOL",
+        "PROTOCOL",
+        "chat_completions",
+        "协议归一",
+        "mimo",
+        "api-key",
+        "fail-fast"
+      ],
+      "code": [
+        "src/bookfriend/harness/llm/protocols.py",
+        "src/bookfriend/harness/llm/__init__.py",
+        "src/bookfriend/local/config.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_local_state_observability_contracts.py",
+        "tests/test_standards_config.py"
+      ]
+    },
+    {
+      "id": "MODEL-SELECTION-PERSIST",
+      "title": "model-selection 先写盘后改内存与坏文件显式 modelSelectionWarning",
+      "owner": "本地运行时",
+      "doc": "docs/harness-standards.md",
+      "heading": "2.3 手动模型切换",
+      "tags": [
+        "model-selection.json",
+        "modelSelectionWarning",
+        "MODEL_SELECTION_IGNORED",
+        "MODEL_SELECTION_PERSIST_FAILED",
+        "select_model",
+        "先写盘后改内存"
+      ],
+      "code": [
+        "src/bookfriend/local/runtime_routing.py",
+        "src/bookfriend/local/runtime.py",
+        "src/bookfriend/local/server.py",
+        "src/bookfriend/local/errors.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_local_state_observability_contracts.py",
+        "tests/test_local_errors_parity.py"
+      ]
+    },
+    {
+      "id": "COMPACT-SUMMARY-INTEGRITY",
+      "title": "摘要暖前缀完整性、不带 tools、超预算显式报错与 usage 汇总",
+      "owner": "内核",
+      "doc": "docs/harness-standards.md",
+      "heading": "2.2 压缩配置默认值（`HARNESS_COMPACT_*`）",
+      "tags": [
+        "warm_prefix",
+        "LlmSummarizer",
+        "CompactionError",
+        "usageEstimated",
+        "compaction/summary",
+        "usage_from_events",
+        "摘要",
+        "角色结构"
+      ],
+      "code": [
+        "src/bookfriend/harness/compaction/summarizer.py",
+        "src/bookfriend/harness/compaction/region.py",
+        "src/bookfriend/harness/compaction/types.py",
+        "src/bookfriend/harness/session/payloads.py",
+        "src/bookfriend/harness/session/events.py",
+        "src/bookfriend/harness/session/views.py",
+        "src/bookfriend/harness/session/read_model.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_fallback_usage_compaction_contracts.py",
+        "tests/test_compaction_invariants.py"
+      ]
+    },
+    {
+      "id": "LLM-FALLBACK-OBSERVABLE",
+      "title": "跨路由回退与 CircuitSkip 熔断跳过持久化 llm/fallback 并前端可见",
+      "owner": "内核与前端",
+      "doc": "docs/harness-standards.md",
+      "heading": "3. LLM 运行时自保（`harness/standards.py`、`harness/llm/`）",
+      "tags": [
+        "llm/fallback",
+        "CircuitSkip",
+        "FallbackSchedule",
+        "lastFallback",
+        "circuit-skip",
+        "switch",
+        "备用模型",
+        "熔断跳过"
+      ],
+      "code": [
+        "src/bookfriend/harness/llm/fallback.py",
+        "src/bookfriend/harness/agent/loop.py",
+        "src/bookfriend/harness/session/payloads.py",
+        "src/bookfriend/harness/session/events.py",
+        "src/bookfriend/harness/session/views.py",
+        "src/bookfriend/harness/session/types.py",
+        "src/bookfriend/local/runtime_views.py",
+        "frontend/src/features/thread/useThread.ts",
+        "frontend/src/features/thread/Thread.tsx",
+        "frontend/src/features/thread/stream.ts"
+      ],
+      "tests": [
+        "tests/acceptance/test_fallback_usage_compaction_contracts.py",
+        "frontend/tests/features/DegradationVisibility.test.tsx"
+      ]
+    },
+    {
+      "id": "UI-SSE-FRAME-INTEGRITY",
+      "title": "SSE 无法解析帧显式提示并经 scheduleRefresh 权威重同步不重连",
+      "owner": "前端",
+      "doc": "frontend/README.md",
+      "heading": "线程控制器与 SSE 协议（`features/thread/`）",
+      "tags": [
+        "SSE",
+        "parseStreamMessage",
+        "异常帧",
+        "实时流数据异常",
+        "scheduleRefresh",
+        "sse-invalid-frame",
+        "不重连"
+      ],
+      "code": [
+        "frontend/src/features/thread/useThread.ts",
+        "frontend/src/features/thread/stream.ts"
+      ],
+      "tests": [
+        "frontend/tests/features/DegradationVisibility.test.tsx",
+        "frontend/tests/features/ThreadConnection.test.tsx"
+      ]
+    },
+    {
+      "id": "UI-STATE-WARNINGS",
+      "title": "前端会话列表 errors 与 modelSelectionWarning 非阻塞横幅/toast",
+      "owner": "前端",
+      "doc": "frontend/README.md",
+      "heading": "书友产品壳（`features/novel/`）",
+      "tags": [
+        "SessionIssuesBanner",
+        "sessionErrors",
+        "listSessions",
+        "modelSelectionWarning",
+        "部分会话无法显示",
+        "非阻塞警告",
+        "书架",
+        "Workspace"
+      ],
+      "code": [
+        "frontend/src/api/client.ts",
+        "frontend/src/api/types.ts",
+        "frontend/src/features/sessions/SessionIssuesBanner.tsx",
+        "frontend/src/features/novel/BookshelfPage.tsx",
+        "frontend/src/features/novel/NovelApp.tsx",
+        "frontend/src/features/workspace/Workspace.tsx"
+      ],
+      "tests": [
+        "frontend/tests/api/sessionList.test.ts",
+        "frontend/tests/features/DegradationVisibility.test.tsx",
+        "frontend/tests/features/NovelApp.test.tsx"
+      ]
+    },
+    {
+      "id": "SESSION-ARTIFACT-CLEANUP",
+      "title": "删会话父子 artifacts 归属预检、无碰撞目录命名与可重试提交",
+      "owner": "本地运行时与内核",
+      "doc": "docs/harness-standards.md",
+      "heading": "4. 工具、审批与输出（`harness/tools/`、`local/approval.py`）",
+      "tags": [
+        "ArtifactStore",
+        "delete_session",
+        "_artifact_owner_ids",
+        "SESSION_DELETE_FAILED",
+        "SESSION_CORRUPT",
+        "目录碰撞",
+        "截断80",
+        "childId",
+        "父子清理",
+        "无碰撞",
+        "子会话 .jsonl"
+      ],
+      "code": [
+        "src/bookfriend/harness/tools/artifacts.py",
+        "src/bookfriend/local/runtime.py",
+        "src/bookfriend/local/errors.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_session_artifact_cleanup_contracts.py",
+        "tests/test_artifacts_and_index.py",
+        "tests/test_local_features.py",
+        "tests/test_local_sessions_recovery.py",
+        "tests/test_local_errors_parity.py"
       ]
     }
   ]

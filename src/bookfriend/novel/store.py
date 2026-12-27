@@ -618,55 +618,43 @@ def list_rules(data_dir: str | Path = "data") -> list[dict[str, Any]]:
     ]
 
 
-def _clear_rule_usage(data_dir: str | Path, rule_id: str) -> None:
+def _plan_rule_usage_updates(
+    data_dir: str | Path, rule_id: str
+) -> list[tuple[Path, str]]:
     _, _, library, _ = _check_root_layout(data_dir)
     if not library.is_dir():
-        return
+        return []
     try:
         entries = sorted(library.iterdir(), key=lambda item: item.name)
     except OSError as exc:
         raise NovelError("STORAGE_ERROR", "无法读取书库目录。") from exc
+    updates: list[tuple[Path, str]] = []
     for entry in entries:
         if entry.name.startswith("."):
             continue
         if BOOK_ID_RE.fullmatch(entry.name) is None:
             continue
-        try:
-            book_dir = _book_target(library, entry.name)
-        except NovelError:
-            continue
+        book_dir = _book_target(library, entry.name)
         if not book_dir.is_dir():
             continue
-        try:
-            resolved_book = book_dir.resolve()
-            book_file = book_dir / _BOOK_FILE_NAME
-            resolved_book_file = book_file.resolve()
-        except (OSError, RuntimeError):
-            continue
-        if resolved_book_file.parent != resolved_book:
-            continue
-        try:
-            payload = json.loads(
-                resolved_book_file.read_text(encoding="utf-8")
-            )
-        except (
-            FileNotFoundError,
-            OSError,
-            UnicodeDecodeError,
-            json.JSONDecodeError,
-        ):
-            continue
-        if not isinstance(payload, dict):
-            continue
-        used = payload.get("rulesUsed")
-        if not isinstance(used, list) or rule_id not in used:
+        payload = _read_book_payload(book_dir, entry.name)
+        used = payload["rulesUsed"]
+        if rule_id not in used:
             continue
         payload["rulesUsed"] = [item for item in used if item != rule_id]
-        try:
-            _write_text_atomic(
-                resolved_book / _BOOK_FILE_NAME,
+        updates.append(
+            (
+                book_dir / _BOOK_FILE_NAME,
                 json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
             )
+        )
+    return updates
+
+
+def _apply_rule_usage_updates(updates: Sequence[tuple[Path, str]]) -> None:
+    for path, text in updates:
+        try:
+            _write_text_atomic(path, text)
         except OSError as exc:
             raise NovelError("STORAGE_ERROR", "无法更新书籍规则记录。") from exc
 
@@ -684,7 +672,8 @@ def remove_rule(rule_id: str, data_dir: str | Path = "data") -> dict[str, Any]:
         if removed is None:
             raise NovelError("RULE_NOT_FOUND", f"找不到用户规则：{rule_id}")
         kept = [rule for rule in rules if rule.id != rule_id]
-        _clear_rule_usage(data_dir, rule_id)
+        updates = _plan_rule_usage_updates(data_dir, rule_id)
+        _apply_rule_usage_updates(updates)
         _write_user_rules_locked(data_dir, kept)
         return removed.to_dict()
 

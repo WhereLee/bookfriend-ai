@@ -13,6 +13,7 @@ from ..harness.session.titles import (
 )
 from ..harness.session.types import (
     CorruptSessionError,
+    SessionNotFoundError,
     SessionValidationError,
     UnsupportedSessionVersionError,
 )
@@ -41,12 +42,9 @@ class RuntimeIndexMixin:
             header.metadata.get("title") or "", max_chars
         )
         if not title:
-            try:
-                title = title_from_events(
-                    events, max_chars=max_chars
-                ) or "New chat"
-            except Exception:
-                title = "New chat"
+            title = (
+                title_from_events(events, max_chars=max_chars) or "New chat"
+            )
         needs_resume = _events_need_resume(
             header, inherited_event_count, events
         )
@@ -113,17 +111,7 @@ class RuntimeIndexMixin:
                 handle = self.persistence.open(
                     session_id, access="read"
                 )
-            except (
-                CorruptSessionError,
-                UnsupportedSessionVersionError,
-                SessionValidationError,
-                OSError,
-            ) as exc:
-                log.warning(
-                    "skipping unreadable session %s: %s",
-                    session_id,
-                    exc,
-                )
+            except SessionNotFoundError:
                 return None
             try:
                 session = handle.session
@@ -153,45 +141,65 @@ class RuntimeIndexMixin:
 
     def list_sessions(self) -> list[dict[str, Any]]:
         with self._lifecycle:
-            return self._list_sessions_locked()
+            sessions, _errors = self._list_sessions_and_errors_locked()
+            return sessions
 
-    def _list_sessions_locked(self) -> list[dict[str, Any]]:
+    def list_sessions_report(self) -> dict[str, Any]:
+        with self._lifecycle:
+            sessions, errors = self._list_sessions_and_errors_locked()
+            return {"sessions": sessions, "errors": errors}
+
+    def _list_sessions_and_errors_locked(
+        self,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         with self._lock:
             version = self._data_version
             if self._list_cache_version == version:
-                return [dict(item) for item in self._list_cache]
+                return (
+                    [dict(item) for item in self._list_cache],
+                    [dict(item) for item in self._list_errors_cache],
+                )
         out: list[dict[str, Any]] = []
+        errors: list[dict[str, Any]] = []
         with self._file_lock:
             session_ids = self.persistence.list_ids()
         for session_id in session_ids:
             try:
                 with self._file_lock:
                     header = self.persistence.read_header(session_id)
-            except (
-                CorruptSessionError,
-                UnsupportedSessionVersionError,
-                SessionValidationError,
-                OSError,
-            ) as exc:
-                log.warning(
-                    "skipping unreadable session %s: %s",
-                    session_id,
-                    exc,
-                )
-                continue
-            if header.origin == "subagent":
-                continue
-            with self._lock:
-                if session_id in self._deleting:
+                if header.origin == "subagent":
                     continue
-                state = self._states.get(session_id)
-                extra = self._policy_view_fields(header)
-            if state is not None:
-                title, needs_resume, event_count, updated_at = (
-                    self._slot_summary(state)
-                )
                 with self._lock:
-                    status = state.status
+                    if session_id in self._deleting:
+                        continue
+                    state = self._states.get(session_id)
+                    extra = self._policy_view_fields(header)
+                if state is not None:
+                    title, needs_resume, event_count, updated_at = (
+                        self._slot_summary(state)
+                    )
+                    with self._lock:
+                        status = state.status
+                    out.append(
+                        _session_summary(
+                            session_id=session_id,
+                            title=title,
+                            created_at=header.created_at,
+                            updated_at=updated_at,
+                            event_count=event_count,
+                            status=status,
+                            needs_resume=needs_resume,
+                            extra=extra,
+                        )
+                    )
+                    continue
+                listing = self._unloaded_listing(header, session_id)
+                if listing is None:
+                    continue
+                title, needs_resume, event_count, updated_at = listing
+                with self._lock:
+                    if session_id in self._deleting:
+                        continue
                 out.append(
                     _session_summary(
                         session_id=session_id,
@@ -199,34 +207,58 @@ class RuntimeIndexMixin:
                         created_at=header.created_at,
                         updated_at=updated_at,
                         event_count=event_count,
-                        status=status,
+                        status="idle",
                         needs_resume=needs_resume,
                         extra=extra,
                     )
                 )
+            except SessionNotFoundError:
                 continue
-            listing = self._unloaded_listing(header, session_id)
-            if listing is None:
-                continue
-            title, needs_resume, event_count, updated_at = listing
-            with self._lock:
-                if session_id in self._deleting:
-                    continue
-            out.append(
-                _session_summary(
-                    session_id=session_id,
-                    title=title,
-                    created_at=header.created_at,
-                    updated_at=updated_at,
-                    event_count=event_count,
-                    status="idle",
-                    needs_resume=needs_resume,
-                    extra=extra,
+            except UnsupportedSessionVersionError as exc:
+                log.warning(
+                    "skipping unsupported-version session in listing %s: %s",
+                    session_id,
+                    exc,
                 )
-            )
+                errors.append(
+                    {
+                        "id": session_id,
+                        "code": "SESSION_VERSION_UNSUPPORTED",
+                        "message": "会话文件版本不受支持，未在列表中显示。",
+                    }
+                )
+            except (CorruptSessionError, SessionValidationError) as exc:
+                log.warning(
+                    "skipping corrupt session in listing %s: %s",
+                    session_id,
+                    exc,
+                )
+                errors.append(
+                    {
+                        "id": session_id,
+                        "code": "SESSION_CORRUPT",
+                        "message": "会话文件损坏或无法读取，未在列表中显示。",
+                    }
+                )
+            except (ValueError, RuntimeError, OSError) as exc:
+                log.warning(
+                    "skipping unreadable session in listing %s: %s",
+                    session_id,
+                    exc,
+                    exc_info=True,
+                )
+                errors.append(
+                    {
+                        "id": session_id,
+                        "code": "SESSION_CORRUPT",
+                        "message": "会话文件损坏或无法读取，未在列表中显示。",
+                    }
+                )
         out.sort(key=lambda item: (item["updatedAt"], item["createdAt"]), reverse=True)
+        errors.sort(key=lambda item: item["id"])
         with self._lock:
             self._list_cache = [dict(item) for item in out]
+            self._list_errors_cache = [dict(item) for item in errors]
             self._list_cache_version = version
-        return out
+        return [dict(item) for item in out], [dict(item) for item in errors]
 

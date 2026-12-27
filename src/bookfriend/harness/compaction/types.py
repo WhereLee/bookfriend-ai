@@ -162,6 +162,7 @@ class SummaryOutput:
     model: str
     max_tokens: int | None = None
     usage: dict[str, Any] | None = None
+    usage_estimated: bool = False
     raw_output: tuple[dict[str, Any], ...] | None = None
     llm_stream_call: bool = False
 

@@ -17,21 +17,23 @@ from .cancel import CancelReason, CancelToken, IdleWatchdog
 from .circuit import CircuitConfig, ProviderCircuitBreaker
 from .config import LlmModelConfig, LlmProviderConfig
 from .errors import LlmError
-from .fallback import FallbackExecutor, FallbackSchedule, Route, RoutePlan
+from .fallback import (
+    CircuitSkip,
+    FallbackExecutor,
+    FallbackSchedule,
+    Route,
+    RoutePlan,
+)
 from .protocols import (
-    AGENT_REQUIRED_CAPABILITIES,
     ANTHROPIC_MESSAGES,
     CHAT_COMPLETIONS,
     PROTOCOLS,
     PROTOCOL_ORDER,
     RESPONSES,
     ProtocolCapabilities,
-    ProtocolSelection,
-    configured_protocol_order,
     normalize_protocol,
     protocol_route_id,
     route_protocol,
-    select_protocols,
 )
 from .retry import RetryExecutor, RetryPolicy, RetrySchedule, RetryStarted, RetryState
 from .runtime import LlmRuntime, PreparedLlmCall
@@ -95,7 +97,6 @@ from .types import (
 __all__ = [
     "Aborted",
     "AbortedOutcome",
-    "AGENT_REQUIRED_CAPABILITIES",
     "ANTHROPIC_MESSAGES",
     "AnthropicMessagesAdapter",
     "AnthropicMessagesConfig",
@@ -115,6 +116,7 @@ __all__ = [
     "CancelToken",
     "CHAT_COMPLETIONS",
     "CircuitConfig",
+    "CircuitSkip",
     "ContentBlock",
     "DeveloperMessage",
     "Error",
@@ -141,7 +143,6 @@ __all__ = [
     "PROTOCOLS",
     "PROTOCOL_ORDER",
     "ProtocolCapabilities",
-    "ProtocolSelection",
     "ProviderCircuitBreaker",
     "RawChunk",
     "ReasoningBlock",
@@ -186,9 +187,7 @@ __all__ = [
     "has_visible_content",
     "join_text",
     "message_to_record",
-    "configured_protocol_order",
     "normalize_protocol",
     "protocol_route_id",
     "route_protocol",
-    "select_protocols",
 ]

@@ -338,6 +338,31 @@ export function Thread({
           ) : null}
 
           {visibleDraft ? <InterruptedDraft draft={visibleDraft} /> : null}
+          {view?.lastFallback ? (
+            <div
+              role="status"
+              data-testid="fallback-notice"
+              className="border-warning/30 bg-warning-soft mt-5 flex items-start gap-2 rounded-lg border px-3 py-2.5"
+            >
+              <AlertTriangle aria-hidden="true" className="text-warning mt-0.5 size-4 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-fg text-xs font-medium">
+                  {view.lastFallback.kind === "circuit-skip"
+                    ? "模型线路熔断跳过"
+                    : "本次回复已切换备用模型"}
+                </p>
+                <p className="text-fg-muted mt-0.5 text-xs leading-5">
+                  {view.lastFallback.kind === "circuit-skip"
+                    ? `${[view.lastFallback.fromProvider, view.lastFallback.fromModel].filter(Boolean).join("/") || view.lastFallback.fromModel} 熔断冷却中（${view.lastFallback.code}），已跳过该线路${
+                        view.lastFallback.toModel
+                          ? `，继续尝试 ${[view.lastFallback.toProvider, view.lastFallback.toModel].filter(Boolean).join("/")}`
+                          : "，已无后续候选线路"
+                      }。`
+                    : `因 ${[view.lastFallback.fromProvider, view.lastFallback.fromModel].filter(Boolean).join("/") || view.lastFallback.fromModel} 不可用（${view.lastFallback.code}），已切换至 ${[view.lastFallback.toProvider, view.lastFallback.toModel].filter(Boolean).join("/")} 继续回复。`}
+                </p>
+              </div>
+            </div>
+          ) : null}
           {view?.retryState?.active ? (
             <div
               role="status"

@@ -394,6 +394,24 @@ def _validate_stream(stream: Any) -> None:
             _require_int(record.get("time"), f"stream[{index}].time")
 
 
+def _validate_failure(failure: Any) -> None:
+    failure = _require_dict(failure, "failure")
+    _require_str(failure.get("message"), "failure.message")
+    _require_str(failure.get("code"), "failure.code")
+    if failure.get("status") is not None:
+        status = _require_int(failure.get("status"), "failure.status", minimum=100)
+        if status > 599:
+            raise SessionValidationError("failure.status must be <= 599")
+    if failure.get("providerRetryAfterMs") is not None:
+        _require_int(
+            failure.get("providerRetryAfterMs"),
+            "failure.providerRetryAfterMs",
+            minimum=1,
+        )
+    if failure.get("requestId") is not None:
+        _require_str(failure.get("requestId"), "failure.requestId")
+
+
 def validate_event_data(event_type: str, data: dict[str, Any]) -> None:
 
     if event_type not in KNOWN_SESSION_EVENT_TYPES:
@@ -519,21 +537,28 @@ def validate_event_data(event_type: str, data: dict[str, Any]) -> None:
         elif data.get("maxRetries") is not None:
             raise SessionValidationError("always-mode retry must not carry maxRetries")
         _require_int(data.get("delayMs"), "delayMs")
-        failure = _require_dict(data.get("failure"), "failure")
-        _require_str(failure.get("message"), "failure.message")
-        _require_str(failure.get("code"), "failure.code")
-        if failure.get("status") is not None:
-            status = _require_int(failure.get("status"), "failure.status", minimum=100)
-            if status > 599:
-                raise SessionValidationError("failure.status must be <= 599")
-        if failure.get("providerRetryAfterMs") is not None:
-            _require_int(
-                failure.get("providerRetryAfterMs"),
-                "failure.providerRetryAfterMs",
-                minimum=1,
+        _validate_failure(data.get("failure"))
+    elif event_type == "llm/fallback":
+        _require_int(data.get("turn"), "turn")
+        _require_int(data.get("step"), "step")
+        kind = _require_str(data.get("kind"), "kind")
+        if kind not in {"switch", "circuit-skip"}:
+            raise SessionValidationError(
+                f"unsupported llm/fallback kind: {kind!r}"
             )
-        if failure.get("requestId") is not None:
-            _require_str(failure.get("requestId"), "failure.requestId")
+        _require_str(data.get("fromProvider"), "fromProvider")
+        _require_str(data.get("fromModel"), "fromModel")
+        to_provider = data.get("toProvider")
+        to_model = data.get("toModel")
+        if kind == "switch":
+            _require_str(to_provider, "toProvider")
+            _require_str(to_model, "toModel")
+        else:
+            if to_provider is not None:
+                _require_str(to_provider, "toProvider")
+            if to_model is not None:
+                _require_str(to_model, "toModel")
+        _validate_failure(data.get("failure"))
     elif event_type == "llm/retry-started":
         _require_str(data.get("retryId"), "retryId")
         _require_int(data.get("turn"), "turn")
@@ -574,6 +599,8 @@ def validate_event_data(event_type: str, data: dict[str, Any]) -> None:
             _require_int(data.get("maxTokens"), "maxTokens")
         if data.get("usage") is not None:
             _validate_usage(data.get("usage"))
+        if "usageEstimated" in data and data["usageEstimated"] is not True:
+            raise SessionValidationError("usageEstimated must be true")
         raw_output = data.get("rawOutput")
         if raw_output is not None:
             _validate_blocks(

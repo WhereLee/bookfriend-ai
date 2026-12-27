@@ -182,6 +182,63 @@
           "frontend/e2e/integrity.spec.ts"
         ]
       }
+    },
+    {
+      "id": "BENCH-NO-SILENT-DEGRADE",
+      "task": "修复架构中的静默降级与静默状态替换：规则删除 remove_rule 遇到坏书不能跳过留下悬空 rulesUsed，会话列表坏文件要通过 errors 报告，状态读取失败要返回 STATE_READ_FAILED 错误信封，遵循禁止静默降级不变量。",
+      "expect": {
+        "contracts": [
+          "ARCH-NO-SILENT-DEGRADATION",
+          "NOVEL-RULE-ATOMIC"
+        ],
+        "decisions": [
+          "DEC-015"
+        ],
+        "files": [
+          "src/bookfriend/novel/store.py"
+        ],
+        "tests": [
+          "tests/acceptance/test_novel_rule_atomic_contracts.py"
+        ]
+      }
+    },
+    {
+      "id": "BENCH-FALLBACK-COMPACT",
+      "task": "跨模型回退与熔断跳过 CircuitSkip 要持久化 llm/fallback 事件并在 lastFallback 暴露；LlmSummarizer 压缩摘要默认 warm_prefix 保留角色结构且不携带 tools，不可重放或超预算抛 CompactionError，usageEstimated 纳入 usage 汇总。",
+      "expect": {
+        "contracts": [
+          "LLM-FALLBACK-OBSERVABLE",
+          "COMPACT-SUMMARY-INTEGRITY"
+        ],
+        "decisions": [
+          "DEC-016"
+        ],
+        "files": [
+          "src/bookfriend/harness/compaction/summarizer.py",
+          "src/bookfriend/harness/llm/fallback.py"
+        ],
+        "tests": [
+          "tests/acceptance/test_fallback_usage_compaction_contracts.py"
+        ]
+      }
+    },
+    {
+      "id": "BENCH-MODEL-SELECTION",
+      "task": "模型选择 model-selection.json 持久化失败要抛 MODEL_SELECTION_PERSIST_FAILED 且内存路由不变，读坏文件返回 modelSelectionWarning；select_model 先写盘后改内存。",
+      "expect": {
+        "contracts": [
+          "MODEL-SELECTION-PERSIST"
+        ],
+        "decisions": [
+          "DEC-017"
+        ],
+        "files": [
+          "src/bookfriend/local/runtime_routing.py"
+        ],
+        "tests": [
+          "tests/acceptance/test_local_state_observability_contracts.py"
+        ]
+      }
     }
   ]
 }

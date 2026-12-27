@@ -27,6 +27,7 @@ const REFRESH_EVENT_TYPES = new Set([
   "compaction/summary",
   "compaction/end",
   "session/end-seed",
+  "llm/fallback",
 ]);
 
 const CLEAR_LIVE_EVENT_TYPES = new Set([

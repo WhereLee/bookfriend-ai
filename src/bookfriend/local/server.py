@@ -679,6 +679,7 @@ def create_app(
             "ok": True,
             "mode": "local-single-user",
             "modelConfigured": derived["modelConfigured"],
+            "modelSelectionWarning": runtime.model_selection_warning,
             "provider": route.provider,
             "model": route.model,
             "protocol": route.protocol,
@@ -712,7 +713,7 @@ def create_app(
 
     @app.get("/api/sessions")
     def list_sessions() -> dict:
-        return {"sessions": runtime.list_sessions()}
+        return runtime.list_sessions_report()
 
     @app.post("/api/sessions", status_code=201)
     def create_session(body: CreateSessionRequest | None = None) -> dict:

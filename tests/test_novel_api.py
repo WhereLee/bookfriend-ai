@@ -392,7 +392,7 @@ def test_api_upload_limit_override_and_normal_body_limit(tmp_path: Path) -> None
         )
         _err(rejected, 413, "REQUEST_TOO_LARGE")
         assert client.get("/api/health").status_code == 200
-        assert client.get("/api/sessions").json() == {"sessions": []}
+        assert client.get("/api/sessions").json() == {"sessions": [], "errors": []}
     finally:
         _close(runtime, client)
 

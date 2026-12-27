@@ -188,6 +188,7 @@ def compaction_summary_data(
     model: str,
     max_tokens: int | None = None,
     usage: dict[str, Any] | None = None,
+    usage_estimated: bool = False,
     raw_output: list[Any] | None = None,
     llm_stream_call: bool = False,
 ) -> dict[str, Any]:
@@ -205,8 +206,12 @@ def compaction_summary_data(
     }
     if max_tokens is not None:
         data["maxTokens"] = max_tokens
-    if usage is not None:
-        data["usage"] = usage
+    _append_usage(
+        data,
+        usage=usage,
+        usage_estimated=usage_estimated,
+        usage_estimate=None,
+    )
     if raw_output is not None:
         data["rawOutput"] = raw_output
     if llm_stream_call:
@@ -366,6 +371,29 @@ def llm_retry_started_data(
         "turn": turn,
         "step": step,
         "retry": retry,
+    }
+
+
+def llm_fallback_data(
+    *,
+    turn: int,
+    step: int,
+    kind: str,
+    from_provider: str,
+    from_model: str,
+    to_provider: str | None,
+    to_model: str | None,
+    failure: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "turn": turn,
+        "step": step,
+        "kind": kind,
+        "fromProvider": from_provider,
+        "fromModel": from_model,
+        "toProvider": to_provider,
+        "toModel": to_model,
+        "failure": failure,
     }
 
 
@@ -564,6 +592,7 @@ __all__ = [
     "inbox_spliced_data",
     "job_registered_data",
     "job_settled_data",
+    "llm_fallback_data",
     "llm_retry_data",
     "llm_retry_started_data",
     "request_context_data",

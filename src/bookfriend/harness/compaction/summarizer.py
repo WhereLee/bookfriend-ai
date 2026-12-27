@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import replace
 from typing import Any
 
@@ -34,8 +35,11 @@ from ..llm.types import (
     TokenUsage,
     UserMessage,
 )
-from ..meter.estimate import estimate_messages, estimate_text, estimate_tools
+from ..meter.estimate import estimate_block
+from ..standards import DEFAULT_TOKEN_POLICY
 from .types import CompactionError, SummaryInput, SummaryOutput
+
+log = logging.getLogger(__name__)
 
 INSTRUCTION = (
     "Summarize the conversation above for another assistant that will continue "
@@ -145,7 +149,7 @@ class LlmSummarizer:
         provider: str | None = None,
         model: str | None = None,
         max_tokens: int | None = None,
-        warm_prefix: bool = False,
+        warm_prefix: bool = True,
         max_input_tokens: int | None = None,
         route_plan: RoutePlan | None = None,
         circuit_breaker: ProviderCircuitBreaker | None = None,
@@ -201,26 +205,94 @@ class LlmSummarizer:
             normalized.append(replace(route, retry_policy=policy))
         return RoutePlan(routes=tuple(normalized))
 
+    def _estimate_request_input_tokens(
+        self, messages: tuple[Any, ...]
+    ) -> int:
+        overhead = DEFAULT_TOKEN_POLICY.block_overhead_tokens
+        total = 0
+        for message in messages:
+            blocks = getattr(message, "content", ()) or ()
+            total += overhead + sum(
+                estimate_block(block.to_record()) for block in blocks
+            )
+        return total
+
     def _estimate_usage(
         self,
-        rendered: list[str],
+        messages: tuple[Any, ...],
         blocks: list[dict[str, Any]],
     ) -> TokenUsage:
-        prompt = 4 + estimate_text(INSTRUCTION)
-        for text in rendered:
-            prompt += 4 + estimate_text(text)
-        output = 0
-        for block in blocks:
-            if block.get("type") == "text":
-                output += 4 + estimate_text(str(block.get("text") or ""))
-            elif block.get("type") == "reasoning":
-                output += 4 + estimate_text(str(block.get("text") or ""))
+        prompt = max(1, self._estimate_request_input_tokens(messages))
+        output = sum(estimate_block(block) for block in blocks)
         return TokenUsage(
-            input_tokens=max(1, prompt),
+            input_tokens=prompt,
             output_tokens=output,
-            total_tokens=max(1, prompt) + output,
+            total_tokens=prompt + output,
             cache_read_tokens=0,
         )
+
+    def _build_request_messages(
+        self, input_: SummaryInput
+    ) -> tuple[Any, ...]:
+        instruction_message = UserMessage(
+            content=(TextBlock(text=INSTRUCTION),)
+        )
+        if self.warm_prefix:
+            if not input_.messages:
+                raise CompactionError(
+                    "compaction span has no text to summarize", code="summary"
+                )
+            raw = request_messages(list(input_.messages))
+            if len(raw) != len(input_.messages):
+                log.warning(
+                    "compaction warm prefix cannot replay all span messages (%d of %d)",
+                    len(raw),
+                    len(input_.messages),
+                )
+                raise CompactionError(
+                    "compaction span contains messages that cannot be "
+                    "replayed as structured requests",
+                    code="summary",
+                )
+            message_tuple = (*raw, instruction_message)
+            if self.max_input_tokens is not None:
+                warm_input_tokens = self._estimate_request_input_tokens(
+                    message_tuple
+                )
+                if warm_input_tokens > self.max_input_tokens:
+                    log.warning(
+                        "compaction warm prefix exceeds input budget (%d > %d)",
+                        warm_input_tokens,
+                        self.max_input_tokens,
+                    )
+                    raise CompactionError(
+                        "summarizer warm prefix input exceeds model input budget",
+                        code="summary",
+                    )
+            return message_tuple
+
+        messages: list[Any] = []
+        for message in input_.messages:
+            rendered = _render_message(message)
+            if rendered is None:
+                continue
+            role, text = rendered
+            if role == "system":
+                messages.append(
+                    SystemMessage(content=(TextBlock(text=text),))
+                )
+            else:
+                messages.append(
+                    UserMessage(
+                        content=(TextBlock(text=f"[{role}]\n{text}"),)
+                    )
+                )
+        if not messages:
+            raise CompactionError(
+                "compaction span has no text to summarize", code="summary"
+            )
+        messages.append(instruction_message)
+        return tuple(messages)
 
     def __call__(
         self,
@@ -237,49 +309,8 @@ class LlmSummarizer:
         max_tokens = (
             input_.max_tokens if input_.max_tokens is not None else self.max_tokens
         )
-        messages: list[Any] = []
-        rendered_texts: list[str] = []
-        for message in input_.messages:
-            rendered = _render_message(message)
-            if rendered is None:
-                continue
-            role, text = rendered
-            rendered_texts.append(text)
-            if role == "system":
-                messages.append(
-                    SystemMessage(content=(TextBlock(text=text),))
-                )
-            else:
-                messages.append(
-                    UserMessage(
-                        content=(TextBlock(text=f"[{role}]\n{text}"),)
-                    )
-                )
-        if not messages:
-            raise CompactionError(
-                "compaction span has no text to summarize", code="summary"
-            )
-        messages.append(UserMessage(content=(TextBlock(text=INSTRUCTION),)))
-        message_tuple = tuple(messages)
+        message_tuple = self._build_request_messages(input_)
         selected_tools: tuple[Any, ...] | None = None
-        if self.warm_prefix and input_.messages:
-            raw = request_messages(list(input_.messages))
-            tools = tuple(input_.tools)
-            warm_input_tokens = (
-                estimate_messages(list(input_.messages))
-                + estimate_tools(tools)
-                + estimate_text(INSTRUCTION)
-                + 8
-            )
-            if len(raw) == len(input_.messages) and (
-                self.max_input_tokens is None
-                or warm_input_tokens <= self.max_input_tokens
-            ):
-                message_tuple = (
-                    *raw,
-                    UserMessage(content=(TextBlock(text=INSTRUCTION),)),
-                )
-                selected_tools = tools or None
         plan = self._plan(provider, model)
         default_policy = (
             plan.routes[0].retry_policy or RetryPolicy()
@@ -379,13 +410,14 @@ class LlmSummarizer:
         if not blocks:
             raise CompactionError("summarizer produced no text", code="summary")
         usage = outcome.usage
-        usage_record = None
         if usage is not None:
             usage_record = usage.to_record()
+            usage_estimated = False
         else:
             usage_record = self._estimate_usage(
-                rendered_texts, list(raw_blocks)
+                message_tuple, list(raw_blocks)
             ).to_record()
+            usage_estimated = True
         source = outcome.message.source
         return SummaryOutput(
             blocks=blocks,
@@ -393,6 +425,7 @@ class LlmSummarizer:
             model=source.model or model,
             max_tokens=max_tokens,
             usage=usage_record,
+            usage_estimated=usage_estimated,
             raw_output=raw_blocks,
             llm_stream_call=True,
         )

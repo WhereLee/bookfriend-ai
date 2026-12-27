@@ -42,7 +42,7 @@
 | 400 | `INVALID_ARGUMENTS` / `INVALID_BOOK_ID` / `INVALID_LINE_RANGE` / `BUILTIN_RULE` | 参数/ID/行范围/内置规则不可移除 |
 | 404 | `BOOK_NOT_FOUND` / `CHAPTER_NOT_FOUND` / `RULE_NOT_FOUND` | 书/章/用户规则不存在 |
 | 500 | `STORAGE_ERROR` | 本地存储失败，`retryable=true`；对外消息为中文通用文案，不泄露路径 |
-| 500 | `BOOK_CORRUPT` / `RULES_CORRUPT` | 书/规则库损坏或不受支持 |
+| 500 | `BOOK_CORRUPT` / `RULES_CORRUPT` | 书/规则库损坏或不受支持；`remove_rule` 前置校验遇坏书时报 `BOOK_CORRUPT` 通用中文文案（不泄露路径/异常原文），不修改任何文件 |
 | 400 | 其他未知码（含 HTTP 路径上未登记的 `FILE_NOT_FOUND`/`CANCELLED`） | 映射默认 400 |
 
 CLI 额外会报 `FILE_NOT_FOUND`、`CANCELLED`。
@@ -77,7 +77,7 @@ CLI 额外会报 `FILE_NOT_FOUND`、`CANCELLED`。
 - 样例学习（`novel/learning.py`）：样例须包含可识别章节序号；`generate_candidates` 泛化数字与分隔、锚定整行、标题用有界通配，并校验候选能命中样例；`learn_rule(samples, text, user_rules)` 对每个候选（已存在的同 pattern/flags 用户规则复用，否则生成 `user-<hash>` 新规则）在全书上试切片，要求成功且确实使用该规则；取有效 section 最多者，并列取更早候选；全部失败 → `SAMPLE_INVALID` / `CHAPTER_FORMAT_FAILED`，不写规则/书。
 - 规则持久化：成功后若为新规则写入全局 `<data_dir>/novel/rules.json`（`source="user"`、`sample`、`createdAt` UTC）；规则库损坏不静默覆盖（`RULES_CORRUPT`）；用户规则 id 不得以 `builtin:` 开头或与内置 id 冲突、不得重复；`flags` 仅 `""`/`"i"`。
 - 回滚：学习后写规则 → 重新切片 → 若失败，仅在规则文件仍是本次写入内容（`expected_bytes`）时恢复旧规则；若已被其他进程改写则不覆盖、保留现状，原错误继续上抛（不保证规则无残留）；恢复 I/O 失败才报回滚失败。写书失败时同样按条件回滚规则。
-- `list_rules`：内置在前 + 用户规则；`remove_rule` 只允许用户规则（内置 `BUILTIN_RULE`，不存在 `RULE_NOT_FOUND`），移除时顺带清理所有书籍 `rulesUsed` 中的该规则 id，后续导入不再使用。
+- `list_rules`：内置在前 + 用户规则；`remove_rule` 只允许用户规则（内置 `BUILTIN_RULE`，不存在 `RULE_NOT_FOUND`），移除时清理所有书籍 `rulesUsed` 中的该规则 id，后续导入不再使用。**两阶段一致性（禁止静默跳过坏书/半套删除）**：在独占写锁内先执行全量预检（不写任何文件）——遍历书库中符合 `BOOK_ID_RE` 的非隐藏书籍目录项，逐个经 `_book_target` 与 `_read_book_payload` 严格路径包含与 `book.json`/章节元数据校验并在内存中算好剔除该 `rule_id` 后的 JSON 文本；**任何一本书校验失败、路径越界/链接不安全或 IO 读取失败，立即整体中止并抛对应 `NovelError`（`INVALID_BOOK_ID`/`BOOK_CORRUPT`/`STORAGE_ERROR`），`rules.json` 与所有 `book.json` 字节保持原样，绝不 `continue` 静默跳过留下悬空 `rulesUsed` 引用**。预检全部通过后按“先写所有需更新的 `book.json`、最后原子写 `rules.json`”的提交顺序落盘（先清引用后删定义，任何阶段写失败都不会出现“规则定义已删但引用残留”的悬空状态；中途写失败抛 `STORAGE_ERROR` 且 `rules.json` 保持未删，重试可收敛）。HTTP 映射沿用现有码表（`BOOK_CORRUPT` 500 `retryable=false`、`STORAGE_ERROR` 500 `retryable=true`、`INVALID_BOOK_ID` 400），统一 `{"detail","error":{code,message,retryable}}` 信封。
 - 所有用户规则全局生效：在一本书学到的自定义格式，对后续同格式书自动命中。
 
 ## 5. `NovelLibrary` 与 CLI

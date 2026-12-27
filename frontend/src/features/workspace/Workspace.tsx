@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle } from "lucide-react";
 
 import { api, toApiError } from "@/api/client";
-import type { ChatMessage, HealthPayload, ModelRouteInfo, SessionSummary } from "@/api/types";
+import type {
+  ChatMessage,
+  HealthPayload,
+  ModelRouteInfo,
+  SessionListIssue,
+  SessionSummary,
+} from "@/api/types";
 import { ConfirmDialog } from "@/components/ui/AlertDialog";
 import { useToast } from "@/components/ui/Toast";
 import { ApprovalTray } from "@/components/tool/ApprovalTray";
@@ -10,6 +17,7 @@ import { ContextUsage } from "@/features/runtime/ContextUsage";
 import { Inspector, type InspectorTab } from "@/features/runtime/Inspector";
 import { ModelSelect } from "@/features/runtime/ModelSelect";
 import { SubagentDialog } from "@/features/runtime/SubagentDialog";
+import { SessionIssuesBanner } from "@/features/sessions/SessionIssuesBanner";
 import { MobileSidebar, Sidebar, type SidebarProps } from "@/features/sessions/Sidebar";
 import { Topbar } from "@/features/sessions/Topbar";
 import { Composer } from "@/features/thread/Composer";
@@ -45,6 +53,7 @@ export interface WorkspaceProps {
   sessions: SessionSummary[];
   sessionsLoading: boolean;
   sessionsError: string | null;
+  sessionErrors?: SessionListIssue[];
   activeSessionId: string | null;
   onSelectSession: (sessionId: string) => void;
   onNewChat: () => void;
@@ -101,6 +110,7 @@ export function Workspace({
   sessions,
   sessionsLoading,
   sessionsError,
+  sessionErrors = [],
   activeSessionId,
   onSelectSession,
   onNewChat,
@@ -465,6 +475,19 @@ export function Workspace({
             }}
             exportBusy={exportBusy}
           />
+          <SessionIssuesBanner issues={sessionErrors} className="mx-4 mt-3 shrink-0 sm:mx-6" />
+          {health?.modelSelectionWarning ? (
+            <div
+              role="status"
+              data-testid="model-selection-warning"
+              className="border-warning/25 bg-warning-soft mx-4 mt-3 flex shrink-0 items-start gap-2 rounded-lg border px-3 py-2.5 sm:mx-6"
+            >
+              <AlertTriangle aria-hidden="true" className="text-warning mt-0.5 size-4 shrink-0" />
+              <p className="text-fg-muted text-xs leading-5">
+                {health.modelSelectionWarning.message}
+              </p>
+            </div>
+          ) : null}
           <Thread
             key={`${threadKey ?? "workspace"}:${activeSessionId ?? "draft"}`}
             sessionId={activeSessionId}

@@ -89,6 +89,7 @@ KNOWN_SESSION_EVENT_TYPES = frozenset(
         "agent/inbox/spliced",
         "llm/retry",
         "llm/retry-started",
+        "llm/fallback",
         "approval/asked",
         "approval/decided",
         "compaction/start",

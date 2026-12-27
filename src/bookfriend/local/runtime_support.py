@@ -293,13 +293,10 @@ def _events_need_resume(
     inherited_event_count: int,
     events: Sequence[Any],
 ) -> bool:
-    try:
-        projection = InboxProjection()
-        state = projection.init(header, inherited_event_count)
-        for event in events:
-            state = projection.apply(state, event)
-    except Exception:
-        return False
+    projection = InboxProjection()
+    state = projection.init(header, inherited_event_count)
+    for event in events:
+        state = projection.apply(state, event)
     return bool(
         state.queues["next-turn"]
         or state.queues["next-step"]

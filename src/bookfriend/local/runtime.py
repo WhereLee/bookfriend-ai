@@ -53,7 +53,10 @@ from ..harness.session.events import (
 from ..harness.session.read_model import SessionProjection
 from ..harness.session.titles import normalise_title
 from ..harness.session.types import (
+    CorruptSessionError,
     SessionNotFoundError,
+    SessionValidationError,
+    UnsupportedSessionVersionError,
 )
 from ..harness.jobs import ACTIVE_STATUSES
 from ..harness.subagent import SubagentRuntime
@@ -147,6 +150,7 @@ class LocalRuntime(
         self._data_version = 0
         self._list_cache_version = -1
         self._list_cache: list[dict[str, Any]] = []
+        self._list_errors_cache: list[dict[str, Any]] = []
         self._subagent_summary_cache: dict[str, dict[str, Any]] = {}
         self._session_policy = session_policy
         self.approval_broker = LocalApprovalBroker(self._publish)
@@ -200,6 +204,7 @@ class LocalRuntime(
         self._base_route_plan = self.route_plan
         self._model_choices = self._build_model_choices()
         self._active_model_index = 0
+        self._model_selection_warning: dict[str, Any] | None = None
         if self._model_choices:
             self._load_model_selection()
         self.tools = tools or ToolRegistry()
@@ -959,22 +964,40 @@ class LocalRuntime(
         self, session_id: str, state: _SessionState | None
     ) -> list[str]:
         ids = [session_id]
-        try:
-            if state is not None:
-                ids.extend(
-                    entry["childId"] for entry in state.catalog_entries
-                )
-            elif self.persistence.path(session_id).is_file():
+        if state is not None:
+            events: Sequence[Any] = state.handle.session.events
+            entries = self._catalog_entries(events)
+        else:
+            try:
                 handle = self.persistence.open(session_id, access="read")
-                try:
-                    ids.extend(
-                        entry["childId"]
-                        for entry in self._catalog_entries(handle.session.events)
-                    )
-                finally:
-                    handle.close()
-        except Exception:
-            pass
+            except UnsupportedSessionVersionError:
+                raise
+            except CorruptSessionError as exc:
+                log.warning(
+                    "failed to read session catalog for deletion %s",
+                    session_id,
+                    exc_info=True,
+                )
+                raise CorruptSessionError(
+                    "session log is corrupt or unreadable"
+                ) from exc
+            try:
+                entries = self._catalog_entries(handle.session.events)
+            finally:
+                handle.close()
+        for entry in entries:
+            child_id = entry["childId"]
+            if not isinstance(child_id, str):
+                raise CorruptSessionError(
+                    "session catalog contains an invalid child id"
+                )
+            try:
+                self.persistence.path(child_id)
+            except SessionValidationError as exc:
+                raise CorruptSessionError(
+                    "session catalog contains an invalid child id"
+                ) from exc
+            ids.append(child_id)
         return list(dict.fromkeys(ids))
 
     def delete_session(self, session_id: str) -> bool:
@@ -998,6 +1021,9 @@ class LocalRuntime(
             header = self.persistence.read_header(session_id)
         self._reject_subagent_session(header)
         with self._lock:
+            current_state = self._states.get(session_id)
+        artifact_owners = self._artifact_owner_ids(session_id, current_state)
+        with self._lock:
             if session_id in self._deleting:
                 raise SessionNotFoundError(session_id)
             state = self._states.pop(session_id, None)
@@ -1008,7 +1034,6 @@ class LocalRuntime(
             self._data_version += 1
             self._list_cache_version = -1
             self._registry.notify_all()
-        artifact_owners = self._artifact_owner_ids(session_id, state)
         try:
             self._release_child_listeners(parent_id=session_id)
             self.approval_broker.cancel_session(session_id)
@@ -1040,6 +1065,19 @@ class LocalRuntime(
                     state.handle.close()
                 except Exception:
                     pass
+            for owner_id in artifact_owners:
+                try:
+                    self.artifacts.delete_session(owner_id)
+                except OSError as exc:
+                    log.warning(
+                        "failed to remove artifacts for %s",
+                        owner_id,
+                        exc_info=True,
+                    )
+                    raise LocalError(
+                        "会话临时文件清理失败，请稍后重试删除。",
+                        code="SESSION_DELETE_FAILED",
+                    ) from exc
             try:
                 with self._file_lock:
                     path.unlink()
@@ -1053,15 +1091,6 @@ class LocalRuntime(
                     "failed to delete session", code="AGENT_ERROR"
                 ) from exc
             self._session_index.remove(session_id)
-            for owner_id in artifact_owners:
-                try:
-                    self.artifacts.delete_session(owner_id)
-                except Exception:
-                    log.warning(
-                        "failed to remove artifacts for %s",
-                        owner_id,
-                        exc_info=True,
-                    )
             with self._lock:
                 listeners = tuple(self._session_deleted_listeners)
             for listener in listeners:

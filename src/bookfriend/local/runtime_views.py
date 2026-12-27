@@ -16,6 +16,7 @@ from ..harness.session import (
     SessionHeader,
 )
 from ..harness.session.read_model import SessionProjection
+from ..harness.session.types import SessionNotFoundError
 from ..harness.session.titles import (
     normalise_title,
     title_from_events,
@@ -252,7 +253,7 @@ class RuntimeViewsMixin:
         if fields is None:
             try:
                 handle = self.persistence.open(child_id, access="read")
-            except Exception:
+            except SessionNotFoundError:
                 return self._summary_payload(
                     parent_id,
                     entry,
@@ -260,7 +261,13 @@ class RuntimeViewsMixin:
                     full_result=full_result,
                 )
             try:
-                fields = self._summarize_child_events(handle.session.events)
+                try:
+                    fields = self._summarize_child_events(handle.session.events)
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise LocalError(
+                        "子会话记录读取失败，请稍后重试。",
+                        code="STATE_READ_FAILED",
+                    ) from exc
             finally:
                 handle.close()
             with self._lock:
@@ -280,10 +287,7 @@ class RuntimeViewsMixin:
             return {"enabled": False, "capacity": None, "subagents": []}
         if catalog is None:
             if events is None:
-                try:
-                    events = self._read_events(session_id)
-                except Exception:
-                    events = []
+                events = self._read_events(session_id)
             catalog = self._catalog_entries(events)
         children = [
             self._subagent_summary(session_id, entry)
@@ -304,8 +308,11 @@ class RuntimeViewsMixin:
         for view in self.jobs.list(session_id):
             try:
                 jobs.append(public_job(view))
-            except Exception:
-                continue
+            except (KeyError, TypeError, ValueError) as exc:
+                raise LocalError(
+                    "任务状态读取失败，请稍后重试。",
+                    code="STATE_READ_FAILED",
+                ) from exc
         return {"enabled": True, "jobs": jobs}
 
     def kill_job(
@@ -467,6 +474,7 @@ class RuntimeViewsMixin:
             "liveText": live_text,
             "interruptedDraft": draft,
             "lastTurnError": last_turn_error,
+            "lastFallback": projection.last_fallback,
             "retryState": retry_state,
             "presentations": presentations,
             "usage": usage,
@@ -546,6 +554,7 @@ class RuntimeViewsMixin:
             "messagesTotal": page.total,
             "hasEarlierMessages": page.has_earlier,
             "nextBefore": page.next_before,
+            "cursorStale": page.cursor_stale,
             "messageWindow": window,
             "eventCount": event_count,
             "streamSeq": stream_seq,

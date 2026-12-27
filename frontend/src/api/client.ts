@@ -9,6 +9,7 @@ import type {
   ResolveApprovalResult,
   ResumeResult,
   SendMessageResult,
+  SessionListIssue,
   SessionMessagesPage,
   SessionSummary,
   SessionView,
@@ -170,6 +171,31 @@ function sessionPath(sessionId: string, suffix = ""): string {
   return `/api/sessions/${encodeURIComponent(sessionId)}${suffix}`;
 }
 
+function normalizeSessionIssue(value: unknown): SessionListIssue | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.message !== "string" || !value.message.trim()) return null;
+  return {
+    id: typeof value.id === "string" ? value.id : "",
+    code: typeof value.code === "string" ? value.code : "",
+    message: value.message,
+  };
+}
+
+function normalizeSessionsPayload(value: unknown): SessionsPayload {
+  const record = isRecord(value) ? value : {};
+  const sessions = Array.isArray(record.sessions)
+    ? record.sessions.filter(
+        (item): item is SessionSummary => isRecord(item) && typeof item.id === "string",
+      )
+    : [];
+  const errors = Array.isArray(record.errors)
+    ? record.errors
+        .map(normalizeSessionIssue)
+        .filter((issue): issue is SessionListIssue => issue !== null)
+    : [];
+  return { sessions, errors };
+}
+
 export const api = {
   health: (signal?: AbortSignal) => apiRequest<HealthPayload>("/api/health", { signal }),
 
@@ -180,9 +206,7 @@ export const api = {
     }),
 
   listSessions: (signal?: AbortSignal) =>
-    apiRequest<SessionsPayload>("/api/sessions", { signal }).then(
-      (payload) => payload.sessions ?? [],
-    ),
+    apiRequest<unknown>("/api/sessions", { signal }).then(normalizeSessionsPayload),
 
   createSession: (
     title = "",

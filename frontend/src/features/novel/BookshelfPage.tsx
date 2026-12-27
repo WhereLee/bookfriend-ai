@@ -24,6 +24,7 @@ import {
   type NovelRule,
   type NovelSessionSummary,
 } from "@/api/novel";
+import type { SessionListIssue } from "@/api/types";
 import { ConfirmDialog } from "@/components/ui/AlertDialog";
 import { Button } from "@/components/ui/Button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/DropdownMenu";
@@ -32,12 +33,14 @@ import { Spinner } from "@/components/ui/Spinner";
 import { useToast } from "@/components/ui/Toast";
 import { formatSessionTime } from "@/lib/format";
 import { formatCount } from "@/features/novel/novelUtils";
+import { SessionIssuesBanner } from "@/features/sessions/SessionIssuesBanner";
 import { NovelRulesDialog } from "./NovelRulesDialog";
 import { NovelUploadDialog } from "./NovelUploadDialog";
 
 export interface BookshelfPageProps {
   books: NovelBook[];
   bookErrors?: NovelBookIssue[];
+  sessionErrors?: SessionListIssue[];
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -63,6 +66,7 @@ function ShelfSkeleton() {
 export function BookshelfPage({
   books,
   bookErrors = [],
+  sessionErrors = [],
   loading,
   error,
   onRetry,
@@ -257,6 +261,8 @@ export function BookshelfPage({
             </div>
           </section>
         ) : null}
+
+        <SessionIssuesBanner issues={sessionErrors} className="mb-6" />
 
         {loading && books.length === 0 ? (
           <ShelfSkeleton />

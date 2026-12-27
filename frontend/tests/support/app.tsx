@@ -5,7 +5,7 @@ import { expect, vi } from "vitest";
 import { App } from "@/App";
 import { api, ApiError } from "@/api/client";
 import * as novelApi from "@/api/novel";
-import type { SessionView } from "@/api/types";
+import type { SessionListIssue, SessionView } from "@/api/types";
 import { ToastProvider } from "@/components/ui/Toast";
 import type { NovelSessionSummary } from "@/api/novel";
 import { useThread, type ThreadController } from "@/features/thread/useThread";
@@ -146,14 +146,16 @@ export function setMatchMediaMode(mode: "desktop" | "mobile") {
 export function mockAppApi(
   views: Record<string, SessionView> = { A: viewA, B: viewB },
   sessions: NovelSessionSummary[] = [summaryA, summaryB],
+  sessionErrors: SessionListIssue[] = [],
 ) {
   vi.spyOn(api, "health").mockResolvedValue(makeHealth());
-  vi.spyOn(api, "listSessions").mockResolvedValue(
-    sessions.map((session) => ({
+  vi.spyOn(api, "listSessions").mockResolvedValue({
+    sessions: sessions.map((session) => ({
       ...session,
       bookId: session.bookId === undefined ? TEST_BOOK_ID : session.bookId,
     })),
-  );
+    errors: sessionErrors,
+  });
   vi.spyOn(novelApi, "listNovelBooks").mockResolvedValue({ books: [testBook], errors: [] });
   vi.spyOn(novelApi, "listNovelChapters").mockResolvedValue({
     book: testBook,

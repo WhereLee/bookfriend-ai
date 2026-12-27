@@ -29,8 +29,14 @@ from ..llm.attempts import (
     SuccessOutcome,
 )
 from ..llm.cancel import CancelReason, CancelToken
-from ..llm.errors import CONTEXT_WINDOW_EXCEEDED, LlmError, normalize_failure
+from ..llm.errors import (
+    CONTEXT_WINDOW_EXCEEDED,
+    PROVIDER_CIRCUIT_OPEN,
+    LlmError,
+    normalize_failure,
+)
 from ..llm.fallback import (
+    CircuitSkip,
     FallbackExecutor,
     FallbackSchedule,
     Route,
@@ -58,6 +64,7 @@ from ..session.payloads import (
     assistant_message_data,
     assistant_stream_data,
     inbox_spliced_data,
+    llm_fallback_data,
     llm_retry_data,
     llm_retry_started_data,
     request_context_data,
@@ -984,8 +991,39 @@ class Agent:
                 attempt.push(frame.chunk, frame.time)
                 self._buffer_stream_progress(turn, step, frame.chunk, frame.time)
                 self._check_budget(token)
-            elif isinstance(frame, RetrySchedule | RetryStarted | FallbackSchedule):
+            elif isinstance(frame, RetrySchedule | RetryStarted):
                 continue
+            elif isinstance(frame, FallbackSchedule):
+                self.session.append(
+                    "llm/fallback",
+                    llm_fallback_data(
+                        turn=turn,
+                        step=step,
+                        kind="switch",
+                        from_provider=frame.from_provider,
+                        from_model=frame.from_model,
+                        to_provider=frame.to_provider,
+                        to_model=frame.to_model,
+                        failure=frame.failure.to_record(),
+                    ),
+                )
+            elif isinstance(frame, CircuitSkip):
+                self.session.append(
+                    "llm/fallback",
+                    llm_fallback_data(
+                        turn=turn,
+                        step=step,
+                        kind="circuit-skip",
+                        from_provider=frame.provider,
+                        from_model=frame.model,
+                        to_provider=frame.next_provider,
+                        to_model=frame.next_model,
+                        failure={
+                            "code": PROVIDER_CIRCUIT_OPEN,
+                            "message": "provider circuit breaker is open",
+                        },
+                    ),
+                )
             elif isinstance(frame, AttemptEnd):
                 outcome = frame.outcome
                 usage_estimated = False
