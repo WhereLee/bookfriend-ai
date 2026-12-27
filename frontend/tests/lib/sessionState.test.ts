@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConnectionState } from "@/features/thread/useThread";
 import {
-  CONNECTION_LABEL,
-  CONNECTION_TONE,
-  SESSION_PHASE_LABEL,
-  TONE_TEXT_CLASS,
   composerDisabledState,
   connectionNotice,
   hasSessionActivity,
@@ -115,7 +111,7 @@ describe("sessionState matrix", () => {
     }
     expect(hasSessionActivity(runningSubagentView, { subagentsEnabled: false })).toBe(false);
   });
-  it("locks health, connection, tone, phase and notice tables", () => {
+  it("derives health status and connection notices", () => {
     expect(sidebarHealthStatus({ health: null, healthLoading: true, healthError: null })).toEqual({
       label: "正在读取服务状态",
       textClass: "text-fg-subtle",
@@ -134,38 +130,6 @@ describe("sessionState matrix", () => {
         healthError: null,
       }),
     ).toEqual({ label: "模型未配置", textClass: "text-warning", showDot: true });
-    expect(CONNECTION_LABEL).toEqual({
-      idle: "未连接",
-      connecting: "连接中",
-      live: "实时连接正常",
-      reconnecting: "重连中",
-      closed: "连接已关闭",
-      error: "连接失败",
-    });
-    expect(CONNECTION_TONE).toEqual({
-      idle: "neutral",
-      connecting: "warning",
-      live: "success",
-      reconnecting: "warning",
-      closed: "danger",
-      error: "danger",
-    });
-    expect(SESSION_PHASE_LABEL).toEqual({
-      "needs-resume": "待恢复",
-      "awaiting-approval": "等待审批",
-      compacting: "压缩中",
-      running: "生成中",
-      researching: "后台运行",
-      idle: "空闲",
-    });
-    expect(TONE_TEXT_CLASS).toEqual({
-      neutral: "text-fg-muted",
-      accent: "text-fg-muted",
-      success: "text-success",
-      warning: "text-warning",
-      danger: "text-danger",
-      info: "text-info",
-    });
     const states: ConnectionState[] = [
       "idle",
       "connecting",

@@ -151,21 +151,49 @@ describe("F2 tool views and approval UI", () => {
     await user.click(first.getByRole("button", { name: /复制工具结果/ }));
     expect(writeText).toHaveBeenCalledWith("saved: hello");
     first.unmount();
-    const error = render(
+    // 契约：审批拒绝是用户的正常决定，默认折叠、状态安静显示“已拒绝”，不暴露技术错误。
+    const rejected = render(
       <ToolCard
         presentation={presentation({
           status: "error",
-          callView: null,
+          callView: { title: "保存笔记", card: "generic", raw_input: { text: "E2E 笔记" } },
           resultView: null,
-          error: { name: "ApprovalError", code: "APPROVAL_REJECTED", message: "approval rejected" },
-          resultText: "approval rejected",
+          error: {
+            name: "ApprovalError",
+            code: "APPROVAL_REJECTED",
+            message: 'tool "save_note" approval was rejected',
+          },
+          resultText: 'Error: tool "save_note" approval was rejected',
         })}
       />,
     );
-    expect(error.getByText("APPROVAL_REJECTED")).toBeInTheDocument();
-    error.rerender(<ToolCard presentation={presentation({ status: "running" })} approvalPending />);
-    expect(error.getByText("等待审批后执行。")).toBeInTheDocument();
-    error.unmount();
+    const rejectedCard = rejected.container.querySelector(".tool-card") as HTMLElement;
+    expect(rejectedCard).toHaveAttribute("data-status", "rejected");
+    expect(rejectedCard).not.toHaveClass("tool-error");
+    expect(rejectedCard).not.toHaveClass("tool-awaiting");
+    expect(rejectedCard.querySelector(".text-danger")).toBeNull();
+    expect(rejected.getByText("已拒绝")).toBeVisible();
+    expect(rejected.queryByText("失败")).toBeNull();
+    expect(rejectedCard.textContent).not.toContain("APPROVAL_REJECTED");
+    expect(rejectedCard.textContent).not.toMatch(/approval\s+(was\s+)?rejected/i);
+    const rejectedToggle = rejected.getByRole("button", { name: /保存笔记/ });
+    expect(rejectedToggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(rejectedToggle);
+    expect(rejectedToggle).toHaveAttribute("aria-expanded", "true");
+    expect(rejected.getByText("已拒绝本次工具调用，未执行。")).toBeInTheDocument();
+    expect(rejected.queryByText("失败")).toBeNull();
+    expect(rejected.queryByText("调用")).toBeNull();
+    expect(rejected.queryByText("结果")).toBeNull();
+    expect(rejectedCard.textContent).not.toContain("APPROVAL_REJECTED");
+    expect(rejectedCard.textContent).not.toMatch(/approval\s+(was\s+)?rejected/i);
+    expect(rejectedCard.textContent).not.toContain("失败");
+    rejected.unmount();
+
+    const waiting = render(
+      <ToolCard presentation={presentation({ status: "running" })} approvalPending />,
+    );
+    expect(waiting.getByText("等待审批后执行。")).toBeInTheDocument();
+    waiting.unmount();
     const truncated = render(
       <ToolCard
         presentation={presentation({

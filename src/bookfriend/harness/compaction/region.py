@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from ..meter.estimate import estimate_message
-from ..session.events import CONTEXT_SOURCE_KINDS
+from ..session.events import is_internal_user_message
 from ..session.payloads import (
     compaction_checkpoint_data,
     compaction_end_data,
@@ -200,8 +200,7 @@ def first_user_brief_seqs(
         message = entry.message
         if not isinstance(message, dict) or message.get("role") != "user":
             continue
-        source = message.get("source")
-        if isinstance(source, dict) and source.get("kind") in CONTEXT_SOURCE_KINDS:
+        if is_internal_user_message(message):
             continue
         if estimate_message(message) <= max_tokens:
             return frozenset({entry.seq})

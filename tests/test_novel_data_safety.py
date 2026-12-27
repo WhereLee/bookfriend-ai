@@ -551,8 +551,8 @@ def test_title_author_metadata_is_single_line_and_bounded(tmp_path: Path) -> Non
     assert book["author"] == meta["author"]
     for value in (book["title"], book["author"], meta["title"], meta["author"]):
         assert all(char not in value for char in "\r\n\t\x00\x1b")
-    assert len(book["title"]) <= store.MAX_TITLE_CHARS
-    assert len(book["author"]) <= store.MAX_AUTHOR_CHARS
+    assert len(book["title"]) <= 200
+    assert len(book["author"]) <= 120
     assert book["author"].startswith("作者 姓名")
 
     fallback = lib.import_upload(

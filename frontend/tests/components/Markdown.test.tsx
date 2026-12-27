@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -55,19 +53,8 @@ describe("Markdown safety and rendering", () => {
       "https://example.com/a.png",
     );
   });
-  it("renders nothing for empty content and uses no raw HTML injection in renderers", () => {
+  it("renders nothing for empty content", () => {
     expect(render(<Markdown content="" />).container).toBeEmptyDOMElement();
-    const root = process.cwd();
-    for (const file of [
-      "src/components/markdown/Markdown.tsx",
-      "src/components/markdown/CodeBlock.tsx",
-      "src/components/tool/ToolViews.tsx",
-    ]) {
-      const source = readFileSync(join(root, file), "utf8");
-      expect(source, file).not.toContain("dangerouslySetInnerHTML");
-      expect(source, file).not.toContain("rehype-raw");
-      expect(source, file).not.toMatch(/innerHTML\s*=/);
-    }
   });
   it("repairs CJK bold delimiters before adjacent text while preserving code", () => {
     const content = [

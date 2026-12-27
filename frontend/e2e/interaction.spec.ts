@@ -6,7 +6,7 @@ const APPROVAL_BOOK = "Approval 审批测试书";
 const INTERRUPT_BOOK = "Interrupt 中断测试书";
 
 test.describe("书内审批与中断", () => {
-  test("允许一次可查看结果；拒绝显示 APPROVAL_REJECTED 并由模型续答", async ({ page, request }) => {
+  test("允许一次可查看结果；拒绝安静显示已拒绝并由模型续答", async ({ page, request }) => {
     const errors = watchPageErrors(page);
     await openBook(page, request, APPROVAL_BOOK);
     await expect(page.getByTestId("welcome")).toBeVisible();
@@ -50,10 +50,20 @@ test.describe("书内审批与中断", () => {
     );
     await waitForIdle(page);
     const rejected = page.locator(".tool-card").last();
-    await expect(rejected).toContainText("失败");
-    await expect(rejected).toContainText("APPROVAL_REJECTED");
-    await expect(rejected).toContainText("approval was rejected");
+    // 契约：拒绝是用户的正常决定——默认折叠、安静显示“已拒绝”，不出现技术错误。
+    await expect(rejected).toContainText("已拒绝");
+    await expect(rejected).not.toContainText("失败");
+    await expect(rejected).not.toContainText("APPROVAL_REJECTED");
+    await expect(rejected).not.toContainText(/approval\s+(was\s+)?rejected/i);
     await expect(rejected).not.toContainText("saved: E2E 笔记");
+    const rejectedHead = rejected.getByRole("button", { name: /E2E 笔记|save_note|保存笔记/ });
+    await expect(rejectedHead).toHaveAttribute("aria-expanded", "false");
+    await rejectedHead.click();
+    await expect(rejectedHead).toHaveAttribute("aria-expanded", "true");
+    await expect(rejected).toContainText("已拒绝本次工具调用，未执行。");
+    await expect(rejected).not.toContainText("失败");
+    await expect(rejected).not.toContainText("APPROVAL_REJECTED");
+    await expect(rejected).not.toContainText(/approval\s+(was\s+)?rejected/i);
     await expect(page.locator("article.message.assistant").last()).not.toContainText("已保存。");
     expect(errors).toEqual([]);
   });

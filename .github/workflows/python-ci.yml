@@ -67,8 +67,8 @@ jobs:
         run: pnpm lint
       - name: Typecheck
         run: pnpm typecheck
-      - name: Unit and component tests
-        run: pnpm test
+      - name: Unit and component tests with coverage
+        run: pnpm test:coverage
       - name: Format check
         run: pnpm format:check
       - name: Build

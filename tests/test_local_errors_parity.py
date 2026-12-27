@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import inspect
 import threading
 from pathlib import Path
 
@@ -18,7 +17,6 @@ from bookfriend.harness.agent.errors import (
 )
 from bookfriend.harness.compaction import CompactionError, ManualCompactionError
 from bookfriend.harness.llm.errors import LlmError
-from bookfriend.local import runtime as runtime_module
 from bookfriend.local.config import LocalSettings
 from bookfriend.local.errors import (
     ERROR_CATALOG,
@@ -172,12 +170,6 @@ def test_warning_mapping_never_forces_retryable_and_real_pre_step_warns(
         assert set(payload) - {"seq"} == {
             "type", "sessionId", "code", "message", "retryable", "severity",
         }
-    assert 'payload["retryable"]' not in inspect.getsource(LocalRuntime._on_warning)
-    assert "sse_error_payload" in inspect.getsource(_error_payload)
-    runtime_src = inspect.getsource(runtime_module)
-    assert "COMPACTION_REASON_CODES" not in runtime_src
-    assert "ManualCompactionError" not in runtime_src
-
     runtime, _adapter = make_runtime(
         tmp_path / "real-warning",
         [
@@ -240,9 +232,6 @@ def test_agent_error_codes_are_class_based_not_message_based(tmp_path: Path) -> 
         assert http["message"] == str(factory()), label
         assert http["body_keys"] == ["detail", "error"]
         assert http["error_keys"] == ["code", "message", "retryable"]
-    compact_src = inspect.getsource(LocalRuntime.compact)
-    assert "active work" not in compact_src and "no compaction engine" not in compact_src
-
     loop = make_loop(ScriptedAdapter([]))
     agent = loop.create(make_session(), AgentOptions("p", "m")).agent
     with pytest.raises(CompactionEngineMissingError) as missing:

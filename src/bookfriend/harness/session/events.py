@@ -184,6 +184,30 @@ CONTEXT_SOURCE_KINDS = frozenset(
     }
 )
 
+INTERNAL_USER_SOURCE_KINDS = CONTEXT_SOURCE_KINDS | frozenset(
+    {
+        "agent-message",
+        "subagent-settled",
+        "tool-jobs",
+    }
+)
+
+
+def is_internal_user_message(message: Any) -> bool:
+
+    if not isinstance(message, dict):
+        return False
+    source = message.get("source")
+    return (
+        isinstance(source, dict)
+        and source.get("kind") in INTERNAL_USER_SOURCE_KINDS
+    )
+
+
+def is_context_source(message: Any) -> bool:
+
+    return is_internal_user_message(message)
+
 
 def _validate_sections(sections: Any, *, require_text: bool) -> None:
     for index, section in enumerate(_require_list(sections, "source.sections")):
@@ -836,8 +860,11 @@ def text_message(role: str, text: str, **extra: Any) -> dict[str, Any]:
 
 
 __all__ = [
+    "INTERNAL_USER_SOURCE_KINDS",
     "derive_event_message",
     "is_append_surface_event",
+    "is_context_source",
+    "is_internal_user_message",
     "is_replacement_surface_event",
     "is_surface_event",
     "json_value",

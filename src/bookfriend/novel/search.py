@@ -25,7 +25,16 @@ def _fingerprint(book: dict[str, Any], book_dir: Path) -> str:
     )
     chapters_dir = book_dir / "chapters"
     try:
-        with os.scandir(chapters_dir) as iterator:
+        resolved_book = book_dir.resolve()
+        resolved_chapters = chapters_dir.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise NovelError(
+            "BOOK_CORRUPT", "书数据损坏（章节目录路径不安全）。"
+        ) from exc
+    if resolved_chapters.parent != resolved_book:
+        raise NovelError("BOOK_CORRUPT", "书数据损坏（章节目录路径不安全）。")
+    try:
+        with os.scandir(resolved_chapters) as iterator:
             entries = {entry.name: entry for entry in iterator}
     except OSError as exc:
         raise NovelError(
@@ -36,6 +45,10 @@ def _fingerprint(book: dict[str, Any], book_dir: Path) -> str:
         entry = entries.get(file_name)
         if entry is None:
             raise NovelError("BOOK_CORRUPT", "书数据损坏（章节文件缺失）。")
+        if store._is_link(Path(entry.path)):
+            store._chapter_file_path(
+                book_dir, {"file": f"chapters/{entry.name}"}
+            )
         try:
             stat = entry.stat()
         except OSError as exc:

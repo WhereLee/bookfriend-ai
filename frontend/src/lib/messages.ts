@@ -9,6 +9,7 @@ const CONTEXT_SOURCE_KINDS = new Set([
   "session-reference",
   "subagent-settled",
   "agent-message",
+  "tool-jobs",
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {

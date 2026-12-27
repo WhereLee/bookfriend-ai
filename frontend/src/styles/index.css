@@ -852,7 +852,8 @@
   border-left-color: color-mix(in srgb, var(--danger) 36%, var(--line));
 }
 
-.tool-aborted-note {
+.tool-aborted-note,
+.tool-rejected-note {
   color: var(--fg-subtle);
   font-size: 12px;
   line-height: 1.6;

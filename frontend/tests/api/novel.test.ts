@@ -31,7 +31,9 @@ describe("novel api", () => {
   it("lists books/rules, removes rules and deletes books through the shared request core", async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(fakeResponse(200, JSON.stringify({ books: [makeNovelBook()] })))
+      .mockResolvedValueOnce(
+        fakeResponse(200, JSON.stringify({ books: [makeNovelBook()], errors: [] })),
+      )
       .mockResolvedValueOnce(
         fakeResponse(200, JSON.stringify({ rules: [{ id: "r1", source: "user" }] })),
       )
@@ -40,8 +42,9 @@ describe("novel api", () => {
         fakeResponse(200, JSON.stringify({ removed: { id: "book/1", title: "测试小说" } })),
       );
     vi.stubGlobal("fetch", fetchMock);
-    const books = await listNovelBooks();
-    expect(books).toHaveLength(1);
+    const payload = await listNovelBooks();
+    expect(payload.books).toHaveLength(1);
+    expect(payload.errors).toEqual([]);
     const rules = await listNovelRules();
     expect(rules).toHaveLength(1);
     await removeNovelRule("r/1");
@@ -58,8 +61,71 @@ describe("novel api", () => {
       "fetch",
       vi.fn(async () => fakeResponse(200, JSON.stringify({}))),
     );
-    await expect(listNovelBooks()).resolves.toEqual([]);
+    await expect(listNovelBooks()).resolves.toEqual({ books: [], errors: [] });
     await expect(listNovelRules()).resolves.toEqual([]);
+  });
+
+  it("returns broken-book errors alongside healthy books and normalizes missing/malformed errors", async () => {
+    // 契约：GET /api/novel/books -> {books, errors?}；缺失或非数组 errors 归一为 []。
+    const book = makeNovelBook({ id: "good-1", title: "正常小说" });
+    const issue = { id: "bad-1", code: "BOOK_INVALID", message: "《坏书》无法读取，已跳过。" };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(fakeResponse(200, JSON.stringify({ books: [book], errors: [issue] })))
+      .mockResolvedValueOnce(fakeResponse(200, JSON.stringify({ books: [book] })))
+      .mockResolvedValueOnce(
+        fakeResponse(200, JSON.stringify({ books: [book], errors: "not-an-array" })),
+      )
+      .mockResolvedValueOnce(fakeResponse(200, JSON.stringify({ books: [book], errors: null })))
+      .mockResolvedValueOnce(fakeResponse(200, JSON.stringify({ errors: [issue] })));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(listNovelBooks()).resolves.toEqual({ books: [book], errors: [issue] });
+    await expect(listNovelBooks()).resolves.toEqual({ books: [book], errors: [] });
+    await expect(listNovelBooks()).resolves.toEqual({ books: [book], errors: [] });
+    await expect(listNovelBooks()).resolves.toEqual({ books: [book], errors: [] });
+    await expect(listNovelBooks()).resolves.toEqual({ books: [], errors: [issue] });
+  });
+
+  it("defensively drops malformed book/error entries and keeps usable messages", async () => {
+    const book = makeNovelBook({ id: "good-1", title: "正常小说" });
+    const issue = { id: "bad-1", code: "BOOK_INVALID", message: "《坏书》无法读取，已跳过。" };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        fakeResponse(
+          200,
+          JSON.stringify({
+            books: [book, null, "oops", 42, [], { id: "no-title" }, { title: "缺 id" }],
+            errors: [null, "oops", 42, [], issue, "another", { id: 5, code: 6, message: 7 }],
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        fakeResponse(
+          200,
+          JSON.stringify({
+            books: [book],
+            errors: [{ id: 7, code: null, message: "《缺字段坏书》已跳过。" }],
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        fakeResponse(200, JSON.stringify({ books: "not-an-array", errors: [] })),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const first = await listNovelBooks();
+    expect(first.books).toEqual([book]);
+    expect(first.errors).toEqual([issue]);
+
+    const partial = await listNovelBooks();
+    expect(partial.books).toEqual([book]);
+    expect(partial.errors).toHaveLength(1);
+    expect(partial.errors[0]).toMatchObject({ message: "《缺字段坏书》已跳过。" });
+    expect(typeof partial.errors[0]?.id).toBe("string");
+    expect(typeof partial.errors[0]?.code).toBe("string");
+
+    const nonArrayBooks = await listNovelBooks();
+    expect(nonArrayBooks).toEqual({ books: [], errors: [] });
   });
 
   it("loads chapter metadata through the existing novel chapters endpoint", async () => {

@@ -10,6 +10,7 @@ import type {
 import { fallbackCitationLabel, formatCitationLinks, type CitationRef } from "@/lib/citations";
 import { contentBlocks, isContextSourceMessage, messageText, reasoningText } from "@/lib/messages";
 import { projectThreadMessages } from "@/lib/threadView";
+import { isApprovalRejected } from "@/lib/toolPresentation";
 
 const MAX_EXPORT_HISTORY_PAGES = 10_000;
 
@@ -76,6 +77,7 @@ function toolTitle(presentation: ToolPresentation | undefined, fallbackName: str
 
 function toolStatus(presentation: ToolPresentation | undefined): string {
   if (!presentation) return "未执行";
+  if (isApprovalRejected(presentation)) return "已拒绝";
   if (presentation.status === "running") return "进行中";
   if (presentation.status === "error" || presentation.isError) return "失败";
   if (presentation.status === "done") return "完成";

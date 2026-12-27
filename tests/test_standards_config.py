@@ -8,12 +8,7 @@ from bookfriend.harness.llm.fallback import DEFAULT_FALLBACK_CODES
 from bookfriend.harness.llm.adapters.common import provider_error
 from bookfriend.harness.llm.adapters.common import http_failure
 from bookfriend.harness.meter import estimate_text
-from bookfriend.harness.standards import (
-    COMPACTION_HEADROOM_TOKENS,
-    COMPACTION_RETAIN_RATIO,
-    COMPACTION_THRESHOLD_RATIO,
-    TokenPolicy,
-)
+from bookfriend.harness.standards import TokenPolicy
 from bookfriend.local.config import LocalSettings
 from bookfriend.local.instructions import (
     DEFAULT_INSTRUCTIONS_MAX_BYTES,
@@ -43,13 +38,13 @@ def test_token_policy_compaction_formulas_and_transient_fallback_codes() -> None
     with pytest.raises(ValueError):
         TokenPolicy(wide_chars_per_token=float("nan"))
     spec = CompactSpec(context_window=100_000, reserved_completion=8_000)
-    assert spec.headroom == COMPACTION_HEADROOM_TOKENS == 0
-    assert spec.threshold_ratio == COMPACTION_THRESHOLD_RATIO
-    assert spec.retain_ratio == COMPACTION_RETAIN_RATIO
+    assert spec.headroom == 0
+    assert spec.threshold_ratio == 0.8
+    assert spec.retain_ratio == 0.16
     assert spec.message_budget == 92_000
     assert spec.threshold == 80_000
-    assert spec.retain == int(92_000 * COMPACTION_RETAIN_RATIO)
-    assert spec.prune_tokens == min(8_000, int(92_000 / 8))
+    assert spec.retain == 14_720
+    assert spec.prune_tokens == 8_000
     with pytest.raises(ValueError):
         CompactSpec(context_window=10_000, reserved_completion=1_000, summary_max_tokens=2_000)
     with pytest.raises(ValueError):
@@ -131,7 +126,9 @@ def test_local_settings_fail_fast_and_effective_profile() -> None:
     assert profile is not None
     assert (profile.context_window, profile.max_output_tokens) == (200_000, 1_024)
     assert profile.threshold == 160_000
-    assert profile.retain == int((200_000 - 1_024) * 0.16)
+    assert settings.compact_threshold_ratio == 0.8
+    assert settings.compact_retain_ratio == 0.16
+    assert profile.retain == 31_836
     assert profile.summary_max_tokens == 1_024
     assert settings.model_configured is True
     plain = LocalSettings.from_env({})

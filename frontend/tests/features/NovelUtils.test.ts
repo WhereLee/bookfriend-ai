@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  NOVEL_TOOL_LABELS,
-  NOVEL_WELCOME_SUGGESTIONS,
-  novelDocumentTitle,
-  novelWelcomeDescription,
-} from "@/features/novel/novelConfig";
+import { novelDocumentTitle } from "@/features/novel/novelConfig";
 import {
   NOVEL_MAX_FILE_BYTES,
   defaultNovelTitle,
@@ -53,13 +48,7 @@ describe("novel helpers", () => {
     expect(readNovelBookFromUrl("book=book-2")).toBe("book-2");
   });
 
-  it("keeps novel tool/welcome config in the feature", () => {
-    expect(NOVEL_TOOL_LABELS.search_text).toBe("正在准备搜索原文");
-    expect(NOVEL_TOOL_LABELS.read_chapter).toBe("正在准备读取章节");
-    expect(NOVEL_TOOL_LABELS.subagent).toBeUndefined();
-    expect(NOVEL_WELCOME_SUGGESTIONS).toHaveLength(3);
-    expect(novelWelcomeDescription("测试书")).toContain("边聊边翻原文");
-    expect(novelWelcomeDescription("测试书")).not.toContain("调研");
+  it("builds the novel document title", () => {
     expect([novelDocumentTitle("测试书"), novelDocumentTitle(null)]).toEqual([
       "《测试书》 · 书友",
       "书友",

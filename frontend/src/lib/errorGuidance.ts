@@ -14,6 +14,7 @@ const HINTS: Readonly<Record<string, string>> = {
   APPROVAL_NOT_PENDING: "该审批已失效，已刷新会话状态。",
   SESSION_NOT_FOUND: "会话可能已删除，请刷新会话列表。",
   SESSION_BUSY: "当前回合仍在运行，请等待完成或先停止生成。",
+  AGENT_BUSY: "当前回合仍在处理中，请等待完成或先停止生成后再试。",
   COMPACTION_DISABLED: "上下文压缩未启用，可在 .env 中开启 HARNESS_COMPACT_ENABLED 后重启。",
 };
 

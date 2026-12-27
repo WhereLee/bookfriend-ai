@@ -42,5 +42,11 @@ export default defineConfig(({ command }) => ({
     css: true,
     restoreMocks: true,
     clearMocks: true,
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "text-summary"],
+      reportsDirectory: "./coverage",
+      include: ["src/**/*.{ts,tsx}"],
+    },
   },
 }));

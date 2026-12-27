@@ -19,11 +19,6 @@ from bookfriend.harness.llm import (
 )
 from bookfriend.harness.session import JsonlSessionPersistence, SessionHeader
 from bookfriend.local.server import create_app
-from bookfriend.novel_app.domain import NOVEL_BASE_GUIDANCE, NOVEL_READING_GUIDANCE
-from bookfriend.novel_app.policy import (
-    NOVEL_HIDDEN_TOOL_NAMES,
-    NOVEL_TOOL_NAMES,
-)
 from support.local import assistant_texts, make_novel_runtime, wait_view
 from support.scripted import text_script
 
@@ -63,10 +58,12 @@ def _prompt_text(options) -> str:
 
 
 def test_novel_base_guidance_uses_structured_citation_links() -> None:
+    from bookfriend.novel_app.domain import NOVEL_BASE_GUIDANCE, NOVEL_READING_GUIDANCE
+
     assert "[显示文本](cite:章序号:行号)" in NOVEL_BASE_GUIDANCE
     assert "cite:章序号:起始行-结束行" in NOVEL_BASE_GUIDANCE
     assert "正文中不要直接写" in NOVEL_BASE_GUIDANCE
-    assert NOVEL_READING_GUIDANCE
+    assert "边说边查" in NOVEL_READING_GUIDANCE
 
 
 def test_session_api_has_no_mode_and_strips_legacy_mode_metadata(tmp_path: Path) -> None:
@@ -201,27 +198,23 @@ def test_prompt_and_tool_surface_hide_subagent_and_job_tools_but_runtime_keeps_c
         )
 
         regular_call, legacy_meta_call, old_call = adapter.calls
+        expected_tools = {
+            "list_books",
+            "list_chapters",
+            "read_chapter",
+            "search_text",
+        }
         for call in (regular_call, legacy_meta_call, old_call):
             prompt = _prompt_text(call)
-            assert NOVEL_BASE_GUIDANCE in prompt
-            assert NOVEL_READING_GUIDANCE in prompt
+            assert "cite:章序号:行号" in prompt
+            assert "阅读讨论方式（边说边查）" in prompt
             assert "调研模式" not in prompt
             assert "subagent" not in prompt.lower()
             tools = {tool.name for tool in (call.tools or ())}
-            assert tools.isdisjoint(NOVEL_HIDDEN_TOOL_NAMES)
-            assert {
-                "list_books",
-                "list_chapters",
-                "read_chapter",
-                "search_text",
-            } <= tools
+            assert tools == expected_tools
         for session_id in (regular_id, legacy_meta_id, old_id):
             view = runtime.get_session(session_id)
             assert "mode" not in view
-            tool_filter = runtime._states[session_id].agent.options.tool_filter
-            assert tool_filter is not None
-            assert set(tool_filter).isdisjoint(NOVEL_HIDDEN_TOOL_NAMES)
-            assert set(NOVEL_TOOL_NAMES) <= set(tool_filter)
     finally:
         runtime.close()
 

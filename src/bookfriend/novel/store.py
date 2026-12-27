@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import tempfile
 import threading
 import unicodedata
@@ -88,6 +89,11 @@ MAX_AUTHOR_CHARS = 120
 _ARTIFACT_RE = re.compile(
     r"^\.(tmp|bak|rm)-([a-z0-9][a-z0-9-]{2,63})-([A-Za-z0-9_]+)$"
 )
+_STORAGE_UNSAFE_MESSAGE = "书数据存储路径不安全或无法访问。"
+_RULES_UNSAFE_MESSAGE = "规则库文件路径不安全或无法访问。"
+_FILE_ATTRIBUTE_REPARSE_POINT = getattr(
+    stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400
+)
 _LOCKS_GUARD = threading.Lock()
 _THREAD_LOCKS: dict[str, "_DataDirLock"] = {}
 
@@ -102,6 +108,58 @@ def rules_path(data_dir: str | Path = "data") -> Path:
 
 def library_root(data_dir: str | Path = "data") -> Path:
     return novel_root(data_dir) / _LIBRARY_DIR_NAME
+
+
+def _is_link(path: Path) -> bool:
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    attributes = getattr(info, "st_file_attributes", 0)
+    return bool(attributes & _FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _resolved_path(path: Path, message: str) -> Path:
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise NovelError("STORAGE_ERROR", message) from exc
+
+
+def _check_root_layout(data_dir: str | Path) -> tuple[Path, Path, Path, Path]:
+    root = _resolved_path(Path(data_dir), _STORAGE_UNSAFE_MESSAGE)
+    novel = root / _NOVEL_DIR_NAME
+    library = novel / _LIBRARY_DIR_NAME
+    rules = novel / _RULES_FILE_NAME
+    if _resolved_path(novel, _STORAGE_UNSAFE_MESSAGE) != novel:
+        raise NovelError("STORAGE_ERROR", _STORAGE_UNSAFE_MESSAGE)
+    if _resolved_path(library, _STORAGE_UNSAFE_MESSAGE) != library:
+        raise NovelError("STORAGE_ERROR", _STORAGE_UNSAFE_MESSAGE)
+    return root, novel, library, rules
+
+
+def _book_target(library: Path, book_id: str) -> Path:
+    target = library / book_id
+    try:
+        resolved_target = target.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise NovelError("STORAGE_ERROR", "无法解析书库路径。") from exc
+    if resolved_target.parent != library:
+        raise NovelError("INVALID_BOOK_ID", f"非法的书籍 ID：{book_id!r}")
+    return target
+
+
+def _rules_file(data_dir: str | Path) -> tuple[Path, Path]:
+    _, novel, _, rules = _check_root_layout(data_dir)
+    try:
+        resolved_rules = rules.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise NovelError("STORAGE_ERROR", _RULES_UNSAFE_MESSAGE) from exc
+    if resolved_rules.parent != novel:
+        raise NovelError("STORAGE_ERROR", _RULES_UNSAFE_MESSAGE)
+    return rules, resolved_rules
 
 
 def validate_book_id(book_id: object) -> str:
@@ -460,8 +518,9 @@ def _data_dir_lock(
 
 
 def _read_rules_bytes(data_dir: str | Path) -> bytes | None:
+    _, resolved_rules = _rules_file(data_dir)
     try:
-        return rules_path(data_dir).read_bytes()
+        return resolved_rules.read_bytes()
     except FileNotFoundError:
         return None
     except OSError as exc:
@@ -538,8 +597,9 @@ def _serialize_user_rules(rules: Sequence[Rule]) -> str:
 
 def _write_user_rules_locked(data_dir: str | Path, rules: Sequence[Rule]) -> bytes:
     text = _serialize_user_rules(rules)
+    rules_file, _ = _rules_file(data_dir)
     try:
-        _write_text_atomic(rules_path(data_dir), text)
+        _write_text_atomic(rules_file, text)
     except OSError as exc:
         raise NovelError("STORAGE_ERROR", "无法写入规则库文件。") from exc
     return text.encode("utf-8")
@@ -559,7 +619,7 @@ def list_rules(data_dir: str | Path = "data") -> list[dict[str, Any]]:
 
 
 def _clear_rule_usage(data_dir: str | Path, rule_id: str) -> None:
-    library = library_root(data_dir)
+    _, _, library, _ = _check_root_layout(data_dir)
     if not library.is_dir():
         return
     try:
@@ -567,14 +627,34 @@ def _clear_rule_usage(data_dir: str | Path, rule_id: str) -> None:
     except OSError as exc:
         raise NovelError("STORAGE_ERROR", "无法读取书库目录。") from exc
     for entry in entries:
-        if entry.name.startswith(".") or not entry.is_dir():
+        if entry.name.startswith("."):
             continue
         if BOOK_ID_RE.fullmatch(entry.name) is None:
             continue
-        book_file = entry / _BOOK_FILE_NAME
         try:
-            payload = json.loads(book_file.read_text(encoding="utf-8"))
-        except (FileNotFoundError, OSError, UnicodeDecodeError, json.JSONDecodeError):
+            book_dir = _book_target(library, entry.name)
+        except NovelError:
+            continue
+        if not book_dir.is_dir():
+            continue
+        try:
+            resolved_book = book_dir.resolve()
+            book_file = book_dir / _BOOK_FILE_NAME
+            resolved_book_file = book_file.resolve()
+        except (OSError, RuntimeError):
+            continue
+        if resolved_book_file.parent != resolved_book:
+            continue
+        try:
+            payload = json.loads(
+                resolved_book_file.read_text(encoding="utf-8")
+            )
+        except (
+            FileNotFoundError,
+            OSError,
+            UnicodeDecodeError,
+            json.JSONDecodeError,
+        ):
             continue
         if not isinstance(payload, dict):
             continue
@@ -584,7 +664,7 @@ def _clear_rule_usage(data_dir: str | Path, rule_id: str) -> None:
         payload["rulesUsed"] = [item for item in used if item != rule_id]
         try:
             _write_text_atomic(
-                book_file,
+                resolved_book / _BOOK_FILE_NAME,
                 json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
             )
         except OSError as exc:
@@ -611,16 +691,8 @@ def remove_rule(rule_id: str, data_dir: str | Path = "data") -> dict[str, Any]:
 
 def _book_dir(data_dir: str | Path, book_id: str) -> Path:
     validate_book_id(book_id)
-    library = library_root(data_dir)
-    target = library / book_id
-    try:
-        resolved_library = library.resolve()
-        resolved_target = target.resolve()
-    except (OSError, RuntimeError) as exc:
-        raise NovelError("STORAGE_ERROR", "无法解析书库路径。") from exc
-    if resolved_target.parent != resolved_library:
-        raise NovelError("INVALID_BOOK_ID", f"非法的书籍 ID：{book_id!r}")
-    return target
+    _, _, library, _ = _check_root_layout(data_dir)
+    return _book_target(library, book_id)
 
 
 def _is_int(value: object) -> bool:
@@ -695,22 +767,47 @@ def _validate_book_payload(
 
 
 def _read_book_payload(book_dir: Path, expected_id: str) -> dict[str, Any]:
+    try:
+        resolved_book = book_dir.resolve()
+        resolved_parent = book_dir.parent.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise NovelError(
+            "BOOK_CORRUPT", "书数据损坏（书籍目录路径不安全）。"
+        ) from exc
+    if resolved_book.parent != resolved_parent:
+        raise NovelError("BOOK_CORRUPT", "书数据损坏（书籍目录路径不安全）。")
     book_file = book_dir / _BOOK_FILE_NAME
-    if not book_file.is_file():
+    try:
+        resolved_book_file = book_file.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise NovelError(
+            "BOOK_CORRUPT", "书数据损坏（book.json 路径不安全）。"
+        ) from exc
+    if resolved_book_file.parent != resolved_book:
+        raise NovelError("BOOK_CORRUPT", "书数据损坏（book.json 路径不安全）。")
+    if not resolved_book_file.is_file():
         raise NovelError("BOOK_CORRUPT", "书数据损坏（缺少 book.json）。")
     try:
-        payload = json.loads(book_file.read_text(encoding="utf-8"))
+        payload = json.loads(resolved_book_file.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise NovelError("BOOK_CORRUPT", "书数据损坏（book.json 无法解析）。") from exc
     validated = _validate_book_payload(payload, expected_id)
-    chapters_dir = book_dir / _CHAPTERS_DIR_NAME
-    if not chapters_dir.is_dir():
+    chapters_dir = resolved_book / _CHAPTERS_DIR_NAME
+    try:
+        resolved_chapters = chapters_dir.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise NovelError(
+            "BOOK_CORRUPT", "书数据损坏（章节目录路径不安全）。"
+        ) from exc
+    if resolved_chapters.parent != resolved_book:
+        raise NovelError("BOOK_CORRUPT", "书数据损坏（章节目录路径不安全）。")
+    if not resolved_chapters.is_dir():
         raise NovelError("BOOK_CORRUPT", "书数据损坏（缺少章节目录）。")
     try:
         existing_files: set[str] = set()
-        with os.scandir(chapters_dir) as iterator:
+        with os.scandir(resolved_chapters) as iterator:
             for entry in iterator:
-                if entry.is_symlink():
+                if _is_link(Path(entry.path)):
                     try:
                         _chapter_file_path(
                             book_dir,
@@ -783,17 +880,24 @@ def _guard_message(message: str, data_dir: str | Path) -> str:
 
 def cleanup_library(data_dir: str | Path = "data") -> list[dict[str, Any]]:
     with _data_dir_lock(data_dir):
-        novel = novel_root(data_dir)
+        _, novel, library, _ = _check_root_layout(data_dir)
         errors: list[dict[str, Any]] = []
         try:
             stale_rules = sorted(novel.glob(f".{_RULES_FILE_NAME}.*.tmp"))
         except OSError:
             stale_rules = []
         for stale in stale_rules:
+            if _is_link(stale):
+                errors.append(
+                    {
+                        "id": "",
+                        "code": "STORAGE_ERROR",
+                        "message": "规则库临时文件路径不安全。",
+                    }
+                )
+                continue
             try:
-                stale.unlink()
-            except FileNotFoundError:
-                pass
+                _remove_path(stale)
             except OSError:
                 errors.append(
                     {
@@ -802,7 +906,6 @@ def cleanup_library(data_dir: str | Path = "data") -> list[dict[str, Any]]:
                         "message": "无法清理规则库临时文件。",
                     }
                 )
-        library = novel / _LIBRARY_DIR_NAME
         if not library.is_dir():
             return errors
         try:
@@ -821,10 +924,19 @@ def cleanup_library(data_dir: str | Path = "data") -> list[dict[str, Any]]:
             if parts is None:
                 continue
             kind, book_id = parts
+            if _is_link(entry):
+                errors.append(
+                    {
+                        "id": book_id,
+                        "code": "STORAGE_ERROR",
+                        "message": "书库残留路径不安全。",
+                    }
+                )
+                continue
             try:
                 if kind == "bak":
                     target = library / book_id
-                    if target.exists() or target.is_symlink():
+                    if _is_link(target) or target.exists():
                         _remove_path(entry)
                     else:
                         os.replace(entry, target)
@@ -842,11 +954,13 @@ def cleanup_library(data_dir: str | Path = "data") -> list[dict[str, Any]]:
 
 
 def _needs_cleanup(data_dir: str | Path) -> bool:
-    novel = novel_root(data_dir)
+    try:
+        _, novel, library, _ = _check_root_layout(data_dir)
+    except NovelError:
+        return False
     try:
         if any(novel.glob(f".{_RULES_FILE_NAME}.*.tmp")):
             return True
-        library = novel / _LIBRARY_DIR_NAME
         if not library.is_dir():
             return False
         return any(
@@ -862,7 +976,7 @@ def list_books(data_dir: str | Path = "data") -> BookList:
     if _needs_cleanup(data_dir):
         errors.extend(cleanup_library(data_dir))
     with _data_dir_lock(data_dir, shared=True):
-        library = library_root(data_dir)
+        _, _, library, _ = _check_root_layout(data_dir)
         if not library.is_dir():
             return BookList([], errors)
         summaries: list[dict[str, Any]] = []
@@ -874,10 +988,23 @@ def list_books(data_dir: str | Path = "data") -> BookList:
             )
             return BookList(summaries, errors)
         for entry in entries:
-            if not entry.is_dir() or not BOOK_ID_RE.fullmatch(entry.name):
+            if not BOOK_ID_RE.fullmatch(entry.name):
                 continue
             try:
-                book = _read_book_payload(entry, entry.name)
+                book_dir = _book_target(library, entry.name)
+            except NovelError as exc:
+                errors.append(
+                    {
+                        "id": entry.name,
+                        "code": exc.code,
+                        "message": _guard_message(exc.message, data_dir),
+                    }
+                )
+                continue
+            if not book_dir.is_dir():
+                continue
+            try:
+                book = _read_book_payload(book_dir, entry.name)
             except NovelError as exc:
                 errors.append(
                     {
@@ -968,6 +1095,8 @@ def _chapter_file_path(book_dir: Path, chapter: Mapping[str, Any]) -> Path:
     relative = chapter["file"]
     if not isinstance(relative, str):
         raise NovelError("BOOK_CORRUPT", "书数据损坏（章节文件路径非法）。")
+    if _is_link(book_dir):
+        raise NovelError("BOOK_CORRUPT", "书数据损坏（书籍目录路径不安全）。")
     chapters_dir = book_dir / _CHAPTERS_DIR_NAME
     parts = relative.split("/")
     if (
@@ -978,18 +1107,21 @@ def _chapter_file_path(book_dir: Path, chapter: Mapping[str, Any]) -> Path:
         and ":" not in parts[1]
     ):
         fast_path = chapters_dir / parts[1]
-        try:
-            if not fast_path.is_symlink():
-                return fast_path
-        except OSError:
-            pass
+        if not _is_link(chapters_dir) and not _is_link(fast_path):
+            return fast_path
     path = book_dir / relative
     try:
+        resolved_book = book_dir.resolve()
         resolved_base = chapters_dir.resolve()
         resolved_path = path.resolve()
     except (OSError, RuntimeError) as exc:
-        raise NovelError("STORAGE_ERROR", f"无法解析章节文件路径：{exc}") from exc
-    if resolved_path.parent != resolved_base:
+        raise NovelError(
+            "BOOK_CORRUPT", "书数据损坏（章节文件路径不安全）。"
+        ) from exc
+    if (
+        resolved_base.parent != resolved_book
+        or resolved_path.parent != resolved_base
+    ):
         raise NovelError("BOOK_CORRUPT", "书数据损坏（章节文件路径不安全）。")
     return path
 
@@ -1070,9 +1202,14 @@ def read(
 
 def _title_for_removal(book_dir: Path, fallback: str) -> str:
     try:
-        payload = json.loads(
-            (book_dir / _BOOK_FILE_NAME).read_text(encoding="utf-8")
-        )
+        resolved_book = book_dir.resolve()
+        resolved_book_file = (book_dir / _BOOK_FILE_NAME).resolve()
+    except (OSError, RuntimeError):
+        return fallback
+    if resolved_book_file.parent != resolved_book:
+        return fallback
+    try:
+        payload = json.loads(resolved_book_file.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return fallback
     if isinstance(payload, Mapping) and isinstance(payload.get("title"), str):
@@ -1085,15 +1222,8 @@ def _title_for_removal(book_dir: Path, fallback: str) -> str:
 def remove_book(book_id: str, data_dir: str | Path = "data") -> dict[str, Any]:
     with _data_dir_lock(data_dir):
         book_dir = _book_dir(data_dir, book_id)
-        library = library_root(data_dir)
+        _, _, library, _ = _check_root_layout(data_dir)
         cleanup_library(data_dir)
-        try:
-            resolved_library = library.resolve()
-            resolved_dir = book_dir.resolve()
-        except (OSError, RuntimeError) as exc:
-            raise NovelError("STORAGE_ERROR", "无法解析书库路径。") from exc
-        if resolved_dir.parent != resolved_library:
-            raise NovelError("INVALID_BOOK_ID", f"非法的书籍 ID：{book_id!r}")
         if not book_dir.exists() or not book_dir.is_dir():
             raise NovelError("BOOK_NOT_FOUND", f"找不到书：{book_id}")
         title = _title_for_removal(book_dir, book_id)
@@ -1211,10 +1341,55 @@ def _verify_book_dir(
             raise NovelError("STORAGE_ERROR", "写入校验失败：章节正文与预期不一致。")
 
 
+def _unlink_link(path: Path) -> None:
+    try:
+        path.unlink()
+    except OSError as unlink_exc:
+        try:
+            path.rmdir()
+        except OSError:
+            raise unlink_exc
+
+
+def _tree_contains_link(path: Path) -> bool:
+    stack = [path]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as iterator:
+                for entry in iterator:
+                    if _is_link(Path(entry.path)):
+                        return True
+                    if entry.is_dir(follow_symlinks=False):
+                        stack.append(Path(entry.path))
+        except OSError:
+            return True
+    return False
+
+
+def _remove_tree_safely(path: Path) -> None:
+    with os.scandir(path) as iterator:
+        entries = list(iterator)
+    for entry in entries:
+        entry_path = Path(entry.path)
+        if _is_link(entry_path):
+            _unlink_link(entry_path)
+        elif entry.is_dir(follow_symlinks=False):
+            _remove_tree_safely(entry_path)
+        else:
+            entry_path.unlink()
+    path.rmdir()
+
+
 def _remove_path(path: Path) -> None:
     try:
-        if path.is_dir() and not path.is_symlink():
-            shutil.rmtree(path)
+        if _is_link(path):
+            _unlink_link(path)
+        elif path.is_dir():
+            if _tree_contains_link(path):
+                _remove_tree_safely(path)
+            else:
+                shutil.rmtree(path)
         else:
             path.unlink()
     except FileNotFoundError:
@@ -1223,7 +1398,7 @@ def _remove_path(path: Path) -> None:
 
 def _replace_book_dir(temp_dir: Path, target: Path, library: Path) -> None:
     backup: Path | None = None
-    if target.exists() or target.is_symlink():
+    if _is_link(target) or target.exists():
         backup = library / f".bak-{target.name}-{secrets.token_hex(4)}"
         try:
             os.replace(target, backup)
@@ -1255,13 +1430,14 @@ def save_book(
 ) -> None:
     with _data_dir_lock(data_dir):
         book_id = validate_book_id(book["id"])
-        library = library_root(data_dir)
+        _, _, library, _ = _check_root_layout(data_dir)
         try:
             library.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             raise NovelError("STORAGE_ERROR", "无法创建书库目录。") from exc
+        _, _, library, _ = _check_root_layout(data_dir)
         cleanup_library(data_dir)
-        target = library / book_id
+        target = _book_target(library, book_id)
         temp_dir: Path | None = None
         try:
             temp_dir = Path(
@@ -1269,16 +1445,6 @@ def save_book(
             )
             _write_book_dir(temp_dir, book, sections)
             _verify_book_dir(temp_dir, book, sections)
-            if target.exists() or target.is_symlink():
-                try:
-                    resolved_library = library.resolve()
-                    resolved_target = target.resolve()
-                except (OSError, RuntimeError) as exc:
-                    raise NovelError(
-                        "INVALID_BOOK_ID", f"非法的书籍 ID：{book_id!r}"
-                    ) from exc
-                if resolved_target.parent != resolved_library:
-                    raise NovelError("INVALID_BOOK_ID", f"非法的书籍 ID：{book_id!r}")
             _replace_book_dir(temp_dir, target, library)
             temp_dir = None
         except NovelError:
@@ -1299,9 +1465,9 @@ def _restore_rules(
     *,
     expected_bytes: bytes,
 ) -> bool:
-    path = rules_path(data_dir)
+    path, resolved_rules = _rules_file(data_dir)
     try:
-        current = path.read_bytes()
+        current = resolved_rules.read_bytes()
     except FileNotFoundError:
         current = None
     except OSError as exc:

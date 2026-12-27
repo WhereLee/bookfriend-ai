@@ -122,4 +122,97 @@ describe("ToolCard", () => {
     expect(body).toHaveAttribute("data-open", "false");
     expect(body).toHaveTextContent("saved: E2E 笔记");
   });
+
+  it("renders approval rejection as a quiet decision without technical error details", () => {
+    const rendered = render(
+      <ToolCard
+        presentation={makePresentation({
+          name: "save_note",
+          arguments: { text: "E2E 笔记" },
+          sideEffects: { readOnly: false, idempotent: true },
+          status: "error",
+          error: {
+            name: "ApprovalError",
+            code: "APPROVAL_REJECTED",
+            message: 'tool "save_note" approval was rejected',
+          },
+          resultText: 'Error: tool "save_note" approval was rejected',
+        })}
+      />,
+    );
+    const card = rendered.container.querySelector(".tool-card") as HTMLElement;
+    expect(card).toHaveAttribute("data-status", "rejected");
+    expect(card).toHaveClass("tool-rejected");
+    expect(card).not.toHaveClass("tool-error");
+    expect(card).not.toHaveClass("tool-awaiting");
+    expect(card.querySelector(".text-danger")).toBeNull();
+    expect(screen.getByText("已拒绝")).toBeVisible();
+    expect(screen.queryByText("失败")).toBeNull();
+    expect(card.textContent).not.toContain("APPROVAL_REJECTED");
+    expect(card.textContent).not.toMatch(/approval\s+(was\s+)?rejected/i);
+    const toggle = screen.getByRole("button", { name: /save_note/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("已拒绝本次工具调用，未执行。")).toBeInTheDocument();
+    expect(screen.queryByText("失败")).toBeNull();
+    expect(screen.queryByText("调用")).toBeNull();
+    expect(screen.queryByText("结果")).toBeNull();
+    expect(card.textContent).not.toContain("APPROVAL_REJECTED");
+    expect(card.textContent).not.toMatch(/approval\s+(was\s+)?rejected/i);
+    rendered.unmount();
+
+    // 调用方显式 defaultOpen 时按既有约定展开，但内容仍只有中文说明。
+    const explicit = render(
+      <ToolCard
+        presentation={makePresentation({
+          status: "error",
+          error: { code: "APPROVAL_REJECTED", message: "approval rejected" },
+          resultText: "approval rejected",
+        })}
+        defaultOpen
+      />,
+    );
+    expect(explicit.getByRole("button", { name: /save_note/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(explicit.getByText("已拒绝本次工具调用，未执行。")).toBeInTheDocument();
+    expect(explicit.container.textContent).not.toContain("approval rejected");
+    expect(explicit.container.textContent).not.toContain("失败");
+  });
+
+  it("keeps ordinary tool errors loud with failure status, code and message", () => {
+    const message = "工具执行出错，请查看日志。";
+    for (const code of ["TOOL_ERROR", "INVALID_ARGS", "APPROVAL_UNAVAILABLE", "TIMEOUT"]) {
+      const rendered = render(
+        <ToolCard
+          presentation={makePresentation({
+            name: "search_text",
+            arguments: { query: "郭靖" },
+            sideEffects: { readOnly: true, idempotent: true },
+            callView: { title: "搜索正文" },
+            status: "error",
+            error: { name: "ToolError", code, message },
+            resultText: message,
+          })}
+        />,
+      );
+      const card = rendered.container.querySelector(".tool-card") as HTMLElement;
+      expect(card).toHaveAttribute("data-status", "error");
+      expect(card).toHaveClass("tool-error");
+      expect(card).not.toHaveClass("tool-rejected");
+      expect(screen.getByRole("button", { name: /搜索正文/ })).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+      const status = card.querySelector(".tool-status") as HTMLElement;
+      expect(status).toHaveTextContent("失败");
+      expect(status).toHaveClass("text-danger");
+      expect(card).toHaveTextContent(code);
+      expect(card).toHaveTextContent(message);
+      expect(screen.getByText(code)).toBeInTheDocument();
+      rendered.unmount();
+    }
+  });
 });

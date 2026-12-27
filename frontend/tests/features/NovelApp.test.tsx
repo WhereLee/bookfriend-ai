@@ -179,7 +179,7 @@ describe("NovelApp routing and legacy sessions", () => {
       makeSessionSummary({ id: "S1", title: "书内会话", bookId: TEST_BOOK_ID }),
     ]);
     vi.spyOn(novelApi, "listNovelBooks").mockImplementation(async () =>
-      bookPresent ? [testBook] : [],
+      bookPresent ? { books: [testBook], errors: [] } : { books: [], errors: [] },
     );
     const deleteBook = vi.spyOn(novelApi, "deleteNovelBook").mockImplementation(async (bookId) => {
       bookPresent = false;
@@ -219,7 +219,7 @@ describe("NovelApp routing and legacy sessions", () => {
     window.history.replaceState(null, "", "/");
     const listBooks = vi
       .spyOn(novelApi, "listNovelBooks")
-      .mockResolvedValueOnce([testBook])
+      .mockResolvedValueOnce({ books: [testBook], errors: [] })
       .mockRejectedValue(
         new ApiError("书库暂时不可用", {
           code: "INTERNAL_ERROR",
@@ -249,7 +249,7 @@ describe("NovelApp routing and legacy sessions", () => {
     await waitFor(() => expect(deleteBook).toHaveBeenCalledWith(TEST_BOOK_ID));
     expect(await screen.findByText("已移除小说")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "打开《测试小说》" })).not.toBeInTheDocument();
-    expect(client.getQueryData(["novel-books"])).toEqual([]);
+    expect(client.getQueryData(["novel-books"])).toEqual({ books: [], errors: [] });
     expect(
       await screen.findByRole("heading", { name: "还没有小说" }, { timeout: 3000 }),
     ).toBeInTheDocument();
@@ -257,14 +257,14 @@ describe("NovelApp routing and legacy sessions", () => {
     expect(listBooks).toHaveBeenCalledTimes(3);
     expect(screen.queryByRole("button", { name: "打开《测试小说》" })).not.toBeInTheDocument();
     expect(screen.getByText("已移除小说")).toBeInTheDocument();
-    expect(client.getQueryData(["novel-books"])).toEqual([]);
+    expect(client.getQueryData(["novel-books"])).toEqual({ books: [], errors: [] });
   });
 
   it("opens a session whose book was removed read-only and drops the stale book param", async () => {
     mockAppApi({ S2: makeView({ id: "S2", title: "已删书会话", bookId: "missing-book" }) }, [
       makeSessionSummary({ id: "S2", title: "已删书会话", bookId: "missing-book" }),
     ]);
-    vi.spyOn(novelApi, "listNovelBooks").mockResolvedValue([]);
+    vi.spyOn(novelApi, "listNovelBooks").mockResolvedValue({ books: [], errors: [] });
     window.history.replaceState(null, "", "/?book=missing-book#S2");
     MockEventSource.autoOpen = true;
     renderApp();
@@ -289,7 +289,7 @@ describe("NovelApp routing and legacy sessions", () => {
           retryable: true,
         });
       }
-      return [testBook];
+      return { books: [testBook], errors: [] };
     });
     window.history.replaceState(null, "", `/?book=${TEST_BOOK_ID}#S3`);
     MockEventSource.autoOpen = true;
@@ -332,7 +332,7 @@ describe("NovelApp routing and legacy sessions", () => {
           retryable: true,
         });
       }
-      return [testBook];
+      return { books: [testBook], errors: [] };
     });
     window.history.replaceState(null, "", "/");
     renderApp();
@@ -397,5 +397,138 @@ describe("NovelApp reading experience and navigation", () => {
     expect(window.location.hash).not.toBe("#C");
     expect(sendSpy).not.toHaveBeenCalled();
     expect(localStorage.getItem(draftKey(`novel-new:${TEST_BOOK_ID}`))).toBeNull();
+  });
+});
+
+describe("NovelApp broken-book errors", () => {
+  const badMessageA = "《残卷》的章节文件缺失或损坏，已跳过。";
+  const badMessageB = "《孤本》无法读取，已跳过。";
+
+  async function warningRegionFor(messages: string[]): Promise<HTMLElement> {
+    const nodes = await Promise.all(
+      messages.map((message) => screen.findByText(message, { exact: false })),
+    );
+    for (const node of nodes) {
+      const semantic = node.closest('[role="status"], [role="alert"]');
+      if (semantic && nodes.every((other) => semantic.contains(other))) {
+        return semantic as HTMLElement;
+      }
+    }
+    const hasCountOutsideMessages = (element: HTMLElement | null): boolean => {
+      if (!element || !nodes.every((node) => element.contains(node))) return false;
+      const rest = messages.reduce(
+        (text, message) => text.replaceAll(message, ""),
+        element.textContent ?? "",
+      );
+      return /\d/.test(rest);
+    };
+    let region: HTMLElement | null = nodes[0]?.parentElement ?? null;
+    while (region && !hasCountOutsideMessages(region)) region = region.parentElement;
+    expect(region).not.toBeNull();
+    return region as HTMLElement;
+  }
+
+  function remainingWarningCopy(region: HTMLElement, messages: string[]): string {
+    return messages
+      .reduce((text, message) => text.replaceAll(message, ""), region.textContent ?? "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  it("shows a non-blocking warning while healthy books stay openable and removable", async () => {
+    const user = userEvent.setup();
+    mockAppApi({ S1: makeView({ id: "S1", title: "书内会话", bookId: TEST_BOOK_ID }) }, [
+      makeSessionSummary({ id: "S1", title: "书内会话", bookId: TEST_BOOK_ID }),
+    ]);
+    let bookPresent = true;
+    // 额外字段模拟后端原始条目：UI 只能展示消毒后的 message，不能渲染路径/堆栈/原始 JSON。
+    const rawIssues = [
+      {
+        id: "bad-a",
+        code: "BOOK_INVALID",
+        message: badMessageA,
+        path: "C:\\secret\\books\\bad-a.txt",
+        stack: "Traceback (most recent call last)",
+      },
+      { id: "bad-b", code: "BOOK_UNREADABLE", message: badMessageB },
+    ];
+    vi.spyOn(novelApi, "listNovelBooks").mockImplementation(async () => ({
+      books: bookPresent ? [testBook] : [],
+      errors: rawIssues,
+    }));
+    const deleteBook = vi.spyOn(novelApi, "deleteNovelBook").mockImplementation(async (bookId) => {
+      bookPresent = false;
+      return { removed: { id: bookId, title: "测试小说" } };
+    });
+    window.history.replaceState(null, "", "/");
+    renderApp();
+
+    expect(await screen.findByRole("heading", { name: "书架" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "打开《测试小说》" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "上传小说" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "书架加载失败" })).not.toBeInTheDocument();
+
+    const region = await warningRegionFor([badMessageA, badMessageB]);
+    const copy = remainingWarningCopy(region, [badMessageA, badMessageB]);
+    expect(copy).toMatch(/2\s*(本|条|个|项)/);
+    expect(copy).toMatch(/无法|损坏|异常|警告|跳过|读取|问题/);
+    expect(region.textContent).not.toMatch(/[{}]/);
+    expect(region.textContent).not.toContain("secret");
+    expect(region.textContent).not.toContain("Traceback");
+
+    // 正常书仍可打开。
+    await user.click(screen.getByRole("button", { name: "打开《测试小说》" }));
+    expect(await screen.findByRole("heading", { name: "书内会话" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "返回书架" }));
+    expect(await screen.findByRole("heading", { name: "书架" })).toBeInTheDocument();
+    expect(await screen.findByText(badMessageA, { exact: false })).toBeInTheDocument();
+
+    // 正常书仍可移除；移除后坏书警告与上传入口仍在。
+    await user.click(screen.getByRole("button", { name: "小说操作：测试小说" }));
+    await user.click(await screen.findByRole("menuitem", { name: "移除小说" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "移除小说" }));
+    await waitFor(() => expect(deleteBook).toHaveBeenCalledWith(TEST_BOOK_ID));
+    expect(await screen.findByText("已移除小说")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "还没有小说" })).toBeInTheDocument();
+    expect(await screen.findByText(badMessageA, { exact: false })).toBeInTheDocument();
+    expect(await screen.findByText(badMessageB, { exact: false })).toBeInTheDocument();
+    const main = document.getElementById("bookshelf-main");
+    expect(main).not.toBeNull();
+    expect(
+      within(main as HTMLElement).getByRole("button", { name: "上传小说" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the warning and upload entry even when every book is broken", async () => {
+    mockAppApi({}, []);
+    vi.spyOn(novelApi, "listNovelBooks").mockResolvedValue({
+      books: [],
+      errors: [{ id: "bad-a", code: "BOOK_INVALID", message: badMessageA }],
+    });
+    window.history.replaceState(null, "", "/");
+    renderApp();
+    expect(await screen.findByRole("heading", { name: "还没有小说" })).toBeInTheDocument();
+    const region = await warningRegionFor([badMessageA]);
+    expect(remainingWarningCopy(region, [badMessageA])).toMatch(/1\s*(本|条|个|项)/);
+    expect(screen.queryByRole("heading", { name: "书架加载失败" })).not.toBeInTheDocument();
+    const main = document.getElementById("bookshelf-main");
+    expect(main).not.toBeNull();
+    expect(
+      within(main as HTMLElement).getByRole("button", { name: "上传小说" }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders no broken-book warning when errors are empty", async () => {
+    mockAppApi({}, []);
+    window.history.replaceState(null, "", "/");
+    renderApp();
+    expect(await screen.findByRole("heading", { name: "书架" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "打开《测试小说》" })).toBeInTheDocument();
+    expect(
+      screen.queryByText(/损坏|无法读取|无法打开|无法显示|读取失败|已跳过|部分小说|警告/),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 });

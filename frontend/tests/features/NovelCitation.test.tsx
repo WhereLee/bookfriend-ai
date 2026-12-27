@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/api/client";
 import * as novelApi from "@/api/novel";
 import { Markdown } from "@/components/markdown/Markdown";
 import { NovelCitationProvider } from "@/features/novel/NovelCitation";
@@ -187,5 +188,101 @@ describe("NovelCitation", () => {
     );
     await user.click(screen.getByRole("button", { name: /复制回复/ }));
     expect(writeText).toHaveBeenCalledWith("可他压根不去争。");
+  });
+
+  it("shows 引用出处无法定位 and skips excerpt loading when chapter metadata fails", async () => {
+    const user = userEvent.setup();
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(novelApi.listNovelChapters).mockRejectedValue(
+      new ApiError("章节列表暂时不可用", { code: "INTERNAL_ERROR", status: 500, retryable: true }),
+    );
+    const rendered = renderCitation("他说[“元数据失败引文”](cite:36:237)。");
+    await user.click(await screen.findByRole("button", { name: /元数据失败引文/ }));
+    expect(await screen.findByText("引用出处无法定位")).toBeInTheDocument();
+    expect(screen.getByText("《测试小说》")).toBeInTheDocument();
+    expect(screen.getByText("第 237 行")).toBeInTheDocument();
+    expect(screen.queryByText("原文读取失败")).not.toBeInTheDocument();
+    expect(screen.queryByText("未读取到原文")).not.toBeInTheDocument();
+    expect(novelApi.readNovelChapter).not.toHaveBeenCalled();
+    expect(rendered.queryByLabelText("引用原文")).not.toBeInTheDocument();
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("shows 原文读取失败 when the excerpt request fails and recovers on a later open", async () => {
+    const user = userEvent.setup();
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const readSpy = vi.mocked(novelApi.readNovelChapter);
+    readSpy.mockRejectedValue(
+      new ApiError("原文暂时不可用", { code: "INTERNAL_ERROR", status: 500, retryable: true }),
+    );
+    renderCitation("他说[“读取失败引文”](cite:36:237)。");
+    await user.click(await screen.findByRole("button", { name: /读取失败引文/ }));
+    expect(await screen.findByText("原文读取失败")).toBeInTheDocument();
+    expect(screen.queryByText("未读取到原文")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("引用原文")).not.toBeInTheDocument();
+    expect(readSpy).toHaveBeenCalled();
+
+    // 关闭后换为成功响应再打开：查询重新挂载并重试成功，显示原文。
+    const callsAfterFailure = readSpy.mock.calls.length;
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "引用出处" })).not.toBeInTheDocument(),
+    );
+    readSpy.mockResolvedValue({
+      bookId: book.id,
+      chapter: 36,
+      title: "第35章 铁枪庙中",
+      kind: "chapter",
+      startLine: 237,
+      endLine: 237,
+      totalLines: 500,
+      lines: [{ line: 237, text: "第36章第237行原文" }],
+    });
+    await user.click(await screen.findByRole("button", { name: /读取失败引文/ }));
+    expect(await screen.findByLabelText("引用原文")).toHaveTextContent("第36章第237行原文");
+    expect(screen.queryByText("原文读取失败")).not.toBeInTheDocument();
+    expect(readSpy.mock.calls.length).toBeGreaterThan(callsAfterFailure);
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("shows 未读取到原文 when the excerpt returns no usable lines", async () => {
+    const user = userEvent.setup();
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(novelApi.readNovelChapter).mockResolvedValueOnce({
+      bookId: book.id,
+      chapter: 36,
+      title: "第35章 铁枪庙中",
+      kind: "chapter",
+      startLine: 237,
+      endLine: 237,
+      totalLines: 500,
+      lines: [],
+    });
+    const first = renderCitation("他说[“空数组引文”](cite:36:237)。");
+    await user.click(await screen.findByRole("button", { name: /空数组引文/ }));
+    expect(await screen.findByText("未读取到原文")).toBeInTheDocument();
+    expect(screen.queryByLabelText("引用原文")).not.toBeInTheDocument();
+    expect(screen.queryByText("原文读取失败")).not.toBeInTheDocument();
+    first.unmount();
+
+    // 仅空白行也算空结果。
+    vi.mocked(novelApi.readNovelChapter).mockResolvedValueOnce({
+      bookId: book.id,
+      chapter: 36,
+      title: "第35章 铁枪庙中",
+      kind: "chapter",
+      startLine: 237,
+      endLine: 237,
+      totalLines: 500,
+      lines: [{ line: 237, text: "   \n  " }],
+    });
+    renderCitation("他说[“空白行引文”](cite:36:237)。");
+    await user.click(await screen.findByRole("button", { name: /空白行引文/ }));
+    expect(await screen.findByText("未读取到原文")).toBeInTheDocument();
+    expect(screen.queryByLabelText("引用原文")).not.toBeInTheDocument();
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 });

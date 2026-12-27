@@ -45,12 +45,13 @@ from ..harness.session import (
     now_ms,
 )
 from ..harness.session.jsonl import JsonlSessionHandle
-from ..harness.session.events import derive_event_message, message_text
-from ..harness.session.read_model import SessionProjection
-from ..harness.session.titles import (
-    is_context_source,
-    normalise_title,
+from ..harness.session.events import (
+    derive_event_message,
+    is_internal_user_message,
+    message_text,
 )
+from ..harness.session.read_model import SessionProjection
+from ..harness.session.titles import normalise_title
 from ..harness.session.types import (
     SessionNotFoundError,
 )
@@ -697,7 +698,7 @@ class LocalRuntime(
             if event.type != "user/message":
                 continue
             message = derive_event_message(event)
-            if message is None or is_context_source(message):
+            if message is None or is_internal_user_message(message):
                 continue
             text = message_text(message).strip()
             if text:

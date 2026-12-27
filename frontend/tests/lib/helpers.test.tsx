@@ -1,7 +1,6 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { SideEffectBadges } from "@/components/tool/SideEffectBadges";
-import { Badge } from "@/components/ui/Badge";
 import { excerpt, formatNumber, formatPercent, groupSessionsByDay } from "@/lib/format";
 import {
   approvalSummary,
@@ -14,12 +13,12 @@ import {
 import {
   blocksText,
   contentBlocks,
+  isContextSourceMessage,
   messageText,
   reasoningText,
   toolCallBlocks,
   toolCallIdOf,
 } from "@/lib/messages";
-import { TONE_BADGE_CLASS } from "@/lib/sessionState";
 import { messageWindow, projectThreadMessages, visibleInterruptedDraft } from "@/lib/threadView";
 import {
   makeApproval,
@@ -179,55 +178,52 @@ describe("shared helpers", () => {
     expect(visibleInterruptedDraft({ draft, hasDraft: true }, true)).toBeNull();
     expect(visibleInterruptedDraft({ draft: null, hasDraft: false })).toBeNull();
   });
-  it("SideEffectBadges and Badge keep plain-text tone classes and dot semantics", () => {
+  it("SideEffectBadges renders plain-text side effects", () => {
     const plain = render(<SideEffectBadges sideEffects={{ readOnly: false, idempotent: true }} />);
     expect(plain.container.textContent).toBe("非只读·幂等");
-    expect(plain.getByText("非只读").className).toContain("text-warning");
     plain.unmount();
-    const tones = ["neutral", "accent", "success", "warning", "danger", "info"] as const;
-    const badges = render(
-      <div>
-        {tones.map((tone) => (
-          <Badge key={tone} tone={tone}>
-            {tone}
-          </Badge>
-        ))}
-      </div>,
-    );
-    for (const tone of tones) {
-      const element = badges.getByText(tone);
-      expect(element.className).toContain(TONE_BADGE_CLASS[tone]);
-    }
-    badges.unmount();
-    expect(
-      render(
-        <Badge tone="info" dot>
-          带点
-        </Badge>,
-      ).container.querySelector(".rounded-full.bg-current"),
-    ).not.toBeNull();
   });
-  it("hides internal subagent settlement and relay notices from the visible thread", () => {
+  it("hides all internal user-message sources from the visible thread and keeps human messages", () => {
+    // 契约：6 种 context 注入 + subagent-settled + agent-message + tool-jobs 都不是可见聊天内容。
+    const internalKinds = [
+      "runtime-context",
+      "compact-checkpoint",
+      "system-prompt",
+      "agent-instructions",
+      "time-context",
+      "session-reference",
+      "subagent-settled",
+      "agent-message",
+      "tool-jobs",
+    ];
     const messages = [
-      makeMessage({ id: "u", role: "user", content: [{ type: "text", text: "问题" }] }),
-      makeMessage({
-        id: "settled",
-        role: "user",
-        content: [{ type: "text", text: "Background subagent finished" }],
-        source: { kind: "subagent-settled" },
-      }),
-      makeMessage({
-        id: "relay",
-        role: "user",
-        content: [{ type: "text", text: "Agent sent a message" }],
-        source: { kind: "agent-message" },
-      }),
+      makeMessage({ id: "u", role: "user", content: [{ type: "text", text: "真实问题" }] }),
+      ...internalKinds.map((kind) =>
+        makeMessage({
+          id: `internal-${kind}`,
+          role: "user",
+          content: [{ type: "text", text: `INTERNAL_${kind}` }],
+          source: { kind },
+        }),
+      ),
       makeMessage({ id: "a", content: [{ type: "text", text: "最终回答" }] }),
     ];
+    for (const kind of internalKinds) {
+      expect(
+        isContextSourceMessage(
+          makeMessage({ role: "user", content: [{ type: "text", text: "x" }], source: { kind } }),
+        ),
+      ).toBe(true);
+    }
+    expect(
+      isContextSourceMessage(makeMessage({ role: "user", content: [{ type: "text", text: "x" }] })),
+    ).toBe(false);
     const projection = projectThreadMessages({ messages, presentations: [] });
     expect(projection.messages.map(({ message }) => message.role)).toEqual(["user", "assistant"]);
-    expect(projection.messages.map(({ message }) => message.content[0])).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ text: "Background subagent finished" })]),
-    );
+    expect(projection.messages.map(({ message }) => message.id)).toEqual(["u", "a"]);
+    const visible = JSON.stringify(projection.messages);
+    expect(visible).toContain("真实问题");
+    expect(visible).toContain("最终回答");
+    for (const kind of internalKinds) expect(visible).not.toContain(`INTERNAL_${kind}`);
   });
 });

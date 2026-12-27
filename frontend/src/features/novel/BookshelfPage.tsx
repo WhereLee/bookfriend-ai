@@ -19,6 +19,7 @@ import {
   novelErrorMessage,
   removeNovelRule,
   type NovelBook,
+  type NovelBookIssue,
   type NovelImportResult,
   type NovelRule,
   type NovelSessionSummary,
@@ -36,6 +37,7 @@ import { NovelUploadDialog } from "./NovelUploadDialog";
 
 export interface BookshelfPageProps {
   books: NovelBook[];
+  bookErrors?: NovelBookIssue[];
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -60,6 +62,7 @@ function ShelfSkeleton() {
 
 export function BookshelfPage({
   books,
+  bookErrors = [],
   loading,
   error,
   onRetry,
@@ -228,6 +231,33 @@ export function BookshelfPage({
         tabIndex={-1}
         className="bg-canvas mx-auto flex w-full max-w-[920px] min-w-0 flex-1 flex-col px-4 py-7 focus:outline-none sm:px-8 sm:py-10"
       >
+        {bookErrors.length > 0 ? (
+          <section
+            role="status"
+            aria-label={`部分小说无法显示（${bookErrors.length} 本）`}
+            className="border-warning/25 bg-warning-soft mb-6 rounded-lg border px-3 py-2.5"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle aria-hidden="true" className="text-warning mt-0.5 size-4 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <h2 className="text-fg text-[13px] font-semibold">
+                  部分小说无法显示（{bookErrors.length} 本）
+                </h2>
+                <p className="text-fg-muted mt-1 text-xs leading-5">
+                  损坏的条目已跳过，不影响其他小说的阅读、导入或移除。
+                </p>
+                <ul className="text-fg-muted mt-1.5 list-disc space-y-0.5 pl-4 text-xs leading-5">
+                  {bookErrors.map((issue, index) => (
+                    <li key={`${issue.id}-${index}`} className="break-words">
+                      {issue.message}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </section>
+        ) : null}
+
         {loading && books.length === 0 ? (
           <ShelfSkeleton />
         ) : error && books.length === 0 ? (

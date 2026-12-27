@@ -15,6 +15,7 @@ import { cn } from "@/lib/cn";
 import { prettyJson } from "@/lib/json";
 import { toolStatusLabel, toolStatusTone } from "@/lib/labels";
 import { TONE_TEXT_CLASS } from "@/lib/sessionState";
+import { isApprovalRejected } from "@/lib/toolPresentation";
 
 import { SideEffectBadges } from "./SideEffectBadges";
 import {
@@ -50,7 +51,8 @@ function toolErrorInfo(presentation: ToolPresentation): { code: string; message:
   const error = presentation.error;
   const record = typeof error === "object" && error !== null ? error : null;
   const code = typeof record?.code === "string" ? record.code : "";
-  const message = typeof error === "string" ? error : (record?.message ?? "");
+  const rawMessage = typeof error === "string" ? error : record?.message;
+  const message = typeof rawMessage === "string" ? rawMessage : "";
   return { code, message };
 }
 
@@ -65,20 +67,20 @@ function isAbortedTool(presentation: ToolPresentation): boolean {
   );
 }
 
-function isAutoOpen(status: string, approvalPending: boolean, aborted: boolean): boolean {
-  return approvalPending || (status === "error" && !aborted);
+function isAutoOpen(status: string, approvalPending: boolean, quiet: boolean): boolean {
+  return approvalPending || (status === "error" && !quiet);
 }
 
 function initialTracking(
   status: string,
   approvalPending: boolean,
-  aborted: boolean,
+  quiet: boolean,
   defaultOpen: boolean | undefined,
 ): ToolCardTracking {
   return {
     status,
     approvalPending,
-    expanded: defaultOpen ?? isAutoOpen(status, approvalPending, aborted),
+    expanded: defaultOpen ?? isAutoOpen(status, approvalPending, quiet),
     userToggled: defaultOpen ?? false,
   };
 }
@@ -87,7 +89,7 @@ function resolveToolCardTracking(
   tracking: ToolCardTracking,
   status: string,
   approvalPending: boolean,
-  aborted: boolean,
+  quiet: boolean,
 ): ToolCardTracking {
   if (tracking.status === status && tracking.approvalPending === approvalPending) {
     return tracking;
@@ -98,7 +100,7 @@ function resolveToolCardTracking(
   // Auto-open only for actions that need attention (approval/real error), keep the
   // row open while an approved call is running, then fold it smoothly once done.
   const expanded =
-    approvalPending || (status === "error" && !aborted)
+    approvalPending || (status === "error" && !quiet)
       ? true
       : status === "running" && tracking.approvalPending
         ? tracking.expanded
@@ -149,9 +151,9 @@ function deriveToolCardSections(
   presentation: ToolPresentation,
   status: string,
   approvalPending: boolean,
-  aborted: boolean,
+  quiet: boolean,
 ): ToolCardSections {
-  if (aborted) return { showError: false, showResult: false, showWaiting: false };
+  if (quiet) return { showError: false, showResult: false, showWaiting: false };
   const resultView = presentation.resultView ?? null;
   const errorMessage = toolErrorInfo(presentation).message;
   const resultText = presentation.resultText ?? "";
@@ -168,13 +170,13 @@ function deriveToolCardSections(
 function StatusGlyph({
   status,
   approvalPending,
-  aborted,
+  quiet,
 }: {
   status: string;
   approvalPending: boolean;
-  aborted: boolean;
+  quiet: boolean;
 }) {
-  if (aborted) {
+  if (quiet) {
     return <CircleSlash2 aria-hidden="true" className="text-fg-subtle size-4 shrink-0" />;
   }
   if (approvalPending) {
@@ -202,11 +204,14 @@ export function ToolCard({
 }: ToolCardProps) {
   const rawStatus = presentation.status ?? "running";
   const aborted = isAbortedTool(presentation);
-  const status = aborted ? "aborted" : rawStatus;
+  const rejected = !aborted && isApprovalRejected(presentation);
+  const quiet = aborted || rejected;
+  const awaitingApproval = approvalPending && !quiet;
+  const status = aborted ? "aborted" : rejected ? "rejected" : rawStatus;
   const [tracking, setTracking] = useState<ToolCardTracking>(() =>
-    initialTracking(rawStatus, approvalPending, aborted, defaultOpen),
+    initialTracking(rawStatus, awaitingApproval, quiet, defaultOpen),
   );
-  const currentTracking = resolveToolCardTracking(tracking, rawStatus, approvalPending, aborted);
+  const currentTracking = resolveToolCardTracking(tracking, rawStatus, awaitingApproval, quiet);
   if (currentTracking !== tracking) setTracking(currentTracking);
   const expanded = currentTracking.expanded;
   // Lazily mount the body on first open, then keep it mounted so the collapse
@@ -222,20 +227,24 @@ export function ToolCard({
   const title = callView?.title || resultView?.title || name;
   const summary = toolCallSummary(callView, argumentsValue) || (title !== name ? name : "");
   const sideEffects = presentation.sideEffects ?? {};
-  const statusLabel = aborted ? "已停止" : toolStatusLabel(rawStatus, approvalPending);
-  const statusTone = toolStatusTone(rawStatus, approvalPending);
-  const statusClass = aborted
+  const statusLabel = aborted
+    ? "已停止"
+    : rejected
+      ? "已拒绝"
+      : toolStatusLabel(rawStatus, awaitingApproval);
+  const statusTone = toolStatusTone(rawStatus, awaitingApproval);
+  const statusClass = quiet
     ? "text-fg-subtle"
     : statusTone === "success"
       ? "text-fg-subtle"
       : TONE_TEXT_CLASS[statusTone];
   const showStatusLabel =
-    aborted || approvalPending || rawStatus === "running" || rawStatus === "error";
+    quiet || awaitingApproval || rawStatus === "running" || rawStatus === "error";
   const { showError, showResult, showWaiting } = deriveToolCardSections(
     presentation,
     rawStatus,
-    approvalPending,
-    aborted,
+    awaitingApproval,
+    quiet,
   );
 
   const argsText = callViewCopyText(callView, argumentsValue);
@@ -249,14 +258,15 @@ export function ToolCard({
     <article
       className={cn(
         "tool-card",
-        approvalPending && "tool-awaiting",
-        rawStatus === "running" && !approvalPending && "tool-running",
-        rawStatus === "error" && !aborted && "tool-error",
+        awaitingApproval && "tool-awaiting",
+        rawStatus === "running" && !awaitingApproval && !quiet && "tool-running",
+        rawStatus === "error" && !quiet && "tool-error",
         aborted && "tool-aborted",
+        rejected && "tool-rejected",
       )}
       data-status={status}
       data-expanded={expanded ? "true" : "false"}
-      data-awaiting={approvalPending ? "true" : undefined}
+      data-awaiting={awaitingApproval ? "true" : undefined}
     >
       <button
         type="button"
@@ -272,7 +282,7 @@ export function ToolCard({
           }))
         }
       >
-        <StatusGlyph status={rawStatus} approvalPending={approvalPending} aborted={aborted} />
+        <StatusGlyph status={rawStatus} approvalPending={awaitingApproval} quiet={quiet} />
         <span className="tool-title max-w-[55%] min-w-0 shrink-0 truncate text-[13px]">
           {title}
         </span>
@@ -303,8 +313,12 @@ export function ToolCard({
         <div className="tool-card-body-inner">
           {bodyMounted ? (
             <div className="tool-card-details" aria-hidden={!expanded} inert={!expanded}>
-              {aborted ? (
-                <div className="tool-aborted-note">已手动停止，本轮没有执行完这次工具调用。</div>
+              {quiet ? (
+                <div className={aborted ? "tool-aborted-note" : "tool-rejected-note"}>
+                  {aborted
+                    ? "已手动停止，本轮没有执行完这次工具调用。"
+                    : "已拒绝本次工具调用，未执行。"}
+                </div>
               ) : (
                 <div className="flex flex-col gap-3">
                   {callView || argumentsValue !== undefined || fallback?.name ? (

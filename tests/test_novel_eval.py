@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from bookfriend.novel.service import NovelLibrary
+from bookfriend.novel.errors import NovelError
 from bookfriend.local.runtime import LocalRuntime
 from bookfriend.novel_app.eval import (
     VERIFIER_VERSION,
@@ -348,8 +349,9 @@ def test_prepare_run_dir_copies_book_into_isolated_run_data(tmp_path: Path) -> N
     assert not (source / "sessions").exists() or not list((source / "sessions").glob("*"))
     with pytest.raises(FileExistsError):
         prepare_run_dir(source, book["id"], run_dir)
-    with pytest.raises(Exception):
+    with pytest.raises(NovelError) as exc:
         prepare_run_dir(source, "not-a-valid-id", tmp_path / "runs" / "r2")
+    assert exc.value.code == "BOOK_NOT_FOUND"
 
 
 def test_rescore_run_rebuilds_metrics_from_stored_answer(tmp_path: Path) -> None:

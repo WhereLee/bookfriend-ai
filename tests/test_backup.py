@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from bookfriend.backup import MANIFEST_NAME, SCHEMA_VERSION, export_data, main, restore_data
+from bookfriend.backup import MANIFEST_NAME, export_data, main, restore_data
 
 
 def _sample_data(root: Path) -> None:
@@ -41,7 +41,7 @@ def test_export_excludes_secrets_and_round_trips(tmp_path: Path) -> None:
         assert "artifacts/book-1/tool-call-1.txt" in names
         assert ".env" not in names and "unrelated.txt" not in names
         manifest = json.loads(bundle.read(MANIFEST_NAME))
-        assert manifest["schemaVersion"] == SCHEMA_VERSION
+        assert manifest["schemaVersion"] == 1
         assert {item["path"] for item in manifest["files"]} == names - {MANIFEST_NAME}
     target = tmp_path / "restored"
     restored = restore_data(archive, target)
@@ -71,7 +71,6 @@ def test_restore_requires_empty_target_and_force_keeps_backup(tmp_path: Path) ->
         restore_data(archive, target)
     assert (target / "old.txt").read_text(encoding="utf-8") == "old"
     result = restore_data(archive, target, force=True)
-    assert result["backup"] is not None
     backup = Path(result["backup"])
     assert (backup / "old.txt").read_text(encoding="utf-8") == "old"
     assert (target / "sessions" / "a.jsonl").is_file()
@@ -80,7 +79,7 @@ def test_restore_requires_empty_target_and_force_keeps_backup(tmp_path: Path) ->
 
 def _write_manifest(archive: zipfile.ZipFile, files: dict[str, bytes]) -> None:
     manifest = {
-        "schemaVersion": SCHEMA_VERSION,
+        "schemaVersion": 1,
         "createdAt": "2026-01-01T00:00:00Z",
         "includeArtifacts": False,
         "files": [

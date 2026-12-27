@@ -701,14 +701,32 @@ def _active_subagent_count(view: Mapping[str, Any]) -> int:
     return count
 
 
+def _retry_active(view: Mapping[str, Any]) -> bool:
+    retry_state = view.get("retryState")
+    return isinstance(retry_state, Mapping) and bool(retry_state.get("active"))
+
+
+def _last_turn_error(view: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    error = view.get("lastTurnError")
+    return error if isinstance(error, Mapping) else None
+
+
+def _turn_error_text(error: Mapping[str, Any]) -> str:
+    code = str(error.get("code") or "UNKNOWN")
+    message = str(error.get("message") or "").strip()
+    return f"{code}: {message}" if message else code
+
+
 def _turn_finished(view: Mapping[str, Any], before_event_count: int) -> bool:
-    return (
-        view.get("status") == "idle"
-        and not view.get("busy")
-        and _active_subagent_count(view) == 0
-        and int(view.get("eventCount", 0)) > before_event_count
-        and bool(_assistant_texts(view))
-    )
+    if (
+        view.get("status") != "idle"
+        or view.get("busy")
+        or _active_subagent_count(view) != 0
+        or int(view.get("eventCount", 0)) <= before_event_count
+        or _retry_active(view)
+    ):
+        return False
+    return bool(_assistant_texts(view)) or _last_turn_error(view) is not None
 
 
 def wait_for_turn(
@@ -788,6 +806,10 @@ def run_case(
         if timed_out:
             runtime.cancel(session_id)
             error = f"timeout after {timeout_s:g}s"
+        else:
+            turn_error = _last_turn_error(view)
+            if turn_error is not None:
+                error = _turn_error_text(turn_error)
     except Exception as exc:  # noqa: BLE001 - record per-case failure, keep run going
         error = f"{type(exc).__name__}: {exc}"
     elapsed = round(time.monotonic() - started, 3)
@@ -1075,7 +1097,7 @@ def _format_report(
         f"- 书：《{book.get('title') or book.get('id')}》（`{book.get('id')}`，" 
         f"{book.get('chapterCount')} 节 / {book.get('charCount')} 字）",
         f"- 模型：`{route}`；核验器 v{VERIFIER_VERSION}",
-        "- 指标口径见 `docs/novel-eval-plan.md`；本报告为本地原始产物，未入库。",
+        "- 指标口径见 `docs/novel.md` 评测一节；本报告为本地原始产物，未入库。",
         "",
         "## 汇总",
         "",

@@ -3,8 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Sequence
 
-from .events import derive_event_message, message_text, is_surface_event
-from .titles import is_context_source
+from .events import (
+    derive_event_message,
+    is_internal_user_message,
+    is_surface_event,
+    message_text,
+)
 from .types import SessionEvent, SessionValidationError
 
 _USAGE_FIELDS = (
@@ -171,7 +175,7 @@ class SessionProjection:
         if self._title_text is not None or event.type != "user/message":
             return
         message = derive_event_message(event)
-        if message is None or is_context_source(message):
+        if message is None or is_internal_user_message(message):
             return
         text = message_text(message)
         if text:

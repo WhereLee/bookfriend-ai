@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from queue import Empty
 import socket
 import threading
 import time
@@ -111,7 +112,7 @@ def drain(queue: Any) -> list[dict[str, Any]]:
     while True:
         try:
             events.append(queue.get_nowait())
-        except Exception:
+        except Empty:
             return events
 
 

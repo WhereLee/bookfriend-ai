@@ -154,7 +154,7 @@ export function mockAppApi(
       bookId: session.bookId === undefined ? TEST_BOOK_ID : session.bookId,
     })),
   );
-  vi.spyOn(novelApi, "listNovelBooks").mockResolvedValue([testBook]);
+  vi.spyOn(novelApi, "listNovelBooks").mockResolvedValue({ books: [testBook], errors: [] });
   vi.spyOn(novelApi, "listNovelChapters").mockResolvedValue({
     book: testBook,
     chapters: [

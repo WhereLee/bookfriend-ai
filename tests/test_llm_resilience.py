@@ -138,8 +138,11 @@ def test_cancel_interrupts_slow_stream_and_preserves_partial(tmp_path: Path) -> 
             for message in view["messages"]
             if message.get("role") == "assistant" and message.get("interrupted")
         ]
-        draft = view["interruptedDraft"]
-        assert interrupted or (draft is not None and "streaming" in draft["text"])
+        assert len(interrupted) == 1
+        assert any(
+            block.get("type") == "text" and "streaming" in block.get("text", "")
+            for block in interrupted[0].get("content", [])
+        )
     finally:
         hold.set()
         runtime.close()

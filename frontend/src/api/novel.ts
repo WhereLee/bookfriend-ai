@@ -25,6 +25,17 @@ export interface NovelBook {
 
 export type NovelBookSummary = NovelBook;
 
+export interface NovelBookIssue {
+  id: string;
+  code: string;
+  message: string;
+}
+
+export interface NovelBooksPayload {
+  books: NovelBook[];
+  errors: NovelBookIssue[];
+}
+
 export interface NovelChapter {
   seq: number;
   title: string;
@@ -163,9 +174,45 @@ async function novelRequest<T>(path: string, options: ApiRequestOptions = {}): P
   }
 }
 
-export async function listNovelBooks(signal?: AbortSignal): Promise<NovelBook[]> {
-  const payload = await novelRequest<{ books: NovelBook[] }>("/api/novel/books", { signal });
-  return payload.books ?? [];
+function stringField(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function normalizeBook(value: unknown): NovelBook | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record.id !== "string" || !record.id.trim()) return null;
+  if (typeof record.title !== "string") return null;
+  return record as unknown as NovelBook;
+}
+
+function normalizeBookIssue(value: unknown): NovelBookIssue | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const message = stringField(record.message);
+  if (!message.trim()) return null;
+  return { id: stringField(record.id), code: stringField(record.code), message };
+}
+
+function normalizeBooksPayload(value: unknown): NovelBooksPayload {
+  const record =
+    typeof value === "object" && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const books = Array.isArray(record.books)
+    ? record.books.map(normalizeBook).filter((book): book is NovelBook => book !== null)
+    : [];
+  const errors = Array.isArray(record.errors)
+    ? record.errors
+        .map(normalizeBookIssue)
+        .filter((issue): issue is NovelBookIssue => issue !== null)
+    : [];
+  return { books, errors };
+}
+
+export async function listNovelBooks(signal?: AbortSignal): Promise<NovelBooksPayload> {
+  const payload = await novelRequest<unknown>("/api/novel/books", { signal });
+  return normalizeBooksPayload(payload);
 }
 
 export async function listNovelChapters(

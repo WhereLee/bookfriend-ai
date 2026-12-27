@@ -66,6 +66,7 @@ SLOW_TRIGGER = "请慢一点"
 TOOL_TRIGGER = "保存一条笔记"
 TOOL_PROGRESS_TRIGGER = "请慢速查证原文"
 REASONING_TRIGGER = "请展示思考过程"
+TOOL_JOBS_NOTICE_TEXT = "E2E_TOOL_JOBS_NOTICE：后台任务已完成，此通知仅供内部上下文使用。"
 
 
 def _markdown_reply(user_text: str) -> str:
@@ -351,6 +352,26 @@ def build_runtime(data_dir: Path) -> tuple[LocalRuntime, object]:
     return runtime, feature
 
 
+def install_test_hooks(app: object, runtime: LocalRuntime) -> None:
+    """E2E-only hooks: append real protocol events without touching product code."""
+
+    @app.post("/__e2e/sessions/{session_id}/tool-jobs-notice")  # type: ignore[attr-defined]
+    def inject_tool_jobs_notice(session_id: str) -> dict[str, object]:
+        message = {
+            "id": f"e2e-tool-jobs-{uuid.uuid4().hex}",
+            "role": "user",
+            "content": [{"type": "text", "text": TOOL_JOBS_NOTICE_TEXT}],
+            "source": {
+                "kind": "tool-jobs",
+                "form": "notice",
+                "summary": "E2E 后台任务完成通知",
+            },
+        }
+        with runtime._registry.lease(session_id) as slot:
+            event = slot.handle.session.append("user/message", message)
+        return {"appended": True, "seq": event.seq, "text": TOOL_JOBS_NOTICE_TEXT}
+
+
 def main() -> None:
     port = int(os.environ.get("E2E_PORT", "8231"))
     configured = os.environ.get("E2E_DATA_DIR")
@@ -362,6 +383,7 @@ def main() -> None:
         data_dir.mkdir(parents=True, exist_ok=True)
     runtime, feature = build_runtime(data_dir)
     app = FailFirstSend(create_app(runtime, features=(feature,)))
+    install_test_hooks(app.app, runtime)
     config = uvicorn.Config(
         app,
         host="127.0.0.1",

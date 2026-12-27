@@ -6,6 +6,8 @@ import {
   listNovelBooks,
   listNovelChapters,
   type NovelBook,
+  type NovelBookIssue,
+  type NovelBooksPayload,
   type NovelSessionSummary,
 } from "@/api/novel";
 import type { ChatMessage, ModelRouteInfo } from "@/api/types";
@@ -31,6 +33,7 @@ import { draftKey, readStorage, writeStorage } from "@/lib/storage";
 const DRAFT_SEND_KEY = "new";
 const EMPTY_SEND_TARGETS: ReadonlySet<string> = new Set();
 const EMPTY_BOOKS: NovelBook[] = [];
+const EMPTY_BOOK_ERRORS: NovelBookIssue[] = [];
 const NOVEL_BOOKS_QUERY_KEY = ["novel-books"] as const;
 
 interface PendingSend {
@@ -157,7 +160,8 @@ export function NovelApp() {
   const pendingSourceDraftRef = useRef<DraftController | null>(null);
   const optimisticCounterRef = useRef(0);
 
-  const books = booksQuery.data ?? EMPTY_BOOKS;
+  const books = booksQuery.data?.books ?? EMPTY_BOOKS;
+  const bookErrors = booksQuery.data?.errors ?? EMPTY_BOOK_ERRORS;
   const booksLoaded = booksQuery.data !== undefined;
   const activeBook = bookId ? (books.find((book) => book.id === bookId) ?? null) : null;
   const chaptersQuery = useQuery({
@@ -274,7 +278,7 @@ export function NovelApp() {
   useEffect(() => {
     if (routeReady || !sessionsQuery.data || booksQuery.isPending) return;
     const sessionList = sessionsQuery.data as NovelSessionSummary[];
-    const bookList = booksQuery.data ?? [];
+    const bookList = booksQuery.data?.books ?? [];
     const hashId = readHash();
     const urlBookId = readNovelBookFromUrl();
     if (!booksLoaded && routeNeedsBooks(sessionList, hashId, urlBookId)) return;
@@ -515,8 +519,10 @@ export function NovelApp() {
 
   const handleBookRemoved = useCallback(
     (removedBookId: string) => {
-      queryClient.setQueryData<NovelBook[]>(NOVEL_BOOKS_QUERY_KEY, (current) =>
-        current?.filter((book) => book.id !== removedBookId),
+      queryClient.setQueryData<NovelBooksPayload>(NOVEL_BOOKS_QUERY_KEY, (current) =>
+        current
+          ? { ...current, books: current.books.filter((book) => book.id !== removedBookId) }
+          : current,
       );
     },
     [queryClient],
@@ -774,6 +780,7 @@ export function NovelApp() {
     return (
       <BookshelfPage
         books={books}
+        bookErrors={bookErrors}
         loading={booksQuery.isFetching}
         error={!booksLoaded && booksQuery.isError ? toApiError(booksQuery.error).message : null}
         onRetry={() => void booksQuery.refetch()}

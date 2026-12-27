@@ -22,12 +22,26 @@ describe("error guidance", () => {
     expect(errorGuidance({ code: "SOMETHING", status: 400 })).toBeUndefined();
   });
 
-  it("includes retryable and status information in error details", () => {
+  it("gives actionable advice for AGENT_BUSY and includes it in error details", () => {
     const error = new ApiError("busy", {
       code: "AGENT_BUSY",
       status: 409,
       retryable: true,
     });
-    expect(errorDetail(error)).toBe("AGENT_BUSY · 可重试 · HTTP 409");
+    // 契约：运行中遇到 409 AGENT_BUSY 时给出中文可操作建议（等待完成或先停止再试）。
+    const guidance = errorGuidance(error);
+    expect(guidance).toBeTruthy();
+    expect(guidance).toMatch(/等待|停止/);
+    const detail = errorDetail(error);
+    expect(detail).toContain("AGENT_BUSY");
+    expect(detail).toContain("可重试");
+    expect(detail).toContain("HTTP 409");
+    expect(detail).toContain(guidance as string);
+    expect(detail).toBe(`AGENT_BUSY · 可重试 · HTTP 409 · ${guidance}`);
+  });
+
+  it("keeps unknown non-retryable statuses without invented advice", () => {
+    expect(errorGuidance({ code: "SOMETHING", status: 409 })).toBeUndefined();
+    expect(errorGuidance({ code: "AGENT_BUSY" })).toMatch(/等待|停止/);
   });
 });

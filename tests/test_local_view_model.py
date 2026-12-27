@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -187,7 +188,13 @@ def test_manual_model_switch_rewires_session_falls_back_and_persists(tmp_path: P
             selection = (tmp_path / "model-selection.json").read_text(
                 encoding="utf-8"
             )
-            assert '"provider": "q"' in selection and "p-key" not in selection
+            selection_payload = json.loads(selection)
+            assert selection_payload == {
+                "provider": "q",
+                "model": "m2",
+                "protocol": "chat_completions",
+            }
+            assert "p-key" not in selection
     finally:
         runtime.close()
         primary.close()
