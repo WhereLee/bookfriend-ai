@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "generator": {
+    "name": "project-knowledge",
+    "version": 1
+  },
+  "sourceFingerprint": "37fbaafb8ead477c2e5ef01c7e16b1c05f06724db7de5108b263e7be3b2a135b",
+  "inputs": {
+    "count": 307
+  },
+  "artifacts": {
+    "index.json": {
+      "sha256": "d9574cae7934300b5180053226dd037c6f42ac6739ca55fe608222336377098d"
+    },
+    "repo-map.md": {
+      "sha256": "9385b94d242ae1f7f91411e4da6e1b8a589e5b2bd729fce9335c97b2de300889"
+    }
+  }
+}

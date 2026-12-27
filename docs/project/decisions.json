@@ -1,0 +1,556 @@
+{
+  "schemaVersion": 1,
+  "decisions": [
+    {
+      "id": "DEC-001",
+      "title": "运行时指令显式 off，不复用开发 AGENTS",
+      "status": "accepted",
+      "recordedOn": "2026-12-27",
+      "context": "补录（2026-12-27 录入；来源：docs/architecture.md §2、docs/harness-standards.md §5、docs/verification.md §0/§4 的 R1 配置拆分记录与 tests/acceptance/test_instructions_contract.py）。根 AGENTS.md 是开发 agent 工作规则，若运行时按空值自动发现会注入书友会话。",
+      "decision": "`.env.example` 与本地 `.env` 显式设 `HARNESS_INSTRUCTIONS_FILES=off`，health/视图仅暴露 instructions 元数据，运行时 `instructions.files=[]`；通用 harness 保留空值自动发现启动目录 `AGENTS.md` 的行为；产品级运行指令必须另建独立文件并由 `HARNESS_INSTRUCTIONS_FILES` 显式指向，不复用根 `AGENTS.md`。",
+      "consequences": [
+        "开发指南不进入产品提示词，避免把仓库协作规则下发给书友模型。",
+        "空配置自动发现、`off` 禁用、显式缺失/超限/非 UTF-8 启动失败的通用行为由配置与验收测试守住。",
+        "若未来需要产品级运行指令，新增独立文件与配置，不改根 AGENTS.md 的受众。"
+      ],
+      "contracts": [
+        "HARNESS-INSTRUCTIONS"
+      ],
+      "code": [
+        "src/bookfriend/local/instructions.py",
+        "src/bookfriend/local/config.py",
+        ".env.example"
+      ],
+      "tests": [
+        "tests/acceptance/test_instructions_contract.py",
+        "tests/test_standards_config.py"
+      ],
+      "tags": [
+        "instructions",
+        "HARNESS_INSTRUCTIONS_FILES",
+        "off",
+        "AGENTS.md",
+        "运行时指令",
+        "local-instructions"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-002",
+      "title": "9 类内部用户来源统一分类，前后端同源隐藏",
+      "status": "accepted",
+      "recordedOn": "2026-12-27",
+      "context": "补录（2026-12-27 录入；来源：docs/architecture.md §3、docs/harness-standards.md §5、docs/verification.md §0/§4 与 tests/acceptance/test_message_source_classification.py）。此前 tool-jobs notice 被当作真实用户消息，污染标题、线程与 Markdown 导出。",
+      "decision": "以 `harness/session/events.py::INTERNAL_USER_SOURCE_KINDS` 为唯一权威集合：6 种 context（runtime-context、compact-checkpoint、system-prompt、agent-instructions、time-context、session-reference）+ agent-message + subagent-settled + tool-jobs，共 9 种；谓词 `is_internal_user_message` 统一供标题、`SessionProjection`、retry 原文与 pinned brief 使用；前端 `lib/messages.ts` 隐藏集合同步覆盖 9 种（含 tool-jobs）；`CONTEXT_SOURCE_KINDS` 只保留 6 种 context 语义，不用于判定人类消息；kind 校验仍按各自分支严格进行。",
+      "consequences": [
+        "标题、消息列表、重试原文与压缩 pinned brief 对人类消息的判定一致。",
+        "前端线程、Markdown 导出隐藏全部 9 种内部来源；原始 JSON 导出仍保留协议事件。",
+        "新增内部来源必须同时更新后端权威集合、前端隐藏集合与测试；不得放宽 relay/notice 字段校验。"
+      ],
+      "contracts": [
+        "HARNESS-SOURCES",
+        "ARCH-EVENTS",
+        "UI-EXPORT"
+      ],
+      "code": [
+        "src/bookfriend/harness/session/events.py",
+        "src/bookfriend/local/runtime.py",
+        "src/bookfriend/harness/compaction/region.py",
+        "frontend/src/lib/messages.ts"
+      ],
+      "tests": [
+        "tests/acceptance/test_message_source_classification.py",
+        "frontend/tests/lib/helpers.test.tsx",
+        "frontend/e2e/integrity.spec.ts"
+      ],
+      "tags": [
+        "tool-jobs",
+        "internal-source",
+        "internal-user",
+        "9 类",
+        "内部来源",
+        "agent-message",
+        "subagent-settled",
+        "隐藏"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-003",
+      "title": "审批拒绝安静态，原始 JSON 保留协议码",
+      "status": "accepted",
+      "recordedOn": "2026-12-27",
+      "context": "补录（2026-12-27 录入；来源：frontend/README.md 书友产品壳/线程控制器章节、docs/verification.md §4 与 ToolCard/sessionExport/WorkspaceExport 验收）。`APPROVAL_REJECTED` 是用户正常决定而非系统故障；`TOOL_ABORTED` 仍表示调用中止。",
+      "decision": "ToolCard 与 Markdown 导出将 `APPROVAL_REJECTED` 显示为安静“已拒绝”（默认折叠、`data-status=rejected`/`tool-rejected`，仅中文说明“已拒绝本次工具调用，未执行。”），不展示内部码/英文错误/失败区；原始 JSON 导出保留通知/`APPROVAL_REJECTED` 等协议字段；`TOOL_ABORTED`/aborted 在 Markdown 导出仍按“失败”显示；普通 `TOOL_ERROR`/`TIMEOUT` 等继续显示 code/message 与失败详情。",
+      "consequences": [
+        "用户拒绝审批不会呈现为红色错误或泄露内部技术细节。",
+        "导出的 Markdown 仍是安静可读的“已拒绝”，而原始 JSON 可供诊断与审计。",
+        "不得把 `TOOL_ABORTED` 一并并入安静态；普通错误断言仍需保留。"
+      ],
+      "contracts": [
+        "UI-APPROVAL",
+        "UI-EXPORT",
+        "HARNESS-TOOLS"
+      ],
+      "code": [
+        "frontend/src/lib/toolPresentation.ts",
+        "frontend/src/components/tool/ToolCard.tsx",
+        "frontend/src/components/tool/ToolViews.tsx",
+        "frontend/src/features/thread/sessionExport.ts"
+      ],
+      "tests": [
+        "frontend/tests/features/ToolCard.test.tsx",
+        "frontend/tests/components/tool/ToolViews.test.tsx",
+        "frontend/tests/lib/sessionExport.test.ts",
+        "frontend/e2e/interaction.spec.ts"
+      ],
+      "tags": [
+        "APPROVAL_REJECTED",
+        "TOOL_ABORTED",
+        "审批",
+        "拒绝",
+        "已拒绝",
+        "toolPresentation",
+        "安静态",
+        "JSON 导出"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-004",
+      "title": "评测 run_case 模型错误记 error，仅真正挂起才 timeout",
+      "status": "accepted",
+      "recordedOn": "2026-12-27",
+      "context": "补录（2026-12-27 录入；来源：docs/novel.md §10、docs/verification.md §0/§4 的 task-17 修复记录与 tests/acceptance/test_eval_case_contracts.py）。旧行为在模型/适配器错误回合无 assistant 文本时等满 timeout 并写成 timeout。",
+      "decision": "`wait_for_turn` 仅在会话 idle、非 busy、无活跃子代理、事件推进且（有 assistant 文本或存在终止性 `lastTurnError`）时结束，`retryState.active` 期间不结束；`run_case` 非超时且存在 `lastTurnError` 时返回 `status=\"error\"` 且 `error=\"<code>: <message>\"`；`CONTENT_REFUSED` 自动重试耗尽同样记 error，重试成功仍 ok；仅无输出且无 `lastTurnError` 的真挂起才 timeout；setup 异常（`NovelError` 经 `SessionPolicy` 映射为 `LocalError`）保留为 error、不调用 adapter。",
+      "consequences": [
+        "模型/适配器故障不再被伪装成超时，报告可按 error 归因。",
+        "自动重试进行中不会提前判定结束；重试耗尽按终止性 lastTurnError 记录。",
+        "真正无响应的挂起仍由 timeout 兜底，避免评测线程永久阻塞。"
+      ],
+      "contracts": [
+        "NOVEL-EVAL"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/eval.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_eval_case_contracts.py",
+        "tests/test_novel_eval.py"
+      ],
+      "tags": [
+        "eval",
+        "run_case",
+        "timeout",
+        "error",
+        "CONTENT_REFUSED",
+        "retryState",
+        "lastTurnError",
+        "评测",
+        "超时"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-005",
+      "title": "书库路径包含按链接位置映射错误码，链接 artifact 报错保留",
+      "status": "accepted",
+      "recordedOn": "2026-12-27",
+      "context": "补录（2026-12-27 录入；来源：docs/novel.md §1、docs/verification.md §0/§4 的 task-18 修复记录与 tests/acceptance/test_novel_link_escape_contracts.py）。真实 junction 测试暴露 chapters/library/novel 根越界仍被读取。",
+      "decision": "以 `data_dir.resolve()` 为根校验 `novel`、`novel/library` 归属（越界报 `STORAGE_ERROR`）；`<library>/<book_id>` 自身链接/junction 指外报 `INVALID_BOOK_ID`（`list_books` 归入 errors 且不列出）；书内 `book.json`、`chapters` 目录或章文件链接越界报 `BOOK_CORRUPT`；规则库文件/临时文件越界报 `STORAGE_ERROR`；`cleanup_library`/`_remove_path` 不跟随链接，链接 artifact 报 `STORAGE_ERROR` 并保留（真实 artifact 内嵌链接只移除链接本身）；`search` 指纹阶段先校验章节目录归属；错误文案不泄露路径/标记。",
+      "consequences": [
+        "书库任何一层链接越界都不会读取或修改外部文件。",
+        "`list_books` 把越界书归入 errors，书架显示非阻塞警告而不列出坏书。",
+        "linked artifact 选择保留并报错而非自动删除，避免误删外部目标；TOCTOU 不在威胁模型内。"
+      ],
+      "contracts": [
+        "NOVEL-PATHS",
+        "UI-BOOKSHELF"
+      ],
+      "code": [
+        "src/bookfriend/novel/store.py",
+        "src/bookfriend/novel/search.py",
+        "src/bookfriend/novel/errors.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_novel_link_escape_contracts.py",
+        "tests/test_novel_data_safety.py"
+      ],
+      "tags": [
+        "junction",
+        "symlink",
+        "路径包含",
+        "越界",
+        "BOOK_CORRUPT",
+        "INVALID_BOOK_ID",
+        "STORAGE_ERROR",
+        "artifact",
+        "chapters"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-006",
+      "title": "前端覆盖率接入 v8 provider，text-only 且无阈值",
+      "status": "accepted",
+      "recordedOn": "2026-12-27",
+      "context": "补录（2026-12-27 录入；来源：frontend/README.md 快速开始/维护清单/已知边界、docs/verification.md §0/§4 的覆盖率 provider 记录、frontend/vite.config.ts、frontend/package.json 与 .github/workflows/python-ci.yml）。覆盖率此前完全缺失，需要可观测但不阻断现有基线。",
+      "decision": "新增 devDependency `@vitest/coverage-v8@^5.1.2` 与脚本 `test:coverage = vitest run --coverage`；`vite.config.ts` 的 `test.coverage` 仅配置 `provider: \"v8\"`、`reporter: [\"text\", \"text-summary\"]`、`reportsDirectory: \"./coverage\"`、`include: [\"src/**/*.{ts,tsx}\"]`，不设 thresholds；不生成 lcov/html、`frontend/coverage/` 不提交；CI `frontend` job 以 `pnpm test:coverage` 跑单测。",
+      "consequences": [
+        "覆盖率在终端可见并随 CI 输出，不新增仓库产物。",
+        "无阈值门禁，当前基线（约 Statements 82%/Branches 75%）用于观测而非阻断。",
+        "若未来引入 lcov/html 或阈值门禁，需另立决策并同步脚本/CI/文档。"
+      ],
+      "contracts": [
+        "UI-TESTING"
+      ],
+      "code": [
+        "frontend/vite.config.ts",
+        "frontend/package.json",
+        ".github/workflows/python-ci.yml"
+      ],
+      "tests": [
+        "frontend/tests/features/ThreadConnection.test.tsx",
+        "frontend/tests/features/WorkspaceExport.test.tsx"
+      ],
+      "tags": [
+        "coverage",
+        "覆盖率",
+        "test:coverage",
+        "@vitest/coverage-v8",
+        "vitest",
+        "无阈值",
+        "text-summary",
+        "frontend"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-007",
+      "title": "项目认知采用确定性静态索引 + 人维护契约/决策，零运行时/第三方依赖",
+      "status": "accepted",
+      "recordedOn": "2026-12-27",
+      "context": "补录（2026-12-27 录入；来源：docs/project/README.md §1/§2/§8、docs/architecture.md §10、AGENTS.md 工作流约定）。需要在不读完整仓库的前提下定位、影响分析与契约追溯，同时避免把 LLM 摘要或外部服务当事实源。",
+      "decision": "事实层由 `tools/project_knowledge` 用 Python 标准库确定性静态提取模块、符号、导入、调用/引用、路由、工具、事件来源常量、测试与 testTargets，重建 `docs/project/generated/{index.json,repo-map.md,manifest.json}` 且禁止手改；意图层契约/决策由人维护并锚定 owner 文档精确标题；LLM 只阅读/推理，不生成事实源；工具不进入 `src/bookfriend/` 运行时、前端构建或第三方依赖，不读取 `.env`/`data/`/日志/缓存。",
+      "consequences": [
+        "事实可离线/CI 重现，不依赖 Node/TS 编译器或外部模型。",
+        "静态索引只是定位与影响候选，不证明运行时行为、不替代测试与评审。",
+        "契约/决策的语义完整性与测试强度仍靠人维护、独立验收和评审。"
+      ],
+      "contracts": [
+        "KNOWLEDGE-INDEX",
+        "ARCH-LAYERS"
+      ],
+      "code": [
+        "tools/project_knowledge/**",
+        "docs/project/README.md",
+        "docs/project/contracts.json",
+        "docs/project/decisions.json"
+      ],
+      "tests": [
+        "tests/acceptance/test_project_knowledge_contracts.py"
+      ],
+      "tags": [
+        "project knowledge",
+        "静态索引",
+        "确定性",
+        "LLM",
+        "零依赖",
+        "事实源",
+        "generated",
+        "project_knowledge"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-008",
+      "title": "每次编码后同步认知资产并跑 update/check，CI 设 knowledge 门禁",
+      "status": "accepted",
+      "recordedOn": "2026-12-27",
+      "context": "补录（2026-12-27 录入；来源：docs/project/README.md §6/§7、README.md 测试与检查、AGENTS.md 工作流、.github/workflows/python-ci.yml）。代码/测试/契约变化若不同步事实层与登记，索引会漂移并失去定位价值。",
+      "decision": "改动代码、测试、契约、决策或影响索引的配置后必须：①同步 owner 文档、`contracts.json`、`decisions.json`、测试与 `docs/verification.md`；②运行 `python -m tools.project_knowledge update` 重建生成物并全量校验；③运行 `check` 与相关测试；④提交前确认生成物纳入变更且无 `.env`/`data/`/日志/临时上下文包。CI 新增 `knowledge` job（Ubuntu 3.12）运行只读 `python -m tools.project_knowledge check`；`impact --changed` 只作候选提示，不替代人工判断。",
+      "consequences": [
+        "契约/决策/测试/验证快照与事实层在同一变更中更新，CI 阻止锚点/模式/生成物漂移。",
+        "只改文档/注册表也必须跑 update（生成物可能变化）；生成物不手改。",
+        "CI 与 check 只保证机械一致，语义覆盖与测试强度仍由作者与评审负责。"
+      ],
+      "contracts": [
+        "KNOWLEDGE-UPDATE",
+        "KNOWLEDGE-INDEX"
+      ],
+      "code": [
+        "tools/project_knowledge/**",
+        ".github/workflows/python-ci.yml",
+        "AGENTS.md",
+        "docs/project/README.md",
+        "docs/project/contracts.json",
+        "docs/project/decisions.json",
+        "docs/project/benchmark-cases.json",
+        "docs/verification.md"
+      ],
+      "tests": [
+        "tests/acceptance/test_project_knowledge_contracts.py"
+      ],
+      "tags": [
+        "knowledge",
+        "update",
+        "check",
+        "更新纪律",
+        "CI",
+        "knowledge job",
+        "generated",
+        "freshness",
+        "认知资产"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-009",
+      "title": "认知基准仅验证确定性检索覆盖，不替代真实模型评测/独立验收",
+      "status": "accepted",
+      "recordedOn": "2026-12-27",
+      "context": "补录（2026-12-27 录入；来源：docs/project/README.md §4.3/§5/§8、README.md 边界、docs/verification.md §4）。词面检索召回正确文件不等于模型理解或测试断言充分。",
+      "decision": "`benchmark-cases.json` 的 case 只给自然语言 task；`benchmark` 仅校验 `context --task` 编译结果中 L1 契约/决策与 L2 文件/测试是否覆盖 expect，是确定性词面检索回归；真实模型理解/推理质量与测试强度仍需人工评测、独立验收与评审；自动测试只用 fake/scripted adapter 或本机回环假 provider，不调用付费 LLM 或外网。",
+      "consequences": [
+        "新增重要流程/契约时补 benchmark case，防止词面召回退化。",
+        "基准通过不代表实现正确或语义完整；不得用 benchmark 结果替代独立验收。",
+        "匹配为确定性词面检索，不理解同义词/隐式业务语义，任务描述需带模块/功能/行为关键词。"
+      ],
+      "contracts": [
+        "KNOWLEDGE-INDEX",
+        "KNOWLEDGE-UPDATE"
+      ],
+      "code": [
+        "tools/project_knowledge/**",
+        "docs/project/benchmark-cases.json"
+      ],
+      "tests": [
+        "tests/acceptance/test_project_knowledge_contracts.py",
+        "tests/acceptance/test_eval_case_contracts.py"
+      ],
+      "tags": [
+        "benchmark",
+        "基准",
+        "检索覆盖",
+        "真实模型",
+        "独立验收",
+        "评测",
+        "context",
+        "词面"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-010",
+      "title": "E2E 测试注入与隔离数据目录仅限 fixture，不进生产 API",
+      "status": "accepted",
+      "recordedOn": "2026-12-27",
+      "context": "补录（2026-12-27 录入；来源：frontend/README.md 测试策略/已知边界、docs/verification.md §0/§4 与 frontend/e2e/fixture_server.py）。tool-jobs 隐藏与坏书目录 E2E 需要构造真实事件/文件，但不能把测试后门带进生产 app。",
+      "decision": "`frontend/e2e/fixture_server.py` 复用真实 FastAPI/LocalRuntime/SSE/`build_novel_feature`/共享 `NovelLibrary`，仅以 fixture-only 的 `install_test_hooks` 注册 `POST /__e2e/sessions/{id}/tool-jobs-notice` 等测试路由（经真实 `Session.append` 写入 `tool-jobs` notice）；此类路由不注册进生产 `create_app`/`composition`。E2E 使用隔离 `E2E_DATA_DIR`（basename 以 `bookfriend-e2e-` 开头时启动前/退出/teardown 清理），不写仓库/`.env`/`data/`；坏书写入与清理只发生在隔离数据目录。",
+      "consequences": [
+        "E2E 能经真实后端事件流/读模型验证前端隐藏与坏书警告，而不污染生产 API。",
+        "fixture 的 `save_note`/审批与 tool-jobs 注入仅证明通用 harness 能力，不代表真实书友工具会产生审批或该路由存在。",
+        "新增测试钩子必须留在 fixture/test-only 范围并有清理。"
+      ],
+      "contracts": [
+        "UI-TESTING",
+        "UI-EXPORT",
+        "UI-BOOKSHELF"
+      ],
+      "code": [
+        "frontend/e2e/fixture_server.py",
+        "frontend/e2e/integrity.spec.ts",
+        "frontend/playwright.config.ts"
+      ],
+      "tests": [
+        "frontend/e2e/integrity.spec.ts",
+        "frontend/tests/lib/helpers.test.tsx"
+      ],
+      "tags": [
+        "fixture-only",
+        "E2E",
+        "tool-jobs",
+        "隔离数据目录",
+        "test hook",
+        "生产 API",
+        "坏书",
+        "fixture_server"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-011",
+      "title": "前端 SSE 重连策略：overflow 短延迟、closed 手动、onerror 指数退避",
+      "status": "accepted",
+      "recordedOn": "2026-12-27",
+      "context": "补录（2026-12-27 录入；来源：frontend/README.md 线程控制器与 SSE 协议/已知边界、docs/verification.md §0/§4 与 ThreadConnection.test.tsx）。SSE 断开后若一律自动重连会掩盖服务端主动关闭；若一律不重连则瞬时故障无法恢复。",
+      "decision": "`useThread` 对 `SSE_OVERFLOW` 警告 toast 并约 250ms 后自动重连，由新 `snapshot` 恢复视图且丢弃旧帧；`closed` 停止自动重连并显示“连接已关闭/重新连接”，用户点击后手动恢复；`onerror` 以 1s→8s 指数退避自动重连（`SSE_RECONNECT_BASE_MS/MAX_MS`）；`closed` 后不再自动重连；断线期间禁用 Composer。",
+      "consequences": [
+        "瞬时断线/溢出可自动恢复，服务端关停/关闭状态保留给用户显式确认。",
+        "重连以 snapshot 重置水位与 live 缓冲，旧帧不得污染新视图。",
+        "closed 的缓冲期快速错误帧不会在重连快照中重放（已知边界）。"
+      ],
+      "contracts": [
+        "UI-SSE",
+        "ARCH-SSE"
+      ],
+      "code": [
+        "frontend/src/features/thread/useThread.ts",
+        "frontend/src/features/thread/stream.ts",
+        "frontend/src/features/thread/threadReducer.ts",
+        "frontend/src/lib/constants.ts"
+      ],
+      "tests": [
+        "frontend/tests/features/ThreadConnection.test.tsx",
+        "frontend/tests/lib/stream.test.ts",
+        "frontend/tests/lib/threadReducer.test.ts"
+      ],
+      "tags": [
+        "SSE",
+        "SSE_OVERFLOW",
+        "closed",
+        "onerror",
+        "reconnect",
+        "重连",
+        "EventSource",
+        "退避",
+        "overflow"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-012",
+      "title": "HTTP compact/resume 契约与错误映射",
+      "status": "accepted",
+      "recordedOn": "2026-12-27",
+      "context": "补录（2026-12-27 录入；来源：docs/harness-standards.md §2.2/§5、docs/architecture.md §5、docs/verification.md §0/§4 与 tests/acceptance/test_http_compact_resume_contracts.py、test_local_sessions_recovery.py）。手动压缩与恢复需有明确的可观察结果与错误边界，避免前端/测试各自猜测。",
+      "decision": "`POST /api/sessions/{id}/compact` 成功返回 200 `{compacted:true,sessionId}`，会话流恰一次 `compaction/start→summary→end`、checkpoint 为 `compact-checkpoint` 来源并进入视图/后续 prompt；无压缩区间返回 `{compacted:false,...}` no-op；错误映射遵守 503 `MODEL_NOT_CONFIGURED`→409 `COMPACTION_DISABLED`/`AGENT_BUSY` 等既有顺序。`POST /api/sessions/{id}/resume`：缺失会话 404 `SESSION_NOT_FOUND` 统一信封、无 pending 返回 200 `resumed:false`、运行中 409 `AGENT_BUSY`（retryable）且不破坏运行；空闲有 pending 时 `submit` 返回 409 `PENDING_INPUTS`，必须显式 resume 而不自动续跑。",
+      "consequences": [
+        "压缩/恢复的成功与错误语义有单一 HTTP 契约，前端可据此提示与恢复。",
+        "恢复必须显式触发，避免服务重启后自动消费用户输入。",
+        "手动压缩失败不破坏当前 turn；错误码与 retryable 以 `local/errors.py` 为准。"
+      ],
+      "contracts": [
+        "HARNESS-COMPACT",
+        "HARNESS-RESUME"
+      ],
+      "code": [
+        "src/bookfriend/local/runtime.py",
+        "src/bookfriend/local/runtime_support.py",
+        "src/bookfriend/local/server.py",
+        "src/bookfriend/local/errors.py",
+        "src/bookfriend/harness/compaction/**"
+      ],
+      "tests": [
+        "tests/acceptance/test_http_compact_resume_contracts.py",
+        "tests/test_local_sessions_recovery.py",
+        "tests/test_compaction_invariants.py",
+        "tests/test_local_errors_parity.py"
+      ],
+      "tags": [
+        "compact",
+        "resume",
+        "checkpoint",
+        "POST /resume",
+        "PENDING_INPUTS",
+        "AGENT_BUSY",
+        "恢复",
+        "待恢复",
+        "压缩"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-013",
+      "title": "书架坏书 errors 非阻塞警告与消息消毒",
+      "status": "accepted",
+      "recordedOn": "2026-12-27",
+      "context": "补录（2026-12-27 录入；来源：docs/novel.md §5、frontend/README.md 书友产品壳、docs/verification.md §0/§4 与 NovelApp/integrity 测试）。坏书目录不应让整个书架失败，也不能把路径/堆栈/JSON 暴露给界面。",
+      "decision": "`list_books` 跳过坏书并把 `{id,code,message}` 放入 `errors`（消息不含数据目录）；`GET /api/novel/books` 仅在 errors 非空时携带 `errors`；前端 `listNovelBooks` 归一化为 `{books, errors}`（缺失/非数组→[]、坏项丢弃），书架 errors 非空时在顶部显示 `role=\"status\"` 非阻塞警告（标题/数量 + 每条消毒后的 message，不显示路径/堆栈/JSON），全部坏书时仍保留警告、空状态与上传入口，正常书可打开/移除。",
+      "consequences": [
+        "单个坏书不阻塞书架与上传；正常书仍可打开/移除。",
+        "错误展示使用后端消毒文案，E2E 断言 body 不含路径探针/JSON。",
+        "errors 为空不渲染警告，避免常驻噪音。"
+      ],
+      "contracts": [
+        "UI-BOOKSHELF",
+        "NOVEL-PATHS"
+      ],
+      "code": [
+        "frontend/src/features/novel/BookshelfPage.tsx",
+        "frontend/src/features/novel/NovelApp.tsx",
+        "frontend/src/api/novel.ts",
+        "frontend/src/features/novel/novelUtils.ts",
+        "src/bookfriend/novel/service.py"
+      ],
+      "tests": [
+        "frontend/tests/features/NovelApp.test.tsx",
+        "frontend/tests/features/NovelImport.test.tsx",
+        "frontend/e2e/integrity.spec.ts",
+        "tests/test_novel_data_safety.py"
+      ],
+      "tags": [
+        "坏书",
+        "errors",
+        "书架",
+        "bookshelf",
+        "非阻塞警告",
+        "list_books",
+        "消毒",
+        "BOOK_CORRUPT"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-014",
+      "title": "搜索查询缓存上限与 LRU 淘汰口径",
+      "status": "accepted",
+      "recordedOn": "2026-12-27",
+      "context": "补录（2026-12-27 录入；来源：docs/novel.md §5、docs/harness-standards.md §8、docs/verification.md §0/§4 与 tests/acceptance/test_search_query_cache_contracts.py）。缓存需在复用与内存上限间取舍，且不能因缓存让分页/文件变化后结果失真。",
+      "decision": "`BookTextCache` 行缓存上限 `SEARCH_CACHE_MAX_BOOKS=4`、`SEARCH_CACHE_MAX_CHARS=4_000_000`（LRU，至少保留 1 本）；查询缓存 `SEARCH_QUERY_CACHE_MAX_ENTRIES=8`（LRU 淘汰，命中提为最近）、单查询最多缓存 `SEARCH_QUERY_CACHE_MAX_MATCHES=100_000` 个匹配行号，超限查询不入查询缓存但仍复用行缓存；缓存只存匹配行号、翻页按行号切片构建当前页；指纹含 `book.json` 与章节 `(mtime_ns,size)`，导入/删书/文件变化即失效并保留 `BOOK_CORRUPT` 校验。",
+      "consequences": [
+        "重复搜索与翻页不重扫全书，且内存有界。",
+        "超过单查询匹配上限的查询不被缓存，不会用不完整结果污染后续页。",
+        "文件变化/导入/删书会失效缓存；命中缓存仍需通过指纹校验。"
+      ],
+      "contracts": [
+        "NOVEL-SEARCH-CACHE"
+      ],
+      "code": [
+        "src/bookfriend/novel/cache.py",
+        "src/bookfriend/novel/search.py",
+        "src/bookfriend/novel/service.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_search_query_cache_contracts.py",
+        "tests/test_novel_search_cache.py"
+      ],
+      "tags": [
+        "search",
+        "查询缓存",
+        "query cache",
+        "LRU",
+        "SEARCH_QUERY_CACHE_MAX_ENTRIES",
+        "SEARCH_QUERY_CACHE_MAX_MATCHES",
+        "分页",
+        "缓存",
+        "search_text"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    }
+  ]
+}

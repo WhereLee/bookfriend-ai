@@ -124,7 +124,7 @@ bookfriend.composition.create_app()          # 生产组合根；bookfriend.__ma
 
 - Python（`tests/`，`test_*.py` + conftest/support）与前端测试文件、最近结果、已知缺口只维护在 [verification.md](verification.md)；不在本文件复制测试清单或计数。测试分层与独立出题纪律见 `AGENTS.md`。
 - 前端：`frontend/tests/`（Vitest + jsdom + Testing Library；测试文件 + setup/support）；`frontend/e2e/`（Playwright spec + `fixture_server.py` + helpers + teardown；fixture 用真实 FastAPI/LocalRuntime/SSE/`build_novel_feature` + 脚本化 LLM + 可切浏览器）。具体用例与最近结果见 `docs/verification.md`。
-- CI（`.github/workflows/python-ci.yml`）：`backend`（Ubuntu + Python 3.12；ruff、`coverage run -m pytest` + `coverage report` 覆盖率门禁 `fail_under=70`、compileall）、`backend-windows`（Windows + Python 3.13；ruff/pytest/compileall，覆盖 `LockFileEx` 与路径差异）；`frontend`（pnpm lint/typecheck/test/format:check/build + `git diff --exit-code -- ../src/bookfriend/local/web` 新鲜度检查）；`e2e`（Chromium + `PLAYWRIGHT_CHANNEL=chromium`，始终上传报告/结果）。
+- CI（`.github/workflows/python-ci.yml`）：`backend`（Ubuntu + Python 3.12；ruff、`coverage run -m pytest` + `coverage report` 覆盖率门禁 `fail_under=70`、compileall；ruff/compileall/pytest 含 `tools/` 与项目认知验收）、`backend-windows`（Windows + Python 3.13；ruff/pytest/compileall，覆盖 `LockFileEx` 与路径差异）；`knowledge`（Ubuntu + Python 3.12；`python -m tools.project_knowledge check` 校验契约/决策/文档链接/生成物新鲜度/理解基准）；`frontend`（pnpm lint/typecheck/test/format:check/build + `git diff --exit-code -- ../src/bookfriend/local/web` 新鲜度检查）；`e2e`（Chromium + `PLAYWRIGHT_CHANNEL=chromium`，始终上传报告/结果）。
 - 测试/构建规模、运行时间与最近结果只在 `docs/verification.md` 记录并更新；不要在其他文档复制具体计数。
 
 ## 9. 跨层不变量（修改前对照）
@@ -140,3 +140,10 @@ bookfriend.composition.create_app()          # 生产组合根；bookfriend.__ma
 9. 自动测试不访问真实付费 LLM/外网，不读取 `.env`/`data/`；真实模型证据单独记录。
 10. 会话消息窗口/游标分页与刷新合并不丢旧页也不重复：`messages` 带 `anchorSeq`，`refresh` 保留仍有效的旧页、compaction 失效前缀时重置；`hasEarlierMessages/nextBefore/messageWindow` 是前后端分页契约。
 11. 记忆系统保持拆除状态：`harness/memory`、`local/memory`、`novel/memory`、`novel_app/memory` 均不存在；任何生产代码不得 import 已删除的 memory 模块或定义/使用 `InMemoryMemoryStore`；未来讨论定稿前不恢复记忆 feature/API/前端入口。
+
+## 10. 项目认知基础设施（开发工具，非运行时）
+
+- 位置：`tools/project_knowledge/`（纯 Python 标准库；不被 `src/bookfriend/` 导入、不新增运行时/前端依赖、不联网、不读 `.env`/`data/`）。契约与决策在 `docs/project/{contracts,decisions}.json`，基准在 `benchmark-cases.json`，生成物在 `docs/project/generated/{index.json,repo-map.md,manifest.json}`，完整说明见 [project/README.md](project/README.md)。
+- 分层：事实层（代码静态提取的模块/符号/导入/调用/路由/工具/事件/测试映射）与意图层（人维护的契约与决策，锚定 owner 文档标题）分离；查询层提供 `overview/find/module/symbol/impact/context/benchmark`；保障层由 `update`/`check` 与 CI `knowledge` job 做注册表、锚点、文档链接、新鲜度与基准门禁。
+- **每次编码后的更新纪律**：改动代码/测试/契约/决策后，同步相关文档、注册表、测试与 `docs/verification.md`，再运行 `python -m tools.project_knowledge update` 与 `check`；生成物不手改。`impact --changed` 列出受影响模块/测试/契约/决策；`context --task` 编译 L0–L3 上下文包。规则与边界见 [project/README.md](project/README.md) §6/§8。
+- 边界：静态词法/AST 索引，不做类型推断或运行时行为证明；`check` 保证机械一致与基准覆盖，不替代独立验收、测试强度评审与真实模型评测。

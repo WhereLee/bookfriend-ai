@@ -1,0 +1,861 @@
+{
+  "schemaVersion": 1,
+  "contracts": [
+    {
+      "id": "ARCH-LAYERS",
+      "title": "分层依赖方向与导入边界",
+      "owner": "架构",
+      "doc": "docs/architecture.md",
+      "heading": "1. 总览与依赖方向",
+      "tags": [
+        "architecture",
+        "layers",
+        "dependency",
+        "imports",
+        "依赖方向",
+        "分层",
+        "导入边界",
+        "架构",
+        "core"
+      ],
+      "code": [
+        "src/bookfriend/harness/**",
+        "src/bookfriend/local/**",
+        "src/bookfriend/novel/**",
+        "src/bookfriend/novel_app/**",
+        "frontend/eslint.config.js"
+      ],
+      "tests": [
+        "tests/test_architecture_boundaries.py",
+        "tests/test_harness_boundaries.py",
+        "tests/test_novel_service.py"
+      ]
+    },
+    {
+      "id": "ARCH-SINGLE-LIBRARY",
+      "title": "单一 NovelLibrary 与 feature 装配 fail-fast",
+      "owner": "架构",
+      "doc": "docs/architecture.md",
+      "heading": "6. 书友域与 feature（`novel/`、`novel_app/`）",
+      "tags": [
+        "single-library",
+        "NovelLibrary",
+        "build_novel_feature",
+        "单一库",
+        "feature",
+        "composition",
+        "create_app",
+        "fail-fast",
+        "装配"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/feature.py",
+        "src/bookfriend/composition.py",
+        "src/bookfriend/local/server.py",
+        "src/bookfriend/local/features.py",
+        "src/bookfriend/novel/service.py"
+      ],
+      "tests": [
+        "tests/test_local_features.py",
+        "tests/test_novel_service.py",
+        "tests/test_local_orchestration.py",
+        "tests/test_architecture_boundaries.py"
+      ]
+    },
+    {
+      "id": "ARCH-EVENTS",
+      "title": "会话事件 append-only、纯 fold、增量读模型与跨层不变量",
+      "owner": "内核",
+      "doc": "docs/architecture.md",
+      "heading": "9. 跨层不变量（修改前对照）",
+      "tags": [
+        "events",
+        "session",
+        "read-model",
+        "projection",
+        "surface",
+        "事件",
+        "读模型",
+        "append-only",
+        "seq",
+        "core"
+      ],
+      "code": [
+        "src/bookfriend/harness/session/**",
+        "src/bookfriend/local/runtime_views.py",
+        "src/bookfriend/local/runtime_events.py",
+        "src/bookfriend/local/session_runtime.py",
+        "src/bookfriend/local/session_index.py"
+      ],
+      "tests": [
+        "tests/test_session_events_repair.py",
+        "tests/test_session_read_model.py",
+        "tests/test_local_read_model.py",
+        "tests/test_local_view_model.py",
+        "tests/test_artifacts_and_index.py"
+      ]
+    },
+    {
+      "id": "ARCH-SSE",
+      "title": "SSE 快照、双水位与 overflow/closed 帧协议",
+      "owner": "本地运行时",
+      "doc": "docs/harness-standards.md",
+      "heading": "6. SSE、HTTP 与本地安全",
+      "tags": [
+        "SSE",
+        "snapshot",
+        "streamSeq",
+        "eventCount",
+        "overflow",
+        "closed",
+        "SSE_OVERFLOW",
+        "SubscriptionBuffer",
+        "重连",
+        "双水位",
+        "帧协议"
+      ],
+      "code": [
+        "src/bookfriend/local/sse.py",
+        "src/bookfriend/local/runtime_events.py",
+        "src/bookfriend/local/runtime.py",
+        "src/bookfriend/local/server.py",
+        "src/bookfriend/harness/llm/sse.py"
+      ],
+      "tests": [
+        "tests/test_local_http_sse.py",
+        "tests/test_local_sse_wake.py",
+        "tests/test_local_view_model.py"
+      ]
+    },
+    {
+      "id": "HARNESS-INSTRUCTIONS",
+      "title": "运行时指令加载与显式 off（不复用开发 AGENTS）",
+      "owner": "配置",
+      "doc": "docs/architecture.md",
+      "heading": "2. 组合与配置",
+      "tags": [
+        "instructions",
+        "instructions_files",
+        "off",
+        "AGENTS.md",
+        "运行时指令",
+        "local-instructions",
+        "SystemPrompt",
+        "core"
+      ],
+      "code": [
+        "src/bookfriend/local/instructions.py",
+        "src/bookfriend/local/config.py",
+        "src/bookfriend/harness/context/system_prompt.py",
+        ".env.example"
+      ],
+      "tests": [
+        "tests/acceptance/test_instructions_contract.py",
+        "tests/test_standards_config.py"
+      ]
+    },
+    {
+      "id": "HARNESS-SOURCES",
+      "title": "9 类内部用户来源统一分类（含 tool-jobs）",
+      "owner": "内核",
+      "doc": "docs/architecture.md",
+      "heading": "3. 会话事件模型与读模型（`harness/session/`）",
+      "tags": [
+        "internal-source",
+        "internal-user",
+        "tool-jobs",
+        "agent-message",
+        "subagent-settled",
+        "内部来源",
+        "9 类",
+        "隐藏",
+        "INTERNAL_USER_SOURCE_KINDS",
+        "is_internal_user_message",
+        "标题"
+      ],
+      "code": [
+        "src/bookfriend/harness/session/events.py",
+        "src/bookfriend/harness/session/read_model.py",
+        "src/bookfriend/harness/session/titles.py",
+        "src/bookfriend/local/runtime.py",
+        "src/bookfriend/harness/compaction/region.py",
+        "frontend/src/lib/messages.ts"
+      ],
+      "tests": [
+        "tests/acceptance/test_message_source_classification.py",
+        "frontend/tests/lib/helpers.test.tsx",
+        "frontend/tests/lib/sessionExport.test.ts",
+        "frontend/e2e/integrity.spec.ts"
+      ]
+    },
+    {
+      "id": "HARNESS-COMPACT",
+      "title": "模型能力包络与压缩（compact）触发、摘要、pinned brief",
+      "owner": "内核",
+      "doc": "docs/harness-standards.md",
+      "heading": "2. 模型能力与压缩（`local/config.py`、`harness/standards.py`、`harness/compaction/`）",
+      "tags": [
+        "compact",
+        "compaction",
+        "checkpoint",
+        "summary",
+        "prune",
+        "pinned brief",
+        "压缩",
+        "手动压缩",
+        "续聊",
+        "上下文",
+        "HARNESS_COMPACT",
+        "MODEL_SWITCH_COMPACTION_FAILED"
+      ],
+      "code": [
+        "src/bookfriend/harness/compaction/**",
+        "src/bookfriend/local/config.py",
+        "src/bookfriend/local/runtime.py",
+        "src/bookfriend/local/runtime_support.py",
+        "src/bookfriend/local/server.py",
+        "src/bookfriend/local/errors.py"
+      ],
+      "tests": [
+        "tests/test_compaction_invariants.py",
+        "tests/acceptance/test_http_compact_resume_contracts.py",
+        "tests/test_standards_config.py",
+        "tests/test_local_errors_parity.py"
+      ]
+    },
+    {
+      "id": "HARNESS-RESUME",
+      "title": "恢复/取消、待恢复输入与 HTTP 控制契约",
+      "owner": "本地运行时",
+      "doc": "docs/harness-standards.md",
+      "heading": "5. 指令、上下文与会话/恢复",
+      "tags": [
+        "resume",
+        "cancel",
+        "pendingInputs",
+        "needsResume",
+        "interrupted",
+        "恢复",
+        "取消",
+        "待恢复",
+        "PENDING_INPUTS",
+        "AGENT_BUSY",
+        "retry"
+      ],
+      "code": [
+        "src/bookfriend/local/runtime.py",
+        "src/bookfriend/local/runtime_support.py",
+        "src/bookfriend/local/session_runtime.py",
+        "src/bookfriend/local/server.py",
+        "src/bookfriend/harness/agent/inbox.py",
+        "src/bookfriend/harness/agent/loop.py",
+        "src/bookfriend/harness/session/repair.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_http_compact_resume_contracts.py",
+        "tests/test_local_sessions_recovery.py",
+        "tests/test_agent_lifecycle.py",
+        "tests/test_session_events_repair.py"
+      ]
+    },
+    {
+      "id": "HARNESS-TOOLS",
+      "title": "工具管线、审批、输出预算与呈现",
+      "owner": "内核",
+      "doc": "docs/harness-standards.md",
+      "heading": "4. 工具、审批与输出（`harness/tools/`、`local/approval.py`）",
+      "tags": [
+        "tools",
+        "approval",
+        "output budget",
+        "artifact",
+        "工具",
+        "审批",
+        "输出预算",
+        "APPROVAL_REJECTED",
+        "APPROVAL_NOT_PENDING",
+        "TOOL_ABORTED",
+        "tool call"
+      ],
+      "code": [
+        "src/bookfriend/harness/tools/**",
+        "src/bookfriend/local/approval.py",
+        "src/bookfriend/local/runtime_support.py"
+      ],
+      "tests": [
+        "tests/test_tools_approval_budget.py",
+        "tests/test_local_http_sse.py",
+        "tests/test_artifacts_and_index.py",
+        "tests/test_local_errors_parity.py"
+      ]
+    },
+    {
+      "id": "NOVEL-PATHS",
+      "title": "书库路径包含、junction/symlink 越界与错误码矩阵",
+      "owner": "书友域",
+      "doc": "docs/novel.md",
+      "heading": "1. 数据布局与格式",
+      "tags": [
+        "junction",
+        "symlink",
+        "路径包含",
+        "越界",
+        "BOOK_CORRUPT",
+        "INVALID_BOOK_ID",
+        "STORAGE_ERROR",
+        "artifact",
+        "chapters",
+        "book.json",
+        "list_books",
+        "错误码"
+      ],
+      "code": [
+        "src/bookfriend/novel/store.py",
+        "src/bookfriend/novel/search.py",
+        "src/bookfriend/novel/errors.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_novel_link_escape_contracts.py",
+        "tests/test_novel_data_safety.py",
+        "tests/test_novel_import.py"
+      ]
+    },
+    {
+      "id": "NOVEL-IMPORT",
+      "title": "小说导入、编码探测、样例学习与规则库",
+      "owner": "书友域",
+      "doc": "docs/novel.md",
+      "heading": "2. 导入、编码与错误",
+      "tags": [
+        "import",
+        "encoding",
+        "GB18030",
+        "BOM",
+        "UTF-8",
+        "样例学习",
+        "导入",
+        "编码",
+        "NEEDS_CHAPTER_FORMAT",
+        "ENCODING_ERROR",
+        "rule",
+        "规则"
+      ],
+      "code": [
+        "src/bookfriend/novel/service.py",
+        "src/bookfriend/novel/learning.py",
+        "src/bookfriend/novel/rules.py",
+        "src/bookfriend/novel/store.py",
+        "src/bookfriend/novel/errors.py",
+        "src/bookfriend/novel/cli.py"
+      ],
+      "tests": [
+        "tests/test_novel_import.py",
+        "tests/test_novel_rules.py",
+        "tests/test_novel_cli.py",
+        "tests/test_novel_service.py",
+        "tests/test_novel_data_safety.py"
+      ]
+    },
+    {
+      "id": "NOVEL-RULES",
+      "title": "章节识别内置规则与优先级",
+      "owner": "书友域",
+      "doc": "docs/novel.md",
+      "heading": "3.1 规则模型",
+      "tags": [
+        "rules",
+        "规则",
+        "章节识别",
+        "内置规则",
+        "优先级",
+        "fullmatch",
+        "builtin:zh-chapter",
+        "切片"
+      ],
+      "code": [
+        "src/bookfriend/novel/rules.py",
+        "src/bookfriend/novel/learning.py"
+      ],
+      "tests": [
+        "tests/test_novel_rules.py",
+        "tests/test_novel_import.py"
+      ]
+    },
+    {
+      "id": "NOVEL-READING",
+      "title": "书友会话隐藏子代理/任务工具（通用 harness 保留能力）",
+      "owner": "书友域",
+      "doc": "docs/harness-standards.md",
+      "heading": "7. 本地编排默认值",
+      "tags": [
+        "novel",
+        "tool_filter",
+        "subagent",
+        "job",
+        "只读工具",
+        "工具过滤",
+        "search_text",
+        "read_chapter",
+        "bookId",
+        "SessionPolicy",
+        "工具面",
+        "隐藏子代理",
+        "任务工具"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/policy.py",
+        "src/bookfriend/novel_app/domain.py",
+        "src/bookfriend/novel_app/feature.py"
+      ],
+      "tests": [
+        "tests/test_novel_reading.py",
+        "tests/test_novel_service.py",
+        "tests/test_local_orchestration.py",
+        "tests/test_novel_api.py"
+      ]
+    },
+    {
+      "id": "NOVEL-SEARCH-CACHE",
+      "title": "搜索分页与 BookTextCache 查询缓存上限/LRU",
+      "owner": "书友域",
+      "doc": "docs/harness-standards.md",
+      "heading": "8. 书友域数字与协议常量",
+      "tags": [
+        "search",
+        "search_text",
+        "cache",
+        "query cache",
+        "查询缓存",
+        "LRU",
+        "SEARCH_QUERY_CACHE_MAX_ENTRIES",
+        "SEARCH_QUERY_CACHE_MAX_MATCHES",
+        "SEARCH_CACHE_MAX_BOOKS",
+        "分页",
+        "缓存",
+        "BOOK_CORRUPT",
+        "文件变化",
+        "失效"
+      ],
+      "code": [
+        "src/bookfriend/novel/cache.py",
+        "src/bookfriend/novel/search.py",
+        "src/bookfriend/novel/service.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_search_query_cache_contracts.py",
+        "tests/test_novel_search_cache.py",
+        "tests/test_novel_data_safety.py"
+      ]
+    },
+    {
+      "id": "NOVEL-EVAL",
+      "title": "评测 run_case 错误/超时判定与离线重算",
+      "owner": "评测",
+      "doc": "docs/novel.md",
+      "heading": "10. 评测器当前口径（`novel_app/eval.py`，`VERIFIER_VERSION=5`）",
+      "tags": [
+        "eval",
+        "run_case",
+        "timeout",
+        "error",
+        "CONTENT_REFUSED",
+        "retryState",
+        "lastTurnError",
+        "评测",
+        "超时",
+        "错误",
+        "VERIFIER_VERSION"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/eval.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_eval_case_contracts.py",
+        "tests/test_novel_eval.py"
+      ]
+    },
+    {
+      "id": "NOVEL-API",
+      "title": "小说 HTTP API 端点、上传上限与错误信封",
+      "owner": "书友域",
+      "doc": "docs/novel.md",
+      "heading": "6. HTTP API（`novel_app/http.py`）",
+      "tags": [
+        "API",
+        "HTTP",
+        "novel",
+        "/api/novel",
+        "upload",
+        "422",
+        "413",
+        "错误信封",
+        "import",
+        "books",
+        "search"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/http.py",
+        "src/bookfriend/novel_app/errors.py",
+        "src/bookfriend/novel_app/feature.py"
+      ],
+      "tests": [
+        "tests/test_novel_api.py",
+        "tests/test_novel_reading.py"
+      ]
+    },
+    {
+      "id": "NOVEL-BACKUP",
+      "title": "备份/恢复归档 schema 与安全校验",
+      "owner": "运维",
+      "doc": "docs/harness-standards.md",
+      "heading": "8. 书友域数字与协议常量",
+      "tags": [
+        "backup",
+        "restore",
+        "备份",
+        "恢复",
+        "归档",
+        "zip",
+        "manifest",
+        "schemaVersion",
+        "校验",
+        "回滚",
+        "CLI"
+      ],
+      "code": [
+        "src/bookfriend/backup.py"
+      ],
+      "tests": [
+        "tests/test_backup.py",
+        "tests/acceptance/test_backup_restore_contracts.py"
+      ]
+    },
+    {
+      "id": "LOCAL-SECURITY",
+      "title": "本地安全边界（loopback/Host/Origin/body limit）与统一错误信封",
+      "owner": "本地运行时",
+      "doc": "docs/architecture.md",
+      "heading": "5. 本地运行时与 HTTP/SSE（`local/`）",
+      "tags": [
+        "security",
+        "loopback",
+        "Host",
+        "Origin",
+        "Sec-Fetch-Site",
+        "body limit",
+        "错误信封",
+        "error envelope",
+        "HOST_NOT_ALLOWED",
+        "CROSS_SITE_BLOCKED",
+        "REQUEST_TOO_LARGE",
+        "SSE_OVERFLOW"
+      ],
+      "code": [
+        "src/bookfriend/local/server.py",
+        "src/bookfriend/local/errors.py",
+        "src/bookfriend/local/config.py"
+      ],
+      "tests": [
+        "tests/test_local_security.py",
+        "tests/test_local_errors_parity.py",
+        "tests/test_novel_api.py"
+      ]
+    },
+    {
+      "id": "UI-APPROVAL",
+      "title": "审批拒绝安静态、已停止与普通错误区分（ToolCard/导出）",
+      "owner": "前端",
+      "doc": "frontend/README.md",
+      "heading": "已知边界",
+      "tags": [
+        "approval",
+        "APPROVAL_REJECTED",
+        "已拒绝",
+        "审批",
+        "拒绝",
+        "安静态",
+        "TOOL_ABORTED",
+        "已停止",
+        "tool-rejected",
+        "ToolCard",
+        "导出"
+      ],
+      "code": [
+        "frontend/src/components/tool/ToolCard.tsx",
+        "frontend/src/components/tool/ToolViews.tsx",
+        "frontend/src/lib/toolPresentation.ts",
+        "frontend/src/lib/errorGuidance.ts",
+        "frontend/src/features/thread/sessionExport.ts"
+      ],
+      "tests": [
+        "frontend/tests/features/ToolCard.test.tsx",
+        "frontend/tests/components/tool/ToolViews.test.tsx",
+        "frontend/tests/lib/sessionExport.test.ts",
+        "frontend/e2e/interaction.spec.ts"
+      ]
+    },
+    {
+      "id": "UI-EXPORT",
+      "title": "会话导出：Markdown 隐藏内部来源/拒绝安静态，JSON 保留协议",
+      "owner": "前端",
+      "doc": "frontend/README.md",
+      "heading": "书友产品壳（`features/novel/`）",
+      "tags": [
+        "export",
+        "导出",
+        "Markdown",
+        "JSON",
+        "tool-jobs",
+        "internal-source",
+        "APPROVAL_REJECTED",
+        "导出会话",
+        "历史加载",
+        "WorkspaceExport",
+        "协议码"
+      ],
+      "code": [
+        "frontend/src/features/thread/sessionExport.ts",
+        "frontend/src/features/workspace/Workspace.tsx",
+        "frontend/src/features/sessions/Topbar.tsx",
+        "frontend/src/lib/citations.ts",
+        "frontend/src/lib/markdown.ts"
+      ],
+      "tests": [
+        "frontend/tests/lib/sessionExport.test.ts",
+        "frontend/tests/features/WorkspaceExport.test.tsx",
+        "frontend/e2e/integrity.spec.ts",
+        "frontend/e2e/interaction.spec.ts"
+      ]
+    },
+    {
+      "id": "UI-BOOKSHELF",
+      "title": "书架坏书 errors 非阻塞警告与上传入口保留",
+      "owner": "前端",
+      "doc": "docs/novel.md",
+      "heading": "5. `NovelLibrary` 与 CLI",
+      "tags": [
+        "坏书",
+        "bookshelf",
+        "书架",
+        "errors",
+        "警告",
+        "非阻塞",
+        "bad book",
+        "BOOK_CORRUPT",
+        "上传入口",
+        "list_books",
+        "消毒"
+      ],
+      "code": [
+        "frontend/src/features/novel/BookshelfPage.tsx",
+        "frontend/src/features/novel/NovelApp.tsx",
+        "frontend/src/api/novel.ts",
+        "frontend/src/features/novel/novelUtils.ts",
+        "src/bookfriend/novel/service.py"
+      ],
+      "tests": [
+        "frontend/tests/features/NovelApp.test.tsx",
+        "frontend/tests/features/NovelImport.test.tsx",
+        "frontend/e2e/integrity.spec.ts",
+        "tests/test_novel_data_safety.py"
+      ]
+    },
+    {
+      "id": "UI-CITATION",
+      "title": "引用来源卡、原文懒加载与 cite 协议降级",
+      "owner": "前端",
+      "doc": "docs/novel.md",
+      "heading": "7. 会话绑定与 Agent 工具（`novel_app/policy.py`、`domain.py`）",
+      "tags": [
+        "citation",
+        "cite:",
+        "引用",
+        "来源卡",
+        "原文懒加载",
+        "Popover",
+        "引用出处无法定位",
+        "NovelCitation",
+        "stripCitationLinks",
+        "键盘"
+      ],
+      "code": [
+        "frontend/src/features/novel/NovelCitation.tsx",
+        "frontend/src/components/markdown/CitationLink.tsx",
+        "frontend/src/components/markdown/CitationContext.tsx",
+        "frontend/src/components/markdown/Markdown.tsx",
+        "frontend/src/lib/citations.ts",
+        "frontend/src/lib/markdown.ts",
+        "frontend/src/features/thread/MessageItem.tsx"
+      ],
+      "tests": [
+        "frontend/tests/features/NovelCitation.test.tsx",
+        "frontend/tests/components/Markdown.test.tsx",
+        "frontend/tests/lib/citations.test.ts",
+        "frontend/e2e/novel-reading.spec.ts"
+      ]
+    },
+    {
+      "id": "UI-SSE",
+      "title": "前端 SSE 重连：overflow 短延迟、closed 手动、onerror 指数退避",
+      "owner": "前端",
+      "doc": "frontend/README.md",
+      "heading": "线程控制器与 SSE 协议（`features/thread/`）",
+      "tags": [
+        "SSE",
+        "SSE_OVERFLOW",
+        "overflow",
+        "closed",
+        "onerror",
+        "reconnect",
+        "重连",
+        "EventSource",
+        "退避",
+        "snapshot",
+        "streamSeq",
+        "断线"
+      ],
+      "code": [
+        "frontend/src/features/thread/useThread.ts",
+        "frontend/src/features/thread/stream.ts",
+        "frontend/src/features/thread/threadReducer.ts",
+        "frontend/src/lib/constants.ts"
+      ],
+      "tests": [
+        "frontend/tests/features/ThreadConnection.test.tsx",
+        "frontend/tests/lib/stream.test.ts",
+        "frontend/tests/lib/threadReducer.test.ts"
+      ]
+    },
+    {
+      "id": "UI-TESTING",
+      "title": "前端测试命令、覆盖率 provider 与无阈值口径",
+      "owner": "前端",
+      "doc": "frontend/README.md",
+      "heading": "快速开始",
+      "tags": [
+        "frontend",
+        "测试策略",
+        "Vitest",
+        "Playwright",
+        "coverage",
+        "覆盖率",
+        "test:coverage",
+        "无阈值",
+        "@vitest/coverage-v8",
+        "E2E",
+        "fixture"
+      ],
+      "code": [
+        "frontend/vite.config.ts",
+        "frontend/package.json",
+        ".github/workflows/python-ci.yml",
+        "frontend/tests/**/*.test.ts",
+        "frontend/tests/**/*.test.tsx",
+        "frontend/e2e/**/*.spec.ts"
+      ],
+      "tests": [
+        "frontend/tests/features/ThreadConnection.test.tsx",
+        "frontend/tests/features/WorkspaceExport.test.tsx",
+        "frontend/e2e/integrity.spec.ts"
+      ]
+    },
+    {
+      "id": "STD-NUMBERS",
+      "title": "标准数字登记与新增数字准入（S1–S8）",
+      "owner": "标准",
+      "doc": "docs/harness-standards.md",
+      "heading": "10. 新增数字准入（S1–S8）",
+      "tags": [
+        "standards",
+        "numbers",
+        "数字登记",
+        "新增数字",
+        "S1–S8",
+        "standards.py",
+        "config.py",
+        "默认值",
+        "魔数",
+        "core"
+      ],
+      "code": [
+        "src/bookfriend/harness/standards.py",
+        "src/bookfriend/local/config.py",
+        "frontend/src/lib/constants.ts"
+      ],
+      "tests": [
+        "tests/test_standards_config.py",
+        "tests/test_novel_search_cache.py",
+        "tests/test_compaction_invariants.py"
+      ]
+    },
+    {
+      "id": "KNOWLEDGE-INDEX",
+      "title": "项目认知产物、索引模型与零依赖边界",
+      "owner": "项目认知",
+      "doc": "docs/project/README.md",
+      "heading": "3. 产物与数据模型",
+      "tags": [
+        "project knowledge",
+        "knowledge",
+        "索引",
+        "index.json",
+        "generated",
+        "repo-map",
+        "manifest",
+        "静态事实层",
+        "认知",
+        "project_knowledge",
+        "产物",
+        "零依赖"
+      ],
+      "code": [
+        "tools/project_knowledge/**",
+        ".github/workflows/python-ci.yml",
+        "AGENTS.md",
+        "docs/project/README.md"
+      ],
+      "tests": [
+        "tests/acceptance/test_project_knowledge_contracts.py"
+      ]
+    },
+    {
+      "id": "KNOWLEDGE-UPDATE",
+      "title": "每次编码后同步契约/决策/测试/验证并运行 update/check",
+      "owner": "项目认知",
+      "doc": "docs/project/README.md",
+      "heading": "6. 更新纪律：每次编码之后",
+      "tags": [
+        "knowledge",
+        "update",
+        "check",
+        "更新纪律",
+        "CI",
+        "knowledge job",
+        "generated",
+        "freshness",
+        "认知资产",
+        "project_knowledge",
+        "生成物",
+        "索引",
+        "地图",
+        "manifest",
+        "门禁",
+        "验证快照",
+        "core"
+      ],
+      "code": [
+        "tools/project_knowledge/**",
+        ".github/workflows/python-ci.yml",
+        "AGENTS.md",
+        "docs/project/README.md",
+        "docs/project/contracts.json",
+        "docs/project/decisions.json",
+        "docs/project/benchmark-cases.json",
+        "docs/verification.md"
+      ],
+      "tests": [
+        "tests/acceptance/test_project_knowledge_contracts.py"
+      ]
+    }
+  ]
+}

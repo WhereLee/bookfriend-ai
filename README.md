@@ -7,7 +7,7 @@
 - **记忆系统尚未实现**：旧 v2 记忆系统已从仓库移除（无 `harness/memory`、`novel_app/memory`、memory API/工具/前端入口/配置模板）；[docs/memory-system-design.md](docs/memory-system-design.md) 只是未定稿讨论记录，定稿前不实现。
 - 旧 M2 阅读器/overlay/`?view=novel`、调研模式、链式编排、分组 handoff 已删除；历史查 git。无 `bookId` 的旧会话保留为只读“旧会话”，有 `bookId` 的旧会话可用裸 `#<sessionId>` 定位。
 
-**文档地图**：[产品概念](docs/设计概念.md) · [架构与工程地图](docs/architecture.md) · [书友域契约](docs/novel.md) · [数字与策略标准](docs/harness-standards.md) · [最近验证快照](docs/verification.md) · [记忆系统讨论记录（未实现）](docs/memory-system-design.md) · [前端开发说明](frontend/README.md) · [开发指南/AGENTS](AGENTS.md)
+**文档地图**：[产品概念](docs/设计概念.md) · [架构与工程地图](docs/architecture.md) · [书友域契约](docs/novel.md) · [数字与策略标准](docs/harness-standards.md) · [最近验证快照](docs/verification.md) · [项目认知系统](docs/project/README.md)（[自动生成地图](docs/project/generated/repo-map.md)） · [记忆系统讨论记录（未实现）](docs/memory-system-design.md) · [前端开发说明](frontend/README.md) · [开发指南/AGENTS](AGENTS.md)
 
 ## 快速开始
 
@@ -49,8 +49,10 @@ pnpm build        # 重新生成 ../src/bookfriend/local/web/；产物须与源�
 ```bash
 python -m pytest tests -q
 python -m coverage run -m pytest tests -q && python -m coverage report
-ruff check src/bookfriend tests
-python -m compileall -q src tests
+ruff check src/bookfriend tests tools
+python -m compileall -q src/bookfriend tests tools
+python -m tools.project_knowledge update    # 代码/测试/契约/决策改动后：刷新 docs/project/generated 并校验
+python -m tools.project_knowledge check     # 只读校验：注册表/锚点/链接/生成物新鲜度/基准（CI knowledge job 同命令）
 
 cd frontend
 pnpm lint && pnpm typecheck && pnpm test:coverage && pnpm format:check && pnpm build
@@ -60,7 +62,8 @@ pnpm e2e        # 默认系统 Chrome；PLAYWRIGHT_BROWSER=firefox|webkit|chromi
 - 自动测试使用 scripted/fake adapter、本机回环假 provider 或 `frontend/e2e/fixture_server.py`，**不调用真实付费 LLM、不访问外网**；真实模型/浏览器验收需本地 `.env` 手工执行，结果记录在 [docs/verification.md](docs/verification.md)（不记录密钥）。
 - 最近一次测试/构建规模与结果只维护在 [docs/verification.md](docs/verification.md) §0；修改测试/构建后更新该文件，其他文档不重复硬编码计数。
 - 测试分层与独立出题规则见 [AGENTS.md](AGENTS.md)「测试纪律」；自动测试不替代 docs/verification 中登记的契约验收。
-- CI：`.github/workflows/python-ci.yml` 的 `backend`（Ubuntu 3.12；ruff、覆盖率门禁 `fail_under=70`、compileall）、`backend-windows`（Windows + Python 3.13；ruff/pytest/compileall）、`frontend`（lint/typecheck/test:coverage/format:check/build + `git diff --exit-code -- ../src/bookfriend/local/web` 产物新鲜度检查）、`e2e`（Chromium + 报告/结果始终上传）。前端覆盖率使用 `@vitest/coverage-v8`（text 摘要、无阈值门禁），最近基线只记在 [docs/verification.md](docs/verification.md) §0。
+- **认知资产必须随代码更新**：每次改动代码、测试、契约、决策或影响索引的配置后，按 [docs/project/README.md](docs/project/README.md) §6 同步相关契约/决策/测试/验证快照，并运行 `python -m tools.project_knowledge update` 与 `check`；`docs/project/generated/` 是生成物，不手改。红绿验收与影响面可用 `impact --changed`、`context --task`、`benchmark` 查询。
+- CI：`.github/workflows/python-ci.yml` 的 `backend`（Ubuntu 3.12；ruff、覆盖率门禁 `fail_under=70`、compileall）、`backend-windows`（Windows + Python 3.13；ruff/pytest/compileall）、`knowledge`（Ubuntu 3.12；`python -m tools.project_knowledge check` 认知漂移门禁）、`frontend`（lint/typecheck/test:coverage/format:check/build + `git diff --exit-code -- ../src/bookfriend/local/web` 产物新鲜度检查）、`e2e`（Chromium + 报告/结果始终上传）。前端覆盖率使用 `@vitest/coverage-v8`（text 摘要、无阈值门禁），最近基线只记在 [docs/verification.md](docs/verification.md) §0。
 
 ## 手工评测与运维
 

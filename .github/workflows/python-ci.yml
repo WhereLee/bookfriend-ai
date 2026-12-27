@@ -22,13 +22,13 @@ jobs:
       - name: Install
         run: pip install -e ".[dev]"
       - name: Ruff
-        run: ruff check src/bookfriend tests
+        run: ruff check src/bookfriend tests tools
       - name: Pytest with coverage
         run: python -m coverage run -m pytest -q
       - name: Coverage gate
         run: python -m coverage report --sort=cover
       - name: Compile
-        run: python -m compileall -q src/bookfriend tests
+        run: python -m compileall -q src/bookfriend tests tools
 
   backend-windows:
     runs-on: windows-latest
@@ -40,11 +40,21 @@ jobs:
       - name: Install
         run: pip install -e ".[dev]"
       - name: Ruff
-        run: ruff check src/bookfriend tests
+        run: ruff check src/bookfriend tests tools
       - name: Pytest
         run: python -m pytest -q
       - name: Compile
-        run: python -m compileall -q src/bookfriend tests
+        run: python -m compileall -q src/bookfriend tests tools
+
+  knowledge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Project knowledge drift gate
+        run: python -m tools.project_knowledge check
 
   frontend:
     runs-on: ubuntu-latest

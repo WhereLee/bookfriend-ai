@@ -146,6 +146,7 @@ frontend/
 - 改主题/token：检查深浅两套主题、代码块、工具卡、审批卡与 axe 扫描；不要引入远程字体/CDN。
 - 改思考过程/流式 reasoning：`live` 的 `reasoning` 累积到 `liveReasoning`，`liveText` 只收 `text`；`clearLive`/非 running 必须同时清空两者；`refresh` 对称处理；`StreamingMessage`/`ReasoningBlock` 展开/折叠状态与 `Thread` 的 `streamVersion` 同步；补 reducer/Thread 测试并跑 E2E。
 - 改前端后命令：`pnpm format && pnpm lint && pnpm typecheck && pnpm test:coverage && pnpm build && pnpm e2e`，确认 `git diff` 中 `src/bookfriend/local/web/` 已同步。覆盖率 provider/脚本/CI 已接入（`@vitest/coverage-v8`，text 摘要、无阈值；最近基线见 `docs/verification.md`）。
+- 项目认知：在前端源码/测试改动后，除上述命令外，在仓库根运行 `python -m tools.project_knowledge update` 与 `python -m tools.project_knowledge check`，同步 `docs/project/contracts.json`/`decisions.json` 中受影响契约、决策与测试锚点；前端符号/导入/测试映射由纯 Python 静态提取（词法级，非 TS 类型检查器），边界见 [docs/project/README.md](../docs/project/README.md)。
 
 ## 已知边界
 

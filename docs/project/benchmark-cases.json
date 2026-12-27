@@ -1,0 +1,187 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "id": "BENCH-EVAL-ERROR",
+      "task": "评测器的 run_case 把模型/适配器错误回合误报成 timeout；修复后这类回合应返回 status=error 且 error 含 code 与 message，CONTENT_REFUSED 自动重试进行中不能提前结束，只有真正挂起、无输出且无 lastTurnError 才判 timeout。",
+      "expect": {
+        "contracts": [
+          "NOVEL-EVAL"
+        ],
+        "decisions": [
+          "DEC-004"
+        ],
+        "files": [
+          "src/bookfriend/novel_app/eval.py"
+        ],
+        "tests": [
+          "tests/acceptance/test_eval_case_contracts.py"
+        ]
+      }
+    },
+    {
+      "id": "BENCH-NOVEL-JUNCTION",
+      "task": "真实 junction 测试暴露书库路径包含漏洞：书内章节目录或元数据文件指向数据目录外时仍被读取；需要按越界位置返回 STORAGE_ERROR、INVALID_BOOK_ID 或 BOOK_CORRUPT，list_books 把坏书归入 errors 且不跟随链接，清理时保留链接 artifact。",
+      "expect": {
+        "contracts": [
+          "NOVEL-PATHS"
+        ],
+        "decisions": [
+          "DEC-005"
+        ],
+        "files": [
+          "src/bookfriend/novel/store.py",
+          "src/bookfriend/novel/search.py"
+        ],
+        "tests": [
+          "tests/acceptance/test_novel_link_escape_contracts.py"
+        ]
+      }
+    },
+    {
+      "id": "BENCH-SSE-RECONNECT",
+      "task": "修复前端 SSE 重连：收到 SSE_OVERFLOW 时警告并短延迟自动重连，用新 snapshot 恢复视图且旧帧不污染；closed 停止自动重连并显示可手动重新连接；onerror 按 1s 到 8s 指数退避重连。",
+      "expect": {
+        "contracts": [
+          "UI-SSE"
+        ],
+        "decisions": [
+          "DEC-011"
+        ],
+        "files": [
+          "frontend/src/features/thread/useThread.ts",
+          "frontend/src/features/thread/threadReducer.ts",
+          "frontend/src/features/thread/stream.ts"
+        ],
+        "tests": [
+          "frontend/tests/features/ThreadConnection.test.tsx"
+        ]
+      }
+    },
+    {
+      "id": "BENCH-APPROVAL-QUIET",
+      "task": "审批拒绝 APPROVAL_REJECTED 应是安静“已拒绝”而非红色失败：ToolCard 默认折叠、展开只显示中文未执行说明且不暴露内部码，Markdown 导出同样显示已拒绝，原始 JSON 导出保留协议码；TOOL_ABORTED 在 Markdown 导出仍按失败显示。",
+      "expect": {
+        "contracts": [
+          "UI-APPROVAL",
+          "UI-EXPORT"
+        ],
+        "decisions": [
+          "DEC-003"
+        ],
+        "files": [
+          "frontend/src/components/tool/ToolCard.tsx",
+          "frontend/src/lib/toolPresentation.ts",
+          "frontend/src/features/thread/sessionExport.ts"
+        ],
+        "tests": [
+          "frontend/tests/features/ToolCard.test.tsx",
+          "frontend/tests/lib/sessionExport.test.ts"
+        ]
+      }
+    },
+    {
+      "id": "BENCH-COMPACT-RESUME",
+      "task": "手动压缩 compact 成功后只写一次 checkpoint 并让后续对话继续；同时明确 resume 的 HTTP 契约：缺失会话返回 404 SESSION_NOT_FOUND、无待恢复输入返回 200 resumed=false、运行中返回 409 AGENT_BUSY 且不破坏运行，空闲有 pending 时 submit 返回 PENDING_INPUTS，不能自动续跑。",
+      "expect": {
+        "contracts": [
+          "HARNESS-COMPACT",
+          "HARNESS-RESUME"
+        ],
+        "decisions": [
+          "DEC-012"
+        ],
+        "files": [
+          "src/bookfriend/local/runtime.py",
+          "src/bookfriend/local/runtime_support.py",
+          "src/bookfriend/local/server.py"
+        ],
+        "tests": [
+          "tests/acceptance/test_http_compact_resume_contracts.py"
+        ]
+      }
+    },
+    {
+      "id": "BENCH-BOOKSHELF-BADBOOK",
+      "task": "书架遇到坏书时不能整体加载失败：后端 list_books 跳过坏书并放进 errors，前端在书架顶部显示 role=status 的非阻塞警告（标题、数量与消毒后的 message），全部坏书时仍保留上传入口，正常书可打开和移除，且不泄露路径或 JSON。",
+      "expect": {
+        "contracts": [
+          "UI-BOOKSHELF"
+        ],
+        "decisions": [
+          "DEC-013"
+        ],
+        "files": [
+          "frontend/src/features/novel/BookshelfPage.tsx",
+          "frontend/src/features/novel/NovelApp.tsx"
+        ],
+        "tests": [
+          "frontend/tests/features/NovelApp.test.tsx",
+          "frontend/e2e/integrity.spec.ts"
+        ]
+      }
+    },
+    {
+      "id": "BENCH-SEARCH-CACHE",
+      "task": "搜索查询缓存需要上限：默认最多 8 条查询、单查询最多缓存 100_000 个匹配行号，超出条目按 LRU 淘汰并把命中提为最近；超过单查询匹配上限的结果不入查询缓存但仍复用行缓存，翻页结果仍正确，章节文件变化后缓存失效并保留 BOOK_CORRUPT 校验。",
+      "expect": {
+        "contracts": [
+          "NOVEL-SEARCH-CACHE"
+        ],
+        "decisions": [
+          "DEC-014"
+        ],
+        "files": [
+          "src/bookfriend/novel/cache.py",
+          "src/bookfriend/novel/search.py"
+        ],
+        "tests": [
+          "tests/acceptance/test_search_query_cache_contracts.py"
+        ]
+      }
+    },
+    {
+      "id": "BENCH-KNOWLEDGE-UPDATE",
+      "task": "改动代码或契约后必须同步更新契约、决策、测试与验证快照，并运行 project knowledge 的 update 重建生成物、check 校验；CI 的 knowledge 门禁只跑 check，生成的索引、地图与 manifest 不允许手改。",
+      "expect": {
+        "contracts": [
+          "KNOWLEDGE-UPDATE"
+        ],
+        "decisions": [
+          "DEC-008"
+        ],
+        "files": [
+          "docs/project/contracts.json",
+          "AGENTS.md",
+          "docs/project/README.md"
+        ],
+        "tests": [
+          "tests/acceptance/test_project_knowledge_contracts.py"
+        ]
+      }
+    },
+    {
+      "id": "BENCH-INTERNAL-TOOLJOBS",
+      "task": "tool-jobs 通知被当成真实用户消息显示在线程和 Markdown 导出中，还会污染会话标题；9 类内部用户来源应统一隐藏（前端隐藏集合含 tool-jobs），人类与助手消息保留，原始 JSON 导出仍保留协议字段。",
+      "expect": {
+        "contracts": [
+          "HARNESS-SOURCES",
+          "UI-EXPORT"
+        ],
+        "decisions": [
+          "DEC-002"
+        ],
+        "files": [
+          "src/bookfriend/harness/session/events.py",
+          "frontend/src/lib/messages.ts",
+          "frontend/src/features/thread/sessionExport.ts"
+        ],
+        "tests": [
+          "tests/acceptance/test_message_source_classification.py",
+          "frontend/tests/lib/helpers.test.tsx",
+          "frontend/e2e/integrity.spec.ts"
+        ]
+      }
+    }
+  ]
+}

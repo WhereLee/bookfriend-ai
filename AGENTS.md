@@ -14,6 +14,7 @@
 | 书友域：导入/章节/规则/CLI/HTTP/工具 | [docs/novel.md](docs/novel.md) |
 | 前端协议、组件结构、样式、测试 | [frontend/README.md](frontend/README.md) |
 | 最新验证、测试地图、已知边界 | [docs/verification.md](docs/verification.md) §0 |
+| 项目认知、契约/决策账本、影响分析与更新纪律 | [docs/project/README.md](docs/project/README.md)（生成地图：[docs/project/generated/repo-map.md](docs/project/generated/repo-map.md)） |
 | 记忆系统（仅未定稿讨论记录，未实现） | [docs/memory-system-design.md](docs/memory-system-design.md) |
 | 产品概念基线 | [docs/设计概念.md](docs/设计概念.md) |
 | harness 子目录局部规则 | [src/bookfriend/harness/AGENTS.md](src/bookfriend/harness/AGENTS.md) |
@@ -63,8 +64,9 @@
 1. 先定位入口、调用链、相邻测试与 owner 文档；不要凭旧报告猜代码。改前记录工作区基线；有歧义先问。
 2. 先写/改最小复现或验收测试（见测试纪律），再改行为；不弱化测试换绿。
 3. 改完按“测试分层”跑检查；前端改动 `pnpm build` 同步产物；契约/数字变化同步 owner 文档；测试/构建计数与最近验证只回填 `docs/verification.md` §0（写明树状态/日期）。
-4. 每次编码修改（含运行时配置）结束前按“本地服务收尾”重启；纯文档/测试改动不强制重启（但会影响下次启动加载的指令，需在交付中说明）。
-5. 不修改未授权范围；不新增运行时依赖；不动 `main`/其他分支/生产；不提交 `.env`/密钥/`data/`/日志/临时报告；除用户明确要求不 commit/push。
+4. **每次编码之后必须同步认知资产**：行为/契约/决策/测试变化 → 更新对应 owner 文档、`docs/project/contracts.json`、`docs/project/decisions.json`、验收/回归测试与 `docs/verification.md`；随后运行 `python -m tools.project_knowledge update`（重建生成物并全量校验）与 `check`。`docs/project/generated/` 禁止手改；`impact --changed`/`context --task` 可定位受影响契约、决策与测试。细节与边界见 [docs/project/README.md](docs/project/README.md) §6。
+5. 每次编码修改（含运行时配置）结束前按“本地服务收尾”重启；纯文档/测试/开发工具改动不强制重启（但会影响下次启动加载的指令，需在交付中说明）。
+6. 不修改未授权范围；不新增运行时依赖；不动 `main`/其他分支/生产；不提交 `.env`/密钥/`data/`/日志/临时报告；除用户明确要求不 commit/push。
 
 ## 常用命令
 
@@ -72,8 +74,12 @@
 
 ```bash
 python -m pytest tests -q
-ruff check src/bookfriend tests
-python -m compileall -q src tests
+ruff check src/bookfriend tests tools
+python -m compileall -q src/bookfriend tests tools
+# 项目认知（每次编码/测试/契约/决策改动后）
+python -m tools.project_knowledge update
+python -m tools.project_knowledge check
+python -m tools.project_knowledge context --task "<当前任务>" --output <仓库外路径>
 # 前端（cd frontend）
 pnpm lint && pnpm typecheck && pnpm test:coverage && pnpm format:check && pnpm build
 pnpm e2e   # 默认系统 Chrome；PLAYWRIGHT_BROWSER=firefox|webkit|chromium；CI 用 PLAYWRIGHT_CHANNEL=chromium
