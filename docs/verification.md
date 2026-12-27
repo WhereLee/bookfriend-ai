@@ -2,7 +2,7 @@
 
 本文只记录**最近一次已完成的验证快照、测试地图与当前已知边界**。历史逐轮报告、旧测试计数与已删除的评测计划不再保留在文档树（需要查 git 历史）。测试/构建计数只在本文件维护，其他文档只链接此处。
 
-## 0. 当前快照：R2 环境清理 + 验收缺口补齐 + 覆盖率 provider（2026-12-27，`feat/local-single-user` @ `bc68f90` + 本轮改动）
+## 0. 当前快照：R2 环境清理 + 验收缺口补齐 + 覆盖率 provider（2026-12-27，`feat/local-single-user` @ `aa5b41d`，基线 `bc68f90`）
 
 本轮在上一轮（A 配置拆分、非人类消息/前端四处修复）未提交工作树上，按用户“三个都做”继续收口：① 清理本机旧环境残留 ② 补齐 §4 登记的验收缺口（并修复验收新发现的生产缺陷）③ 提交并推 `origin/feat/local-single-user`、盯 CI。测试由 verify-backend/verify-frontend 独立编写与最终验证；生产缺陷由 backend-fix/backend-fix-path 修复；覆盖率 provider 由 frontend-fix 接入；Lead 负责裁决、审阅、独立复核、文档、服务重启与提交。
 
@@ -24,8 +24,8 @@
   - **Playwright E2E 全套**：`pnpm e2e` → **10 passed / 0 failed，6 spec**（verify 49.23s/Playwright 47.4s；Lead 46.8s）：`integrity.spec.ts` 2、`interaction.spec.ts` 3、`novel-reading.spec.ts` 1、`quality.spec.ts` 1（含 12 次 axe 稳态）、`shell.spec.ts` 2、`tool-progress.spec.ts` 1；每轮 axe 17 次（quality 12 + shell 4 + novel-reading 1），serious/critical=0；默认系统 Chrome。
   - **构建产物**：本轮未改生产前端源码；frontend-fix 重跑 `pnpm build` 产物内容/hash 不变（mtime 11:22:45）：`src/bookfriend/local/web/index.html` 1,287 B（sha256 前缀 `776574DB53C2D570`）指向 `assets/index-DKriwWFy.js` **923,956 B**（`2A263CB8ECFBE739`）与 `assets/index-DlOrYaLA.css` **54,074 B**（`39FF322BA5D32E8B`）；旧资产已删除（属上一轮未提交改动，故当前 `git diff` 对 HEAD 仍显示上一轮产物替换；本轮无新增差异）。
   - **本地服务**：按收尾约束停止旧进程（launcher 30456/listener 24044）并重启最终代码与清理后的 `.env`：launcher PID **28876** → 监听 PID **12504**，`127.0.0.1:8000`；`GET /api/health` → **200 `ok:true`**（provider `mimo`、model `mimo-v2.6-flash`、modelConfigured=true、`instructions.files=[]`、`chars=0`）；`GET /` → **200** 且引用 `index-DKriwWFy.js`。日志 `logs/server.out.log` / `logs/server.err.log`（忽略不提交）。
-  - **提交状态**：本轮改动由 Lead 提交并推 `origin/feat/local-single-user`（只当前分支；不含 `.env`/`data/`/日志/临时产物）；远端 CI 结果以推送后 GitHub Actions 为准（见 §5 与交付记录）。
-- **未跑/未验证**：真实付费模型对话/评测、真实浏览器手工验收、Firefox/WebKit/移动设备/多视口/`prefers-color-scheme` 初始浅色；本机 Windows 未实跑 POSIX 文件 symlink/`fcntl.flock` 分支（由 Linux CI 覆盖，见 §4）。
+  - **提交与 CI**：本轮改动已由 Lead 提交为 `aa5b41d`（`feat: 收口本地书友验收缺口并修复评测与路径越界`）并推送 `origin/feat/local-single-user`（远端 HEAD 与本地一致；只推当前分支；不含 `.env`/`data/`/日志/临时产物）。GitHub Actions `python-ci` run [52053947953](https://github.com/WhereLee/bookfriend-ai/actions/runs/52053947953) 在该提交上 **四项全绿**：`backend`（Ubuntu 3.12 + coverage 门禁）、`backend-windows`（Windows 3.13）、`frontend`（lint/typecheck/`test:coverage`/format:check/build 产物检查）、`e2e`（Chromium）均 completed/success；Linux 侧实际覆盖 POSIX file symlink/`fcntl.flock` 分支与 Chromium E2E。本文件随后的纯文档提交会再次触发同 workflow。
+- **未跑/未验证**：真实付费模型对话/评测、真实浏览器手工验收、Firefox/WebKit/移动设备/多视口/`prefers-color-scheme` 初始浅色；本机 Windows 未实跑 POSIX 分支，但已由上述 Linux CI 覆盖（见 §4）。
 
 ## 1. 历史与归档
 
@@ -89,7 +89,7 @@
 - **本轮已补缺口（不再列为已知缺口）**：HTTP compact 成功/续聊与 resume 错误边界；备份损坏 manifest/缺项/清单不一致分支；评测错误/超时与 `CONTENT_REFUSED` 重试耗尽；跨进程共享读/独占写互斥；真实 junction/符号链接越界；查询缓存上限；坏书警告与 tool-jobs 隐藏 E2E；SSE_OVERFLOW/closed/onerror 重连；loadEarlier/导出失败 toast；NovelCitation 失败/空结果；前端覆盖率 provider。
 - **仍存边界/设计取舍**：
   - **路径安全范围**：`data_dir` 自身可为符号链接/junction（以其 resolve 为根）；`novel`/`novel/library` 越界、`<book_id>` 链接越界、书内 `book.json`/`chapters`/章文件链接越界、规则文件越界均拒绝（错误码矩阵见 §0 与 [novel.md](novel.md) §1）。`cleanup_library` 对**链接 artifact** 选择报 `STORAGE_ERROR` 并**保留链接**（不自动移除/不追目标）；真实 artifact 内嵌链接只移除链接本身。校验后路径被外部进程瞬间替换的 TOCTOU 不在本轮威胁模型内；未做文件级 ACL/权限隔离。
-  - **POSIX 分支本机未实跑**：本机 Windows 无法以 `os.symlink` 创建 file symlink（WinError 1314），Windows 以 junction 覆盖同一拒绝断言；POSIX 文件 symlink、`fcntl.flock` 路径及 Linux 测试环境由推送后的 Linux CI 覆盖（CI 结果见交付记录；本地未实跑）。
+  - **POSIX 分支本机未实跑**：本机 Windows 无法以 `os.symlink` 创建 file symlink（WinError 1314），Windows 以 junction 覆盖同一拒绝断言；POSIX 文件 symlink、`fcntl.flock` 路径及 Chromium E2E 已由 `aa5b41d` 的 Linux CI（run 52053947953）实际通过覆盖；本地未实跑。
   - **评测**：`run_case` 模型/适配器错误现返回 `status="error"` 且 error 含 code/message；`CONTENT_REFUSED` 自动重试期间不提前结束，耗尽后 error；仅未输出且无终止错误才 timeout。缺失书等 setup 异常经 `SessionPolicy` 映射为 `LocalError`（error 字符串 `LocalError: ...`，非字面 `NovelError:`，不要求改策略）；自动重试线程异常致 `retryState.active` 永久为真时仍按未完成→最终 timeout；真实付费模型整轮评测未跑。
   - **审批/工具/导出**：`APPROVAL_REJECTED` 仅在 ToolCard 与 Markdown 导出安静显示“已拒绝”（原始 JSON 保留协议码；`TOOL_ABORTED`/aborted 在 Markdown 导出仍按“失败”，未改设计）；真实非拒绝错误仍显示 code/message；原始 JSON 导出保留内部通知/协议字段（E2E 只断言 Markdown/UI 隐藏）；E2E 审批仍只经 fixture `save_note` 触发（真实书友 4 工具全只读）；tool-jobs E2E 依赖 fixture-only 注入路由，非生产 API；坏书 E2E 直写/清理隔离 `E2E_DATA_DIR`，不覆盖真实导入损坏文件。
   - **覆盖率**：provider `@vitest/coverage-v8@5.1.2`，仅 `text`/`text-summary`、reportsDirectory `./coverage` 不落盘、**无阈值门禁**，不生成 lcov/html；`include` 覆盖 `src/**/*.{ts,tsx}`（含未测试的 `main.tsx`/`ErrorBoundary.tsx` 与纯类型 `api/types.ts` 显示 0%）；不同轮次时序相关覆盖 ±0.1% 属正常波动；基线约 Statements 82%、Branches 75%、Functions 85%、Lines 86%。
@@ -99,7 +99,7 @@
 ## 5. CI 与复现
 
 - 自动测试不调用真实付费 LLM/外网；真实模型/真实浏览器验证需本地 `.env` 手工执行，结果写回本文件（不记录密钥）。
-- CI（`.github/workflows/python-ci.yml`）：`backend`（Ubuntu 3.12；ruff、coverage 门禁 `fail_under=70`、compileall）、`backend-windows`（Windows 3.13；ruff/pytest/compileall）、`frontend`（lint/typecheck/**test:coverage**/format:check/build + `git diff --exit-code -- ../src/bookfriend/local/web` 产物新鲜度）、`e2e`（Chromium + `PLAYWRIGHT_CHANNEL=chromium`，始终上传报告/结果）。R2 推送后远端 CI 实际结果以 GitHub Actions/交付记录为准（本地未实跑远端 CI）。
+- CI（`.github/workflows/python-ci.yml`）：`backend`（Ubuntu 3.12；ruff、coverage 门禁 `fail_under=70`、compileall）、`backend-windows`（Windows 3.13；ruff/pytest/compileall）、`frontend`（lint/typecheck/**test:coverage**/format:check/build + `git diff --exit-code -- ../src/bookfriend/local/web` 产物新鲜度）、`e2e`（Chromium + `PLAYWRIGHT_CHANNEL=chromium`，始终上传报告/结果）。R2 代码提交 `aa5b41d` 的远端 CI run [52053947953](https://github.com/WhereLee/bookfriend-ai/actions/runs/52053947953) 四项全部 success；本地等价命令亦全绿（见 §0）。
 
 ```bash
 python -m pytest tests -q
