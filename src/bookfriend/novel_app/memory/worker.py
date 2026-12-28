@@ -1,9 +1,11 @@
-"""记忆系统后台守护线程（Spec v2 §8.4）。
+"""记忆系统后台守护线程（Spec v2 §8.4 + V3 §6.4）。
 
-单后台线程按顺序执行：周期对账 `projector.reconcile_all()` → 向量补齐
-（`fetch_pending_embeddings` + `embedder.encode` + `save_embeddings`）→ 阈值或手动
-触发 `extractor.run_once(...)`。线程内异常只写 `_last_worker_error` / `_last_embed_error`
-并记日志，不让线程静默死掉；`status_snapshot()` 暴露固定四个键供 HTTP 状态查询。
+单后台线程按顺序执行：周期复习 `review_engine.run_once()`（可选，按
+`MEMORY_REVIEW_INTERVAL_S` 到期触发）→ 周期对账 `projector.reconcile_all()` →
+向量补齐（对话行与 V3 wiki 页各自的 pending → `embedder.encode` → 落库）→ 阈值或
+手动触发 `extractor.run_once(...)`。线程内异常只写 `_last_worker_error` /
+`_last_embed_error` 并记日志，不让线程静默死掉；`status_snapshot()` 暴露固定四个键
+供 HTTP 状态查询。
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ class MemoryWorker:
         embedder: Any = None,
         settings: MemorySettings | None = None,
         clock_ms: Any = None,
+        review_engine: Any = None,
     ) -> None:
         self._projector = projector
         self._extractor = extractor
@@ -43,6 +46,8 @@ class MemoryWorker:
             settings if settings is not None else getattr(extractor, "settings", None)
         )
         self._clock_ms = clock_ms
+        self._review_engine = review_engine
+        self._next_review_ms: int | None = None
         self._thread: threading.Thread | None = None
         self._start_lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -63,6 +68,8 @@ class MemoryWorker:
                 return
             self._stop_event.clear()
             self._wake_event.clear()
+            # V3 §6.4：启动后立即到期一次复习，便于长期页及时进入休眠考察。
+            self._next_review_ms = self._now_ms()
             thread = threading.Thread(
                 target=self._run,
                 name=_WORKER_THREAD_NAME,
@@ -133,6 +140,10 @@ class MemoryWorker:
         while not self._stop_event.is_set():
             try:
                 now = time.monotonic()
+                self._review_if_due()
+                if self._stop_event.is_set():
+                    break
+
                 if now >= next_reconcile_at:
                     next_reconcile_at = now + constants.MEMORY_INGEST_INTERVAL_S
                     self._projector.reconcile_all()
@@ -184,11 +195,40 @@ class MemoryWorker:
     # 各步骤
     # ------------------------------------------------------------------
 
+    def _review_if_due(self) -> None:
+        engine = self._review_engine
+        if engine is None:
+            return
+        next_review_ms = self._next_review_ms
+        if next_review_ms is not None and self._now_ms() < next_review_ms:
+            return
+        try:
+            engine.run_once()
+        except Exception as exc:
+            self._last_worker_error = (
+                f"记忆复习任务执行异常：{type(exc).__name__}"
+            )
+            log.warning(
+                "memory worker review failed: %s",
+                type(exc).__name__,
+                exc_info=True,
+            )
+        finally:
+            self._next_review_ms = self._now_ms() + int(
+                constants.MEMORY_REVIEW_INTERVAL_S * 1000
+            )
+
     def _vectorize_due(self, *, force: bool) -> None:
         if self._embedder is None:
             return
         if not force and self._now_ms() < self._embed_retry_after_ms:
             return
+        if not self._embed_pending_dialogues():
+            return
+        self._embed_pending_wiki_pages()
+
+    def _embed_pending_dialogues(self) -> bool:
+        """补齐对话行向量；发生错误时写状态与冷却并返回 False。"""
         while not self._stop_event.is_set():
             try:
                 rows = self._repo.fetch_pending_embeddings(
@@ -205,9 +245,9 @@ class MemoryWorker:
                 self._embed_retry_after_ms = self._now_ms() + int(
                     _EMBED_RETRY_COOLDOWN_S * 1000
                 )
-                return
+                return False
             if not rows:
-                return
+                return True
             texts = [text for _row_id, text in rows]
             try:
                 vectors = self._embedder.encode(texts)
@@ -222,6 +262,53 @@ class MemoryWorker:
                 self._last_embed_error = f"向量补齐失败：{type(exc).__name__}"
                 log.warning(
                     "memory worker embedding step failed: %s",
+                    type(exc).__name__,
+                )
+                self._embed_retry_after_ms = self._now_ms() + int(
+                    _EMBED_RETRY_COOLDOWN_S * 1000
+                )
+                return False
+            if not saved:
+                return True
+        return True
+
+    def _embed_pending_wiki_pages(self) -> None:
+        """补齐 V3 wiki 页向量；与对话 embedding 共用状态字段与冷却。"""
+        while not self._stop_event.is_set():
+            try:
+                rows = self._repo.fetch_pending_wiki_embeddings(
+                    limit=constants.EMBEDDING_BATCH_SIZE
+                )
+            except Exception as exc:
+                self._last_embed_error = (
+                    f"读取待向量记忆页失败：{type(exc).__name__}"
+                )
+                log.warning(
+                    "memory worker wiki embedding fetch failed: %s",
+                    type(exc).__name__,
+                )
+                self._embed_retry_after_ms = self._now_ms() + int(
+                    _EMBED_RETRY_COOLDOWN_S * 1000
+                )
+                return
+            if not rows:
+                return
+            texts = [text for _page_id, _version, text in rows]
+            try:
+                vectors = self._embedder.encode(texts)
+                if len(vectors) != len(rows):
+                    raise ValueError("embedding count mismatch")
+                items = [
+                    (page_id, version, list(vector))
+                    for (page_id, version, _text), vector in zip(rows, vectors)
+                ]
+                saved = self._repo.save_wiki_embeddings(items=items)
+            except Exception as exc:
+                self._last_embed_error = (
+                    f"记忆页向量补齐失败：{type(exc).__name__}"
+                )
+                log.warning(
+                    "memory worker wiki embedding step failed: %s",
                     type(exc).__name__,
                 )
                 self._embed_retry_after_ms = self._now_ms() + int(

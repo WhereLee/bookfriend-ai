@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import shutil
@@ -55,6 +56,10 @@ from bookfriend.local.config import (
 from bookfriend.local.runtime import LocalRuntime
 from bookfriend.local.server import LocalServer, create_app
 from bookfriend.novel_app.feature import build_novel_feature
+from bookfriend.novel_app.memory.repo import MemoryPageNotFoundError, WikiPage
+from bookfriend.novel_app.memory.review import ReviewReport
+from bookfriend.novel_app.memory.wiki_search import WikiSearchOutcome
+from types import SimpleNamespace
 
 PROVIDER = "fixture"
 MODEL = "fixture-markdown"
@@ -65,6 +70,10 @@ ERROR_TRIGGER = "请触发运行错误"
 SLOW_TRIGGER = "请慢一点"
 TOOL_TRIGGER = "保存一条笔记"
 TOOL_PROGRESS_TRIGGER = "请慢速查证原文"
+WIKI_SEARCH_TRIGGER = "请检索长期记忆"
+SAVE_MEMORY_TRIGGER = "请记住我的偏好"
+MEMORY_ADMIN_LIST_TRIGGER = "请看看你记得我什么"
+MEMORY_ADMIN_UPDATE_TRIGGER = "请改掉那条偏好"
 REASONING_TRIGGER = "请展示思考过程"
 TOOL_JOBS_NOTICE_TEXT = "E2E_TOOL_JOBS_NOTICE：后台任务已完成，此通知仅供内部上下文使用。"
 
@@ -97,6 +106,321 @@ print(greet("Local Harness"))
 """
 
 
+
+class _FakeMemoryService:
+    """E2E fixture-only memory facade backed by fixed in-memory data (no PG/ONNX)."""
+
+    def __init__(self) -> None:
+        page = WikiPage(
+            id="mem_fixture_001",
+            scope="user",
+            book_id=None,
+            title="阅读偏好",
+            summary="读武侠最看重人物动机自洽",
+            body_markdown="读武侠最看重人物前后自洽。",
+            origin="explicit",
+            status="active",
+            version=1,
+            created_at_ms=1700000000000,
+            updated_at_ms=1700000000000,
+            importance=3,
+            access_count=0,
+            last_accessed_at_ms=None,
+        )
+        self.pages: dict[str, WikiPage] = {page.id: page}
+        self.admin_history: dict[str, dict[int, tuple[str, str, str]]] = {
+            page.id: {page.version: (page.title, page.summary, page.body_markdown)}
+        }
+
+    def _record_history(self, page: WikiPage) -> None:
+        versions = self.admin_history.setdefault(page.id, {})
+        versions[page.version] = (page.title, page.summary, page.body_markdown)
+
+    def _admin_page(self, page_id: str, *, bound_book_id: str | None) -> WikiPage:
+        page = self.pages.get(page_id)
+        if page is None:
+            raise MemoryPageNotFoundError("未找到该记忆页")
+        visible = page.scope == "user" or (
+            page.scope == "book" and bound_book_id is not None and page.book_id == bound_book_id
+        )
+        if not visible:
+            raise MemoryPageNotFoundError("未找到该记忆页")
+        return page
+
+    def admin_list_pages(
+        self,
+        *,
+        bound_book_id=None,
+        scope="context",
+        status="all",
+        query=None,
+        limit=20,
+        offset=0,
+    ):
+        pages = [
+            page
+            for page in self.pages.values()
+            if page.scope == "user"
+            or (
+                page.scope == "book"
+                and bound_book_id is not None
+                and page.book_id == bound_book_id
+            )
+        ]
+        if scope == "user":
+            pages = [page for page in pages if page.scope == "user"]
+        elif scope == "book":
+            pages = [
+                page
+                for page in pages
+                if page.scope == "book" and page.book_id == bound_book_id
+            ]
+        if status != "all":
+            pages = [page for page in pages if page.status == status]
+        if query:
+            needle = query.casefold()
+            pages = [
+                page
+                for page in pages
+                if needle
+                in f"{page.title} {page.summary} {page.body_markdown}".casefold()
+            ]
+        pages.sort(key=lambda page: (-page.updated_at_ms, page.id))
+        total = len(pages)
+        return pages[offset : offset + limit], total
+
+    def admin_read_page(self, *, bound_book_id=None, page_id):
+        page = self._admin_page(page_id, bound_book_id=bound_book_id)
+        return page, [], []
+
+    def admin_update_page(
+        self,
+        *,
+        bound_book_id=None,
+        page_id,
+        base_version=None,
+        title=None,
+        summary=None,
+        body_markdown=None,
+        importance=None,
+        scope=None,
+        book_id=None,
+        reason="",
+    ):
+        page = self._admin_page(page_id, bound_book_id=bound_book_id)
+        self._record_history(page)
+        next_scope = scope if scope is not None else page.scope
+        if next_scope == "user":
+            next_book_id = None
+        elif scope == "book":
+            next_book_id = book_id if book_id is not None else bound_book_id
+        else:
+            next_book_id = page.book_id
+        updated = dataclasses.replace(
+            page,
+            title=title if title is not None else page.title,
+            summary=summary if summary is not None else page.summary,
+            body_markdown=(
+                body_markdown if body_markdown is not None else page.body_markdown
+            ),
+            importance=importance if importance is not None else page.importance,
+            scope=next_scope,
+            book_id=next_book_id,
+            version=page.version + 1,
+            updated_at_ms=page.updated_at_ms + 1000,
+        )
+        self.pages[updated.id] = updated
+        self._record_history(updated)
+        return updated
+
+    def admin_merge_pages(
+        self,
+        *,
+        bound_book_id=None,
+        target_page_id,
+        page_ids=(),
+        versions=(),
+        title,
+        summary,
+        body_markdown,
+        importance=None,
+        reason="",
+    ):
+        target = self._admin_page(target_page_id, bound_book_id=bound_book_id)
+        self._record_history(target)
+        merged_target = dataclasses.replace(
+            target,
+            title=title,
+            summary=summary,
+            body_markdown=body_markdown,
+            importance=importance if importance is not None else target.importance,
+            version=target.version + 1,
+            updated_at_ms=target.updated_at_ms + 1000,
+        )
+        self.pages[merged_target.id] = merged_target
+        self._record_history(merged_target)
+        retired: list[WikiPage] = []
+        for page_id in page_ids:
+            if page_id == target_page_id:
+                continue
+            source = self._admin_page(page_id, bound_book_id=bound_book_id)
+            self._record_history(source)
+            source_retired = dataclasses.replace(
+                source,
+                status="retired",
+                version=source.version + 1,
+                updated_at_ms=source.updated_at_ms + 1000,
+            )
+            self.pages[source_retired.id] = source_retired
+            self._record_history(source_retired)
+            retired.append(source_retired)
+        return merged_target, retired
+
+    def admin_retire_page(self, *, bound_book_id=None, page_id, base_version=None, reason=""):
+        page = self._admin_page(page_id, bound_book_id=bound_book_id)
+        self._record_history(page)
+        retired = dataclasses.replace(
+            page,
+            status="retired",
+            version=page.version + 1,
+            updated_at_ms=page.updated_at_ms + 1000,
+        )
+        self.pages[retired.id] = retired
+        self._record_history(retired)
+        return retired
+
+    def admin_restore_page(self, *, bound_book_id=None, page_id, base_version=None, reason=""):
+        page = self._admin_page(page_id, bound_book_id=bound_book_id)
+        self._record_history(page)
+        restored = dataclasses.replace(
+            page,
+            status="active",
+            version=page.version + 1,
+            updated_at_ms=page.updated_at_ms + 1000,
+        )
+        self.pages[restored.id] = restored
+        self._record_history(restored)
+        return restored
+
+    def admin_revert_page(
+        self,
+        *,
+        bound_book_id=None,
+        page_id,
+        base_version=None,
+        target_version=None,
+        reason="",
+    ):
+        page = self._admin_page(page_id, bound_book_id=bound_book_id)
+        self._record_history(page)
+        history = self.admin_history.get(page.id, {})
+        snapshot = history.get(target_version)
+        if snapshot is None:
+            snapshot = (page.title, page.summary, page.body_markdown)
+        title, summary, body_markdown = snapshot
+        reverted = dataclasses.replace(
+            page,
+            title=title,
+            summary=summary,
+            body_markdown=body_markdown,
+            version=page.version + 1,
+            updated_at_ms=page.updated_at_ms + 1000,
+        )
+        self.pages[reverted.id] = reverted
+        self._record_history(reverted)
+        return reverted
+
+    def search_wiki(self, *, query, current_book_id, scope="context", limit=5):
+        hits = [
+            {
+                "pageId": "mem_fixture_001",
+                "scope": "book",
+                "bookId": current_book_id or "book-fixture",
+                "title": "对郭靖的看法",
+                "summary": "从太木转向最早想明白侠",
+                "snippet": "郭靖不是不聪明，而是不肯用聪明绕开该不该负人。",
+                "updatedAtMs": 1700000000000,
+                "importance": 4,
+                "rerankScore": 0.9123,
+                "similarity": 0.8123,
+            },
+            {
+                "pageId": "mem_fixture_user",
+                "scope": "user",
+                "bookId": None,
+                "title": "阅读偏好",
+                "summary": "人物动机自洽",
+                "snippet": "读武侠最看重人物前后自洽。",
+                "updatedAtMs": 1700000001000,
+                "importance": 5,
+                "rerankScore": 0.4567,
+                "similarity": None,
+            },
+        ]
+        return WikiSearchOutcome(hits=hits[:limit], vector_hits=2, bm25_hits=1)
+
+    def explicit_save(
+        self,
+        *,
+        scope,
+        book_id,
+        title,
+        summary,
+        body_markdown,
+        target_page_id=None,
+    ):
+        page = WikiPage(
+            id="mem_fixture_saved",
+            scope=scope,
+            book_id=book_id,
+            title=title,
+            summary=summary,
+            body_markdown=body_markdown,
+            origin="explicit",
+            status="active",
+            version=1,
+            created_at_ms=1700000002000,
+            updated_at_ms=1700000002000,
+            importance=3,
+            access_count=0,
+            last_accessed_at_ms=None,
+        )
+        self.pages[page.id] = page
+        return page, True
+
+    def read_page(self, page_id, *, current_book_id):
+        page = self.pages.get(page_id)
+        if page is None:
+            raise MemoryPageNotFoundError("未找到该记忆页")
+        return page
+
+    def read_page_evidence(self, page_id, *, version=None):
+        return []
+
+    def search_conversation(self, *, query, current_book_id, scope="book", limit=5):
+        return SimpleNamespace(hits=[], vector_hits=0, bm25_hits=0)
+
+    def render_index(self, current_book_id, book_title=None):
+        return ""
+
+    def trigger_review(self):
+        return ReviewReport(0, (), 0, 0)
+
+    def trigger_extract(self, book_id=None):
+        return None
+
+    def trigger_vectorize(self):
+        return None
+
+    def status_payload(self):
+        return {"enabled": True}
+
+    def pages_payload(self, *, scope=None, status=None, limit=50, offset=0):
+        return {"pages": [], "total": 0, "limit": limit, "offset": offset}
+
+    def page_payload(self, page_id):
+        raise MemoryPageNotFoundError("未找到该记忆页")
+
 def _usage() -> TokenUsage:
     return TokenUsage(input_tokens=42, output_tokens=24)
 
@@ -128,15 +452,9 @@ class FixtureAdapter(LlmAdapter):
     def provider_retry_policy(self, provider: str) -> RetryPolicy:
         return RetryPolicy(max_retries=0, timeout_max_retries=0)
 
-    def _last_text(self, options: GenerateOptions) -> tuple[str, bool, bool]:
-        messages = list(options.messages)
-        if not messages:
-            return "", False, False
-        last = messages[-1]
-        if getattr(last, "role", "") == "tool":
-            return "", True, bool(getattr(last, "is_error", False))
+    def _last_user_text(self, options: GenerateOptions) -> str:
         last_user = ""
-        for message in messages:
+        for message in options.messages:
             if getattr(message, "role", "") != "user":
                 continue
             text = "\n".join(
@@ -147,12 +465,31 @@ class FixtureAdapter(LlmAdapter):
             if text.lstrip().startswith("<system-reminder>"):
                 continue
             last_user = text
-        return last_user, False, False
+        return last_user
+
+    def _last_text(self, options: GenerateOptions) -> tuple[str, bool, bool]:
+        messages = list(options.messages)
+        if not messages:
+            return "", False, False
+        last = messages[-1]
+        if getattr(last, "role", "") == "tool":
+            return "", True, bool(getattr(last, "is_error", False))
+        return self._last_user_text(options), False, False
 
     def stream(self, options: GenerateOptions) -> Iterator[object]:
         text, after_tool, tool_error = self._last_text(options)
         if after_tool:
-            yield from _text_script("已拒绝保存。" if tool_error else "已保存。")
+            user_text = self._last_user_text(options)
+            if WIKI_SEARCH_TRIGGER in user_text:
+                yield from _text_script("已检索长期记忆。")
+            elif SAVE_MEMORY_TRIGGER in user_text:
+                yield from _text_script("已记住。")
+            elif MEMORY_ADMIN_LIST_TRIGGER in user_text:
+                yield from _text_script("这是我现在记得的内容。")
+            elif MEMORY_ADMIN_UPDATE_TRIGGER in user_text:
+                yield from _text_script("已更新那条记忆。")
+            else:
+                yield from _text_script("已拒绝保存。" if tool_error else "已保存。")
             return
         lowered = text.lower()
         if REASONING_TRIGGER in text:
@@ -172,6 +509,81 @@ class FixtureAdapter(LlmAdapter):
             yield TextDelta(index=0, text="正在慢慢起草一段回复，等待用户停止")
             if options.cancel is not None:
                 options.cancel.wait(15.0)
+            return
+        if MEMORY_ADMIN_LIST_TRIGGER in text:
+            call_id = f"call-{uuid.uuid4().hex[:10]}"
+            yield BlockStart(index=0, block_type="tool-call")
+            yield ToolCallDelta(
+                index=0,
+                id=call_id,
+                name="list_memory_pages",
+                arguments_delta="{}",
+            )
+            yield FinishChunk(ToolCalls())
+            return
+        if MEMORY_ADMIN_UPDATE_TRIGGER in text:
+            call_id = f"call-{uuid.uuid4().hex[:10]}"
+            payload = (
+                '{"page_id":"mem_fixture_001","base_version":1,'
+                '"title":"阅读偏好（修订）",'
+                '"summary":"读武侠最看重人物动机前后自洽",'
+                '"reason":"读者说这条记偏了"}'
+            )
+            yield BlockStart(index=0, block_type="tool-call")
+            chunk_size = 24
+            chunks = [
+                payload[start : start + chunk_size]
+                for start in range(0, len(payload), chunk_size)
+            ]
+            for chunk in chunks:
+                time.sleep(0.12)
+                yield ToolCallDelta(
+                    index=0,
+                    id=call_id,
+                    name="update_memory_page",
+                    arguments_delta=chunk,
+                )
+            yield BlockEnd(
+                index=0,
+                block=ToolCallBlock(
+                    id=call_id,
+                    name="update_memory_page",
+                    arguments=payload,
+                ),
+            )
+            yield FinishChunk(ToolCalls())
+            return
+        if WIKI_SEARCH_TRIGGER in text:
+            call_id = f"call-{uuid.uuid4().hex[:10]}"
+            yield BlockStart(index=0, block_type="tool-call")
+            for chunk in ('{"que', 'ry":"郭靖', ' 侠"}'):
+                time.sleep(0.35)
+                yield ToolCallDelta(
+                    index=0,
+                    id=call_id,
+                    name="search_wiki",
+                    arguments_delta=chunk,
+                )
+            yield BlockEnd(
+                index=0,
+                block=ToolCallBlock(
+                    id=call_id,
+                    name="search_wiki",
+                    arguments='{"query":"郭靖 侠"}',
+                ),
+            )
+            yield FinishChunk(ToolCalls())
+            return
+        if SAVE_MEMORY_TRIGGER in text:
+            call_id = f"call-{uuid.uuid4().hex[:10]}"
+            yield BlockStart(index=0, block_type="tool-call")
+            yield ToolCallDelta(
+                index=0,
+                id=call_id,
+                name="save_memory",
+                arguments_delta='{"content":"我读武侠最看重人物动机自洽","scope":"user","title":"读武侠偏好"}',
+            )
+            yield FinishChunk(ToolCalls())
             return
         if TOOL_PROGRESS_TRIGGER in text:
             call_id = f"call-{uuid.uuid4().hex[:10]}"
@@ -337,6 +749,12 @@ def build_feature_settings(data_dir: Path) -> LocalSettings:
 def build_runtime(data_dir: Path) -> tuple[LocalRuntime, object]:
     settings = build_feature_settings(data_dir)
     feature = build_novel_feature(settings)
+    memory_box = getattr(getattr(feature, "lifecycle", None), "_box", None)
+    if memory_box is not None:
+        memory_box.settings = dataclasses.replace(memory_box.settings, enabled=True)
+        memory_box.service = _FakeMemoryService()
+        memory_box.lifecycle_attached = True
+        feature = dataclasses.replace(feature, lifecycle=None)
     fixture_domain = DomainPack(id="fixture-notes", tools=(_save_note_tool(),))
     llm = LlmRuntime()
     llm.register_adapter([PROVIDER, ALT_PROVIDER], FixtureAdapter())

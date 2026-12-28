@@ -4,7 +4,7 @@ Contract anchors:
 - docs/memory-coding-spec.md §6.2 2/3/4（apply_extraction_result 事务、explicit_upsert、WikiStore）
 - docs/memory-coding-spec.md §6.4 WikiStore 门面（select_candidate_pages / 目录渲染 / explicit_save）
 - docs/memory-coding-spec.md §10.5 目录快照模板与空态/截断规则
-- docs/memory-system-design.md §2.6（6）A_WIKI_INDEX_SNAPSHOT 模板
+- docs/memory-coding-spec.md §10.5 目录快照契约
 - docs/memory-coding-spec.md §13.2 事务与 wiki（P1.2）锚点
 - docs/memory-development-plan.md §4 P1.2
 """
@@ -212,6 +212,7 @@ def test_render_index_user_only_group_omits_book_block_and_lists_tools() -> None
     assert "读者偏爱对照式分析" in text
     assert "read_wiki_page" in text
     assert "search_conversation" in text
+    assert "search_wiki" in text
 
     text_with_book = store.render_index("book-A")
     assert "<user_wiki_index label=" in text_with_book
@@ -261,6 +262,7 @@ def test_render_index_with_current_book_renders_user_then_book_groups() -> None:
     assert "别的书专属页" not in text
     assert "read_wiki_page" in text
     assert "search_conversation" in text
+    assert "search_wiki" in text
 
 
 def test_render_index_limits_user_items_to_20_and_book_items_to_30() -> None:

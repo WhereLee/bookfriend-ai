@@ -159,13 +159,13 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 - 修改标准/压缩/模型路由/工具/恢复/安全行为时先跑对应测试再跑全量：`python -m pytest tests -q`、`ruff check src/bookfriend tests`、`python -m compileall -q src tests`、`cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && pnpm e2e`。
 - 测试文件职责与最近一次结果、真实模型/浏览器验证、未覆盖边界见 [verification.md](verification.md)。自动测试只使用 fake/scripted adapter、本机回环假 provider 或前端 fixture server，不调用真实付费 LLM/外网。
 
-## 12. 记忆域标准（`novel_app/memory/constants.py`、`docs/memory-coding-spec.md`）
+## 12. 记忆域标准（`novel_app/memory/constants.py`、`novel_app/memory_admin/constants.py`、`docs/memory-coding-spec.md`、`docs/memory-architecture-v3.md`、`docs/memory-admin-architecture.md`）
 
-记忆系统（Spec v2：第二层 wiki + 第三层 RAG）运行时数字集中登记在 `src/bookfriend/novel_app/memory/constants.py`，业务代码内禁止散落未登记魔数；本表与 [memory-coding-spec.md](memory-coding-spec.md) §4.2 同步维护。存储介质为独立 PostgreSQL 库 `bookfriend_memory`（PG 集成测试用 `bookfriend_memory_test`，绝不连接本机其他项目库）+ pgvector `0.8.2`，六张 `memory_*` 表（`memory_meta`、`memory_conversations` 含 `embedding vector(1792)`、`memory_wiki_pages`、`memory_wiki_revisions`、`memory_ingest_cursors`、`memory_batches_state`）。唯一经用户批准的运行时依赖例外为 `psycopg[binary]`、`onnxruntime`、`tokenizers`、`jieba`、`rank_bm25`，仅限 `src/bookfriend/novel_app/memory/` 使用；`harness/` 保持纯 stdlib。记忆只索引读者与书友的历史对话原话，不索引小说原文/canon；检索无匹配返回空结果，存储/模型故障必须显式报 `MEMORY_UNAVAILABLE`（不得伪装成“没说过”）。
+记忆系统（Spec v2 基础：第二层 wiki + 第三层 RAG；V3 增补：可检索、可溯源的长期记忆与复习/可逆休眠；记忆管理员：独立于书友对话的 AI Agent 系统，记忆管理 v1 / Schema v3）运行时数字集中登记在 `src/bookfriend/novel_app/memory/constants.py`（基础/V3，72 个）与 `src/bookfriend/novel_app/memory_admin/constants.py`（管理员 13 个公开常量；其中与会话/工具/底座校验共享的 9 个常量规范定义在纯 stdlib 叶子 `src/bookfriend/novel_app/shared_contracts.py`，由 `memory_admin/constants.py` 与 `policy.py` 重导出，`memory_admin` 仅在 `constants.py` 保留 4 个专属常量），业务代码内禁止散落未登记魔数；本表与 [memory-coding-spec.md](memory-coding-spec.md) §4.2、[memory-architecture-v3.md](memory-architecture-v3.md)、[memory-admin-architecture.md](memory-admin-architecture.md) §4 同步维护。存储介质为独立 PostgreSQL 库 `bookfriend_memory`（PG 集成测试用 `bookfriend_memory_test`，绝不连接本机其他项目库）+ pgvector `0.8.2`，Schema v3 共七张 `memory_*` 表（`memory_meta`、`memory_conversations` 含 `embedding vector(1792)`、`memory_wiki_pages` 含 wiki 向量/重要度/访问统计、`memory_wiki_revisions` actor 允许 `memory_admin`、`memory_wiki_evidence`、`memory_ingest_cursors`、`memory_batches_state`；`v1→v2→v3` / `v2→v3` 事务内幂等迁移保留旧数据，版本不支持 fail-fast）。唯一经用户批准的运行时依赖例外为 `psycopg[binary]`、`onnxruntime`、`tokenizers`、`jieba`、`rank_bm25`，仅限 `src/bookfriend/novel_app/memory/` 直接导入（`memory_admin` 只调用记忆域门面，不直接导入这 5 个包）；`harness/` 保持纯 stdlib。记忆只索引读者与书友的历史对话原话，不索引小说原文/canon；记忆管理员对话走 JSONL 会话存储、不写入 `memory_conversations`、不被 B 摄入、不进入 `search_conversation`；检索无匹配返回空结果，存储/模型故障必须显式报 `MEMORY_UNAVAILABLE`（不得伪装成“没说过”）。
 
 | 常量名 | 值 | 说明 |
 |---|---|---|
-| `MEMORY_SCHEMA_VERSION` | `1` | PG `memory_meta` 中 `schema_version` 值 |
+| `MEMORY_SCHEMA_VERSION` | `3` | PG `memory_meta` 中 `schema_version` 值（v3 = 记忆管理员增补：修订 actor 扩 `memory_admin`） |
 | `MEMORY_DEFAULT_PG_HOST` | `"127.0.0.1"` | 环境变量未配时的默认 PG host |
 | `MEMORY_DEFAULT_PG_PORT` | `5432` | 默认 PG 端口 |
 | `MEMORY_DEFAULT_PG_DB` | `"bookfriend_memory"` | 默认数据库名 |
@@ -192,7 +192,7 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 | `B_FAILURE_COOLDOWN_S` | `300.0` | 同一批次达到最大尝试仍失败后的冷却期秒数 |
 | `B_REQUEST_TIMEOUT_S` | `60.0` | `GenerateOptions.request_timeout_s` |
 | `B_STREAM_IDLE_TIMEOUT_S` | `30.0` | `GenerateOptions.stream_idle_timeout_s` |
-| `MEMORY_PROMPT_VERSION` | `"memory-b-v0.1"` | B 提示词版本标识 |
+| `MEMORY_PROMPT_VERSION` | `"memory-b-v0.2"` | B 提示词版本标识（V3 增加证据与重要度字段） |
 | `WIKI_INDEX_MAX_USER_ITEMS` | `20` | 目录中 `user` 组最大条数 |
 | `WIKI_INDEX_MAX_BOOK_ITEMS` | `30` | 目录中 `book` 组最大条数 |
 | `WIKI_INDEX_MAX_CHARS` | `6000` | 目录快照最大总字符数（超限截尾部条目并加省略说明） |
@@ -215,6 +215,46 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 | `MEMORY_HTTP_LIST_MAX_LIMIT` | `200` | HTTP 列表接口最大分页条数 |
 | `EMBEDDING_MODEL_DIR_DEFAULT` | `r"D:\Models\onnx-int8\ritrieve-zh-v1-onnx-int8"` | 默认向量模型目录（`BOOKFRIEND_MEMORY_EMBEDDING_MODEL_DIR` 可覆盖） |
 | `RERANK_MODEL_DIR_DEFAULT` | `r"D:\Models\onnx-int8\bge-reranker-v2-m3-onnx-int8"` | 默认重排模型目录（`BOOKFRIEND_MEMORY_RERANK_MODEL_DIR` 可覆盖） |
+| `MEMORY_EVIDENCE_QUOTE_MAX_CHARS` | `200` | 证据原话快照最大字符数 |
+| `WIKI_IMPORTANCE_MIN` | `1` | wiki 页重要度下界 |
+| `WIKI_IMPORTANCE_MAX` | `5` | wiki 页重要度上界 |
+| `WIKI_IMPORTANCE_DEFAULT` | `3` | wiki 页默认重要度 |
+| `MEMORY_MS_PER_DAY` | `86400000` | 毫秒/天换算 |
+| `MEMORY_REVIEW_HALF_LIFE_DAYS` | `30.0` | 记忆强度半衰期天数 |
+| `MEMORY_REVIEW_DECAY_BASE` | `0.5` | 每个半衰期的衰减底数 |
+| `MEMORY_REVIEW_ACCESS_BOOST_STEP` | `0.25` | 每次有效访问的强化系数增量 |
+| `MEMORY_REVIEW_ACCESS_BOOST_MAX_STEPS` | `4` | 访问强化最多计 4 次 |
+| `MEMORY_REVIEW_MIN_AGE_DAYS` | `45.0` | 进入休眠考察的最小未访问天数 |
+| `MEMORY_REVIEW_DORMANCY_THRESHOLD` | `0.30` | 休眠强度阈值（严格小于才休眠） |
+| `MEMORY_REVIEW_EXPLICIT_STRENGTH` | `1.0` | explicit 页固定强度（永不休眠） |
+| `MEMORY_REVIEW_INTERVAL_S` | `3600.0` | 后台 worker 周期复习间隔秒数 |
+| `MEMORY_REVIEW_MAX_PAGES_PER_RUN` | `200` | 单次复习扫描页数上限 |
+| `WIKI_RAG_VECTOR_TOP_K` | `12` | wiki 向量通道 Top K |
+| `WIKI_RAG_BM25_TOP_K` | `12` | wiki BM25 通道 Top K |
+| `WIKI_RAG_RRF_K` | `60` | wiki RRF 常数 k |
+| `WIKI_RAG_RERANK_TOP_N` | `20` | 进入重排的 wiki 候选上限 |
+| `WIKI_RAG_FINAL_LIMIT_DEFAULT` | `5` | `search_wiki` 默认返回条数 |
+| `WIKI_RAG_FINAL_LIMIT_MAX` | `10` | `search_wiki` limit 上限 |
+| `WIKI_RAG_SNIPPET_MAX_CHARS` | `300` | wiki 搜索片段最大字符数 |
+| `WIKI_RAG_TOOL_TIMEOUT_S` | `30.0` | `search_wiki` 工具 timeout_s |
+
+**记忆管理员常量（`memory_admin/constants.py`，13 个）**：
+
+| 常量名 | 值 | 说明 |
+|---|---|---|
+| `MEMORY_ADMIN_AGENT_KIND` | `"memory_admin"` | 管理员会话元数据 `agentKind` 唯一值 |
+| `MEMORY_ADMIN_PROMPT_VERSION` | `"memory-admin-v0.1"` | 记忆管理员提示词版本 |
+| `MEMORY_ADMIN_DOMAIN_ID` | `"novel-memory-admin"` | 管理员 DomainPack id |
+| `MEMORY_ADMIN_CONTEXT_NAME` | `"memory-admin-domain"` | 管理员 PromptContext name |
+| `ADMIN_LIST_PAGES_DEFAULT_LIMIT` | `20` | `list_memory_pages` 默认 limit |
+| `ADMIN_LIST_PAGES_MAX_LIMIT` | `50` | `list_memory_pages` 最大 limit |
+| `ADMIN_PAGE_REVISIONS_LIMIT` | `20` | `read_memory_page` 返回最近修订条数 |
+| `ADMIN_REASON_MAX_CHARS` | `500` | 管理写工具 `reason` 最大字符数 |
+| `ADMIN_QUERY_MAX_CHARS` | `100` | `list_memory_pages.query` 最大字符数 |
+| `ADMIN_MERGE_MAX_PAGES` | `8` | `merge_memory_pages` 单次最多合并页数 |
+| `ADMIN_TOOL_TIMEOUT_S` | `30.0` | 管理员工具超时秒数 |
+| `ADMIN_ONLY_TOOL_NAMES` | `7` 元组 | 仅管理员会话可见的专属工具名（见架构文档 §2.2） |
+| `MEMORY_ADMIN_TOOL_NAMES` | `9` 元组 | 管理员会话白名单（7 专属 + 共享只读 `search_conversation`/`search_wiki`） |
 
 环境变量统一前缀 `BOOKFRIEND_MEMORY_`（`ENABLED`、`PG_HOST`、`PG_PORT`、`PG_DB`、`PG_USER`、`PG_PASSWORD`、`TURN_THRESHOLD`、`EMBEDDING_MODEL_DIR`、`RERANK_MODEL_DIR`）；密码只存本地 `.env`，不写入源码默认值、文档示例真实值或日志。HTTP 错误码由 `local/errors.py::ERROR_CATALOG` 登记（`tests/test_local_errors_parity.py` 字面量同步）：
 

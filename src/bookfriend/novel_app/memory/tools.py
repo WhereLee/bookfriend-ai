@@ -1,6 +1,6 @@
-"""A 侧记忆工具（Spec v2 §10.1–§10.4）。
+"""A 侧记忆工具（Spec v2 §10.1–§10.4 / V3 §5.3）。
 
-三个工具闭包只捕获可变的 ``MemoryRuntimeBox``，不在构建时固化 service；
+四个工具闭包只捕获可变的 ``MemoryRuntimeBox``，不在构建时固化 service；
 每次调用都重新检查 ``box.settings.enabled`` 与 ``box.service``，让
 ``FeatureLifecycle.attach`` 晚于 domain mount 的时序下仍能显式报告未启用/未就绪。
 """
@@ -76,6 +76,14 @@ _SEARCH_CONVERSATION_DESCRIPTION = (
     "或第二层 wiki 目录里没有找到相关记忆但需核对原话细节时。query 请补全代词和省略"
     "（例如把“上次说的那个缺点”写成“周伯通 大理 缺点”或完整问题），不要只传单个代词。"
     "平时不需要每轮调用；结果来自历史对话，不是小说原文依据，引用小说情节仍须用原著工具核实。"
+)
+
+_SEARCH_WIKI_DESCRIPTION = (
+    "按主题检索长期记忆 wiki 页（向量语义 + 关键词 BM25 + 重排），适用于记忆目录没有列出"
+    "相关条目、目录条目太多、或想按主题找读者偏好与本书观点时。默认 scope='context' 同时"
+    "检索跨书通用 user 页与当前书 book 页，不检索其他书的 book 页；scope='user' 只检索跨书"
+    "通用偏好。结果是记忆摘要与片段，不是原著证据，小说情节事实仍须用 read_chapter/"
+    "search_text 等原著工具核实；需要全文时再用 read_wiki_page 读取。"
 )
 
 _NULLABLE_STRING: Mapping[str, Any] = {
@@ -207,6 +215,17 @@ _READ_WIKI_PAGE_PARAMETERS: Mapping[str, Any] = {
     "required": ["page_id"],
 }
 
+_EVIDENCE_ITEM_SCHEMA: Mapping[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "messageId": {"type": "integer"},
+        "quote": {"type": "string"},
+        "createdAtMs": {"type": "integer"},
+    },
+    "required": ["messageId", "quote", "createdAtMs"],
+}
+
 _READ_WIKI_PAGE_OUTPUT_SCHEMA: Mapping[str, Any] = {
     "type": "object",
     "additionalProperties": False,
@@ -220,6 +239,7 @@ _READ_WIKI_PAGE_OUTPUT_SCHEMA: Mapping[str, Any] = {
         "origin": {"type": "string"},
         "version": {"type": "integer"},
         "updatedAtMs": {"type": "integer"},
+        "evidence": {"type": "array", "items": _EVIDENCE_ITEM_SCHEMA},
     },
     "required": [
         "id",
@@ -231,6 +251,7 @@ _READ_WIKI_PAGE_OUTPUT_SCHEMA: Mapping[str, Any] = {
         "origin",
         "version",
         "updatedAtMs",
+        "evidence",
     ],
 }
 
@@ -253,6 +274,12 @@ def _render_read_wiki_page(
         lines.append(f"摘要：{value['summary']}")
     lines.append("")
     lines.append(value["bodyMarkdown"])
+    evidence = value.get("evidence") or []
+    if evidence:
+        lines.append("")
+        lines.append("依据原话：")
+        for item in evidence:
+            lines.append(f"- {item['quote']}")
     lines.append("")
     lines.append(_READ_REMINDER)
     return (TextBlock("\n".join(lines)),)
@@ -267,6 +294,17 @@ def _build_read_wiki_page(box: "MemoryRuntimeBox") -> ToolDefinition:
         page = _call_service(
             lambda: service.read_page(page_id, current_book_id=book_id)
         )
+        raw_evidence = _call_service(
+            lambda: service.read_page_evidence(page_id, version=page.version)
+        )
+        evidence = [
+            {
+                "messageId": item.message_id,
+                "quote": item.quote,
+                "createdAtMs": item.created_at_ms,
+            }
+            for item in raw_evidence
+        ]
         return {
             "id": page.id,
             "scope": page.scope,
@@ -277,6 +315,7 @@ def _build_read_wiki_page(box: "MemoryRuntimeBox") -> ToolDefinition:
             "origin": page.origin,
             "version": page.version,
             "updatedAtMs": page.updated_at_ms,
+            "evidence": evidence,
         }
 
     return ToolDefinition(
@@ -622,14 +661,203 @@ def _build_search_conversation(box: "MemoryRuntimeBox") -> ToolDefinition:
     )
 
 
+# ---------------------------------------------------------------------------
+# 工具 4：search_wiki
+# ---------------------------------------------------------------------------
+
+
+_SEARCH_WIKI_PARAMETERS: Mapping[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "query": {
+            "type": "string",
+            "description": "要检索的主题或完整问题（不能为空，补全代词和省略）。",
+        },
+        "scope": {
+            "type": "string",
+            "enum": ["context", "user"],
+            "description": (
+                "context 检索跨书通用 user 页与当前书 book 页（默认）；"
+                "user 只检索跨书通用 user 页。"
+            ),
+        },
+        "limit": {
+            "type": "integer",
+            "description": (
+                f"最多返回多少条命中（默认 {constants.WIKI_RAG_FINAL_LIMIT_DEFAULT}，"
+                f"范围 1..{constants.WIKI_RAG_FINAL_LIMIT_MAX}）。"
+            ),
+        },
+    },
+    "required": ["query"],
+}
+
+_WIKI_HIT_SCHEMA: Mapping[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "pageId": {"type": "string"},
+        "scope": {"type": "string"},
+        "bookId": dict(_NULLABLE_STRING),
+        "title": {"type": "string"},
+        "summary": {"type": "string"},
+        "snippet": {"type": "string"},
+        "updatedAtMs": {"type": "integer"},
+        "importance": {"type": "integer"},
+        "rerankScore": {"type": "number"},
+        "similarity": dict(_NULLABLE_NUMBER),
+    },
+    "required": [
+        "pageId",
+        "scope",
+        "bookId",
+        "title",
+        "summary",
+        "snippet",
+        "updatedAtMs",
+        "importance",
+        "rerankScore",
+        "similarity",
+    ],
+}
+
+_SEARCH_WIKI_OUTPUT_SCHEMA: Mapping[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "query": {"type": "string"},
+        "scope": {"type": "string"},
+        "bookId": dict(_NULLABLE_STRING),
+        "count": {"type": "integer"},
+        "vectorHits": {"type": "integer"},
+        "bm25Hits": {"type": "integer"},
+        "hits": {"type": "array", "items": _WIKI_HIT_SCHEMA},
+    },
+    "required": [
+        "query",
+        "scope",
+        "bookId",
+        "count",
+        "vectorHits",
+        "bm25Hits",
+        "hits",
+    ],
+}
+
+_SEARCH_WIKI_REMINDER = (
+    "可用 read_wiki_page 按 pageId 读取全文；记忆页是历史摘要，原著事实仍以原著为准。"
+)
+
+
+def _render_search_wiki(
+    _args: Mapping[str, Any], value: Any
+) -> tuple[TextBlock, ...]:
+    vector_hits = value["vectorHits"]
+    bm25_hits = value["bm25Hits"]
+    if value["scope"] == "user":
+        scope_name = "跨书通用"
+    else:
+        scope_name = "当前书及跨书通用"
+    hits = value["hits"]
+    if not hits:
+        lines = [
+            f"在{scope_name}记忆页中未检索到相关条目"
+            f"（向量命中 {vector_hits} / 关键词命中 {bm25_hits}）。",
+            _SEARCH_WIKI_REMINDER,
+        ]
+        return (TextBlock("\n".join(lines)),)
+    lines = [
+        f"在{scope_name}记忆页中检索“{value['query']}”：共 {value['count']} 条"
+        f"（向量命中 {vector_hits} / 关键词命中 {bm25_hits}）。"
+    ]
+    for index, hit in enumerate(hits, start=1):
+        hit_scope_label = "跨书通用" if hit["scope"] == "user" else "当前书"
+        lines.append(
+            f"[#{index}] [{hit['pageId']}] {hit['title']}（{hit_scope_label}，"
+            f"重要度 {hit['importance']}，相关度 {hit['rerankScore']}）："
+            f"{hit['summary']}\n{hit['snippet']}"
+        )
+    lines.append(_SEARCH_WIKI_REMINDER)
+    return (TextBlock("\n".join(lines)),)
+
+
+def _build_search_wiki(box: "MemoryRuntimeBox") -> ToolDefinition:
+    def execute(args: Mapping[str, Any], context: Any) -> dict[str, Any]:
+        _reject_subagent(context)
+        query = _require_nonempty_text(args, "query")
+
+        scope_raw = args.get("scope")
+        if scope_raw is None:
+            scope = "context"
+        elif isinstance(scope_raw, str) and scope_raw in ("context", "user"):
+            scope = scope_raw
+        else:
+            raise ToolRuntimeError(
+                "参数 scope 只能是 context 或 user", INVALID_ARGS
+            )
+
+        limit_raw = args.get("limit")
+        if limit_raw is None:
+            limit = constants.WIKI_RAG_FINAL_LIMIT_DEFAULT
+        elif (
+            type(limit_raw) is int
+            and 1 <= limit_raw <= constants.WIKI_RAG_FINAL_LIMIT_MAX
+        ):
+            limit = limit_raw
+        else:
+            raise ToolRuntimeError(
+                f"参数 limit 必须是 1 到 {constants.WIKI_RAG_FINAL_LIMIT_MAX} 之间的整数",
+                INVALID_ARGS,
+            )
+
+        service = _require_service(box)
+        book_id = _bound_book_id(context)
+        outcome = _call_service(
+            lambda: service.search_wiki(
+                query=query,
+                current_book_id=book_id,
+                scope=scope,
+                limit=limit,
+            )
+        )
+        hits = [dict(hit) for hit in outcome.hits]
+        return {
+            "query": query,
+            "scope": scope,
+            "bookId": book_id,
+            "count": len(hits),
+            "vectorHits": int(outcome.vector_hits),
+            "bm25Hits": int(outcome.bm25_hits),
+            "hits": hits,
+        }
+
+    return ToolDefinition(
+        name="search_wiki",
+        description=_SEARCH_WIKI_DESCRIPTION,
+        parameters=_SEARCH_WIKI_PARAMETERS,
+        output=ToolOutput(
+            schema=_SEARCH_WIKI_OUTPUT_SCHEMA,
+            render=_render_search_wiki,
+        ),
+        execute=execute,
+        timeout_s=constants.WIKI_RAG_TOOL_TIMEOUT_S,
+        concurrency_safe=lambda _args: True,
+        present_call=_call_view("检索长期记忆", "search"),
+        read_only=True,
+        idempotent=True,
+    )
+
+
 def build_memory_tools(
     box: "MemoryRuntimeBox",
-) -> tuple[ToolDefinition, ToolDefinition, ToolDefinition]:
-    """按固定顺序构造 (read_wiki_page, save_memory, search_conversation)。"""
+) -> tuple[ToolDefinition, ToolDefinition, ToolDefinition, ToolDefinition]:
+    """按固定顺序构造 (read_wiki_page, save_memory, search_conversation, search_wiki)。"""
     return (
         _build_read_wiki_page(box),
         _build_save_memory(box),
         _build_search_conversation(box),
+        _build_search_wiki(box),
     )
 
 

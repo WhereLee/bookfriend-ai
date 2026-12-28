@@ -7,7 +7,7 @@
 - §8.4 MemoryWorker 幂等启动守护线程、手动抽取循环、向量补齐、周期对账、status_snapshot 固定键、close
 - §13.2 验收锚点：校验器 ≥12 独立用例、不同 book_id 绝不混批、未达阈值非 manual 不调用、重试反馈、
   2 次失败写冷却且消息仍为 0
-- docs/memory-system-design.md §2.6（3）B_MEMORY_SYSTEM_PROMPT、§2.6（4）user 批次模板
+- docs/memory-coding-spec.md §8.1 B_MEMORY_SYSTEM_PROMPT 与批次模板
 
 先红约束：不在模块顶层 import `bookfriend.novel_app.memory.*`，全部延迟到测试函数/helper 内部，
 保证 pytest 能收集全部用例并逐个 failed（不是 collection error）。
@@ -803,6 +803,12 @@ def test_prompt_system_prompt_is_static_rules_text() -> None:
     assert "explicit" in prompt
     assert "书友" in prompt
     assert "reason" in prompt
+    # V3 §4.1/§4.2：提示词新增证据与重要度字段要求，版本升级为 v0.2
+    for marker in ("evidence_message_ids", "importance", "msg_id", "1", "5"):
+        assert marker in prompt
+    from bookfriend.novel_app.memory.constants import MEMORY_PROMPT_VERSION
+
+    assert MEMORY_PROMPT_VERSION == "memory-b-v0.2"
 
 
 def test_prompt_renders_batch_meta_and_section_order() -> None:
@@ -1138,6 +1144,16 @@ def _make_extractor(
     )
 
 
+def _batch_ids(repo, book_id: str = "book-A") -> list[int]:
+    batch = repo.fetch_unprocessed_batch(
+        book_id=book_id,
+        max_messages=80,
+        max_dialogue_chars=48000,
+        context_per_message_chars=6000,
+    )
+    return [message.id for message in batch]
+
+
 def _create_json(
     *,
     title: str = "周伯通的态度",
@@ -1145,21 +1161,23 @@ def _create_json(
     body_markdown: str = "读者认为周伯通并不讨喜。",
     scope: str = "book",
     book_id: str | None = "book-A",
+    evidence_message_ids: list[int],
+    importance: int | None = None,
 ) -> str:
-    return _payload(
-        [
-            {
-                "action": "create",
-                "target_page_id": None,
-                "scope": scope,
-                "book_id": book_id,
-                "title": title,
-                "summary": summary,
-                "body_markdown": body_markdown,
-                "reason": "本批用户明确表达了长期态度",
-            }
-        ]
-    )
+    operation: dict = {
+        "action": "create",
+        "target_page_id": None,
+        "scope": scope,
+        "book_id": book_id,
+        "title": title,
+        "summary": summary,
+        "body_markdown": body_markdown,
+        "reason": "本批用户明确表达了长期态度",
+        "evidence_message_ids": list(evidence_message_ids),
+    }
+    if importance is not None:
+        operation["importance"] = importance
+    return _payload([operation])
 
 
 def _update_json(
@@ -1170,21 +1188,23 @@ def _update_json(
     body_markdown: str = "更新后的正文内容",
     scope: str = "book",
     book_id: str | None = "book-A",
+    evidence_message_ids: list[int],
+    importance: int | None = None,
 ) -> str:
-    return _payload(
-        [
-            {
-                "action": "update",
-                "target_page_id": target_page_id,
-                "scope": scope,
-                "book_id": book_id,
-                "title": title,
-                "summary": summary,
-                "body_markdown": body_markdown,
-                "reason": "融合本批新认识",
-            }
-        ]
-    )
+    operation: dict = {
+        "action": "update",
+        "target_page_id": target_page_id,
+        "scope": scope,
+        "book_id": book_id,
+        "title": title,
+        "summary": summary,
+        "body_markdown": body_markdown,
+        "reason": "融合本批新认识",
+        "evidence_message_ids": list(evidence_message_ids),
+    }
+    if importance is not None:
+        operation["importance"] = importance
+    return _payload([operation])
 
 
 def test_extract_run_report_default_fields() -> None:
@@ -1331,7 +1351,9 @@ def test_extractor_retry_with_feedback_then_succeeds() -> None:
         reply_texts=["书友回一", "书友回二"],
     )
     cooldown = _FakeCooldownStore()
-    llm = _ScriptedLLMRunner(["这不是 JSON 原始文本", _create_json()])
+    llm = _ScriptedLLMRunner(
+        ["这不是 JSON 原始文本", _create_json(evidence_message_ids=[_batch_ids(repo)[0]])]
+    )
     extractor = _make_extractor(
         repo,
         llm_runner=llm,
@@ -1436,7 +1458,9 @@ def test_extractor_manual_ignores_cooldown_and_clears_it_on_success() -> None:
     )
     clock = _FakeClock(1_000_000)
     cooldown = _FakeCooldownStore()
-    llm = _ScriptedLLMRunner(["not json", "still not json", _create_json()])
+    llm = _ScriptedLLMRunner(
+        ["not json", "still not json", _create_json(evidence_message_ids=[_batch_ids(repo)[0]])]
+    )
     extractor = _make_extractor(
         repo,
         llm_runner=llm,
@@ -1501,7 +1525,7 @@ def test_extractor_updates_existing_auto_page_after_direct_create() -> None:
         ],
         expected_versions={},
         message_ids_to_mark=first_turn_ids,
-        prompt_version="memory-b-v0.1",
+        prompt_version="memory-b-v0.2",
         now_ms=1_700_000_100_000,
     )
     assert len(applied) == 1
@@ -1517,6 +1541,7 @@ def test_extractor_updates_existing_auto_page_after_direct_create() -> None:
                 title="周伯通态度（更新）",
                 summary="读者对周伯通的新态度",
                 body_markdown="更新后的正文内容",
+                evidence_message_ids=[_batch_ids(repo)[0]],
             )
         ]
     )
@@ -1575,6 +1600,7 @@ def test_extractor_update_explicit_page_is_rejected_without_modifying_it() -> No
         title="周伯通 显式记忆",
         summary="试图覆盖显式页的摘要",
         body_markdown="试图改写显式页的正文",
+        evidence_message_ids=[_batch_ids(repo)[0]],
     )
     cooldown = _FakeCooldownStore()
     llm = _ScriptedLLMRunner([bad_update, bad_update])

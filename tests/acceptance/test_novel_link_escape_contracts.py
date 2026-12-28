@@ -1,9 +1,9 @@
-"""独立验收：真实 junction/symlink 越界防护（task-12 缺口 6，Lead 裁决契约）。
+"""独立验收：真实 junction/symlink 越界防护（task-12 缺口 6，契约验收）。
 
 契约锚点：
 - docs/novel.md §1：数据只在 `<data_dir>/novel/`；标识/路径解析阻止目录穿越与
   符号链接越界；章节只能来自书内 `chapters/NNNN.txt`。
-- Lead 裁决（2026-12-27，task-18）错误码：
+- 错误码契约：
   * `<data>/novel` 或 `<data>/novel/library` 被链接指向外部：
     全部公开入口（list_books/load_book/validate_book/read/search/import/save/
     remove/cleanup）抛 `NovelError` code `STORAGE_ERROR`，通用中文文案不含路径；

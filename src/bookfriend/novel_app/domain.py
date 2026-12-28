@@ -16,7 +16,10 @@ from ..novel.errors import NovelError
 from ..novel.search import DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT
 from ..novel.service import NovelLibrary
 from ..novel.store import MAX_AUTHOR_CHARS, MAX_TITLE_CHARS
-from .policy import NOVEL_BOOK_METADATA_KEY
+from .shared_contracts import (
+    BOOK_ID_METADATA_KEY as NOVEL_BOOK_METADATA_KEY,
+    is_memory_admin_header,
+)
 
 DEFAULT_CHAPTER_PAGE_LIMIT = 200
 MAX_CHAPTER_PAGE_LIMIT = 500
@@ -323,6 +326,9 @@ def _single_line(value: object, limit: int) -> str:
 def _novel_context(library: NovelLibrary) -> Callable[[AssembleContext], str]:
     def render(assembly: AssembleContext) -> str:
         session = assembly.session
+        header = getattr(session, "header", None)
+        if is_memory_admin_header(header):
+            return ""
         book_id = _book_id_from_session(session)
         if not book_id:
             prefix = (

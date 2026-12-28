@@ -3,7 +3,7 @@
 契约锚点：
 - docs/novel.md §10：`run_case` 每题新建会话；`--timeout` 为每题超时；
   `execute_cases` 记录每题失败后继续运行。
-- docs/verification.md §4 验收缺口 + Lead 裁决（2026-12-27）：
+- docs/verification.md §4 验收缺口与契约约定：
   * 模型/适配器错误回合无 assistant 文本时，`run_case` 必须结束等待并返回
     `status == "error"`，`error` 同时包含 `lastTurnError.code` 与 `message`，
     不得误报 timeout 或被 cancel 吞掉；

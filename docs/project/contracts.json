@@ -1247,6 +1247,87 @@
         "tests/test_local_errors_parity.py",
         "tests/test_memory_runtime_regressions.py"
       ]
+    },
+    {
+      "id": "MEMORY-V3-LIFECYCLE",
+      "title": "记忆系统 V3 增补：证据链、wiki 混合检索 search_wiki、重要度/复习强化/可逆休眠与 schema v2 迁移",
+      "owner": "书友域/记忆",
+      "doc": "docs/memory-architecture-v3.md",
+      "heading": "书友记忆系统 V3 架构增补：可检索、可溯源、可复习的长期记忆",
+      "tags": [
+        "memory",
+        "V3",
+        "provenance",
+        "evidence",
+        "wiki-search",
+        "search_wiki",
+        "review",
+        "dormancy",
+        "decay",
+        "importance",
+        "schema-v2",
+        "migration"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/memory/*.py",
+        "src/bookfriend/novel_app/feature.py",
+        "src/bookfriend/novel_app/policy.py",
+        "docs/memory-architecture-v3.md"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_v3_lifecycle_contracts.py",
+        "tests/acceptance/test_memory_p11_foundation_contracts.py",
+        "tests/acceptance/test_memory_p13_extract_worker_contracts.py",
+        "tests/acceptance/test_memory_p15_surface_contracts.py"
+      ]
+    },
+    {
+      "id": "MEMORY-ADMIN-AGENT",
+      "title": "记忆管理员独立 Agent 系统（记忆管理 v1 / Schema v3）",
+      "owner": "书友域/记忆",
+      "doc": "docs/memory-admin-architecture.md",
+      "heading": "书友记忆管理员独立 Agent 系统架构契约（记忆管理 v1 / Schema v3）",
+      "tags": [
+        "memory",
+        "memory-admin",
+        "agent",
+        "schema-v3",
+        "session-isolation",
+        "approval",
+        "reversible-retire",
+        "migration",
+        "记忆管理员",
+        "独立Agent"
+      ],
+      "code": [
+        "docs/memory-admin-architecture.md",
+        "docs/memory-coding-spec.md",
+        "docs/memory-architecture-v3.md",
+        "docs/harness-standards.md",
+        "docs/architecture.md",
+        "AGENTS.md",
+        "src/bookfriend/novel_app/memory_admin/*.py",
+        "src/bookfriend/novel_app/memory/*.py",
+        "src/bookfriend/novel_app/policy.py",
+        "src/bookfriend/novel_app/domain.py",
+        "src/bookfriend/novel_app/feature.py",
+        "frontend/src/features/memoryAdmin/*",
+        "frontend/src/App.tsx",
+        "frontend/src/api/client.ts",
+        "frontend/src/api/types.ts",
+        "frontend/src/components/tool/ApprovalTray.tsx",
+        "frontend/src/features/novel/NovelApp.tsx",
+        "frontend/src/features/novel/BookshelfPage.tsx",
+        "frontend/e2e/fixture_server.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_admin_contracts.py",
+        "tests/acceptance/test_memory_p11_foundation_contracts.py",
+        "tests/acceptance/test_memory_v3_lifecycle_contracts.py",
+        "frontend/tests/features/MemoryAdmin*.test.tsx",
+        "frontend/tests/features/NovelApp.test.tsx",
+        "frontend/e2e/memory-admin.spec.ts"
+      ]
     }
   ]
 }

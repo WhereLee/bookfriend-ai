@@ -257,6 +257,44 @@
           "tests/acceptance/test_memory_p11_foundation_contracts.py"
         ]
       }
+    },
+    {
+      "id": "BENCH-MEMORY-V3",
+      "task": "为书友记忆系统新增 V3 长期记忆能力：B 抽取将原话证据链 evidence_message_ids 与 importance 写入 memory_wiki_evidence，新增只读工具 search_wiki 做 wiki 页向量+BM25+RRF+rerank 混合检索，实现重要度/访问强化/指数衰减与 auto 页可逆休眠与检索唤醒，并提供 PostgreSQL schema v1→v2 幂等迁移。",
+      "expect": {
+        "contracts": [
+          "MEMORY-V3-LIFECYCLE"
+        ],
+        "decisions": [
+          "DEC-023"
+        ],
+        "files": [
+          "src/bookfriend/novel_app/memory/review.py",
+          "src/bookfriend/novel_app/memory/wiki_search.py"
+        ],
+        "tests": [
+          "tests/acceptance/test_memory_v3_lifecycle_contracts.py"
+        ]
+      }
+    },
+    {
+      "id": "BENCH-MEMORY-ADMIN-AGENT",
+      "task": "实现独立于书友对话系统的记忆管理员 AI Agent：新增独立入口与管理员会话，对长期记忆页做查看、修改、合并、可恢复遗忘、恢复与回退，写操作经确认预览与审批，记忆管理员对话不进入书友检索与后台抽取，并完成 PostgreSQL schema v3 修订 actor 迁移。",
+      "expect": {
+        "contracts": [
+          "MEMORY-ADMIN-AGENT"
+        ],
+        "decisions": [
+          "DEC-024"
+        ],
+        "files": [
+          "src/bookfriend/novel_app/memory_admin/tools.py",
+          "docs/memory-admin-architecture.md"
+        ],
+        "tests": [
+          "tests/acceptance/test_memory_admin_contracts.py"
+        ]
+      }
     }
   ]
 }

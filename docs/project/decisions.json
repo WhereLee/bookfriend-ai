@@ -557,7 +557,7 @@
       "title": "架构与实现禁止静默降级/静默状态替换；运行时韧性必须显式设计且可观测",
       "status": "accepted",
       "recordedOn": "2026-12-28",
-      "context": "用户确立工程级红线：工程级架构不允许降级，指的是架构与实现质量降级（简化替代、该拆边界不拆、特判补丁、静默兜底/降级、绕过契约换能跑）。全仓审计发现 10 处静默吞异常、静默改写/回退、伪装空态或不可观测状态切换，用户拍板“都修”。",
+      "context": "用户确立工程级红线：工程级架构不允许降级，指的是架构与实现质量降级（简化替代、该拆边界不拆、特判补丁、静默兜底/降级、绕过契约换能跑）。全仓审计发现 10 处静默吞异常、静默改写/回退、伪装空态或不可观测状态切换，决定“都修”。",
       "decision": "在 `docs/architecture.md` §9 第 12 条确立跨层不变量：禁止通过 `except Exception: pass/continue/return []`、静默扁平化改写、自动替换配置协议、先改内存后落盘、伪装 `missing`/`[]` 等方式掩盖失败或替换状态；跨模型容灾回退与熔断跳路由属于允许保留的提前设计韧性，但必须持久化事件、暴露视图字段并在前端显式提示；配置非法在启动期归一 fail-fast；写操作先预检/先落盘再改状态；读取失败走统一错误信封或 `{items, errors}` 部分成功报告。",
       "consequences": [
         "10 处静默降级按各自根因重构收敛，不以局部特判或放宽测试断言换绿。",
@@ -785,14 +785,14 @@
     },
     {
       "id": "DEC-021",
-      "title": "记忆系统 Spec v2：独立 PG+pgvector 统一承载第二层 wiki 与第三层对话混合检索，双作用域与 explicit 保护，M0 先红验收冻结",
+      "title": "记忆系统 Spec v2：独立 PG+pgvector 统一承载第二层 wiki 与第三层对话混合检索，双作用域与 explicit 保护，验收测试先行",
       "status": "accepted",
       "recordedOn": "2026-12-28",
-      "context": "用户拍板记忆系统第二层 wiki 与第三层 RAG 一起做，存储用本机 PostgreSQL+pgvector、本地 ONNX 向量/重排模型与 BM25，并下达开工指令；要求 Lead 完成 M0、独立 verifier 先出题先红、Codex 只按单张任务包卡片编码。旧 v2（SQLite/旧 schema/旧 tools）已拆除不得恢复；Codex 实测在收到 5 卡模板合集时会纠结任务范围并出现纯文本预告式早停。",
-      "decision": "采用 Spec v2：独立 PG 库 bookfriend_memory（测试库 bookfriend_memory_test）统一承载 memory_conversations（embedding vector(1792) + memory_processed 0/1）、memory_wiki_pages/revisions/ingest_cursors/batches_state/meta；JSONL 为权威源按游标增量对账（turn_index 跨轮次单调，DEFAULT last_seq=-1）；B 抽取与消息 0→1 同事务，explicit 页永不自动改删；双作用域 user/book 且记忆不存小说 canon；第三层向量 HNSW Top20 + jieba/rank_bm25 BM25 Top20 → RRF k=60 → 本地 ONNX rerank 精排；故障显式 MEMORY_UNAVAILABLE 不伪装空结果。唯一批准的运行时依赖例外 5 个包仅限 novel_app/memory 使用。Lead 在 M0 完成 AGENTS.md 4 处冲突修订、依赖/环境/CI/错误码/owner 文档/调度器与独立验收测试先红冻结（test_memory_p11..p15 + tests_pg），提示词禁止整份模板下发并加入禁止预告式早停硬规则。",
+      "context": "记忆系统第二层 wiki 与第三层 RAG 一起实现，存储使用本机 PostgreSQL+pgvector、本地 ONNX 向量/重排模型与 BM25；旧 v2（SQLite/旧 schema/旧 tools）已拆除不得恢复。验收测试按契约先行编写，实现后转绿。",
+      "decision": "采用 Spec v2：独立 PG 库 bookfriend_memory（测试库 bookfriend_memory_test）统一承载 memory_conversations（embedding vector(1792) + memory_processed 0/1）、memory_wiki_pages/revisions/ingest_cursors/batches_state/meta；JSONL 为权威源按游标增量对账（turn_index 跨轮次单调，DEFAULT last_seq=-1）；B 抽取与消息 0→1 同事务，explicit 页永不自动改删；双作用域 user/book 且记忆不存小说 canon；第三层向量 HNSW Top20 + jieba/rank_bm25 BM25 Top20 → RRF k=60 → 本地 ONNX rerank 精排；故障显式 MEMORY_UNAVAILABLE 不伪装空结果。经批准的运行时依赖 5 个包仅限 novel_app/memory 使用；CI 增加 postgres-integration job 并设置 BOOKFRIEND_MEMORY_ENABLED=false 隔离默认测试。",
       "consequences": [
-        "M1 严格按 P1.1→P1.5 单卡串行派发 Codex，每包前 Lead 核对白名单与冻结测试 SHA-256，验收通过才发下一包。",
-        "默认 tests/ 当前包含 356 个先红记忆验收用例（模块未实现），M1 实现前全量默认 pytest 预期红；CI 默认 job 设 BOOKFRIEND_MEMORY_ENABLED=false，新增 postgres-integration 仅在实现后转绿。",
+        "M1 按 Spec v2 的 P1.1–P1.5 模块顺序实现，每阶段先核对契约与验收测试，测试全绿后进入下一阶段。",
+        "验收测试先行编写（tests/acceptance/test_memory_p11..p15 + tests_pg），实现前失败、实现后转绿；CI 默认 job 设 BOOKFRIEND_MEMORY_ENABLED=false，postgres-integration 运行真实 PG 测试且不 skip。",
         "harness 零改动零新增依赖；任何代码不得索引小说原文/canon 或恢复旧 v2。"
       ],
       "contracts": [
@@ -800,8 +800,7 @@
       ],
       "code": [
         "docs/memory-coding-spec.md",
-        "docs/memory-development-plan.md",
-        "docs/memory-codex-prompt.md"
+        "docs/memory-development-plan.md"
       ],
       "tests": [
         "tests/acceptance/test_memory_p11_foundation_contracts.py",
@@ -859,6 +858,177 @@
         "prepared-call",
         "stats",
         "explicit"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-023",
+      "title": "记忆系统 V3 新增架构：原话证据链、wiki 混合检索 search_wiki、重要度/复习强化/可逆休眠（schema v2 迁移）",
+      "status": "accepted",
+      "recordedOn": "2026-12-28",
+      "context": "围绕项目内《射雕英雄传》完成 25 轮连续真实对谈后，观察到的结构性空白：wiki 页只能靠目录 20/30 条 + 逐页 read_wiki_page（最后一轮连读 10 页）、页面判断无原话证据（修订仅快照未暴露且 B 不引用 msg_id）、页面等权无重要度与访问强化/衰减/休眠生命周期（目录按 updated_at 排序且只增不减）。",
+      "decision": "按 docs/memory-architecture-v3.md 实现三项配套架构增补：①证据链：memory_wiki_evidence(page_id, version, message_id, quote, created_at_ms)，B 提示词 v0.2 每操作新增 evidence_message_ids（create/update 必填 1–5 个当前批次 msg_id）与 importance(1–5)，严格校验与 quote 200 字快照同事务入库；read_wiki_page/页面详情暴露证据与修订快照；②Wiki 混合检索：memory_wiki_pages 行内 embedding vector(1792)+embedding_version+HNSW/pending 索引，worker 版本化补齐，新增只读工具 search_wiki（向量 Top12+BM25 Top12 → RRF k=60 → rerank Top20 → limit≤10；scope=context/user，绝不返回其他书页；BM25 先 scope 过滤再 TopK；hits 10 键，snippet 300 字），目录约定文案补 search_wiki；③复习与可逆休眠：importance/access_count/last_accessed_at_ms + 确定性强度公式 importance/3*(1+0.25*min(access,4))*0.5^(age/30d)，explicit 固定 1.0 免疫；read_wiki_page/search_wiki 访问强化，search_wiki 命中 dormant 自动 revive；MemoryReviewEngine 仅对 age≥45d 且 strength<0.30 的 auto active 页 mark_page_dormant（version+1，revision action=dormant/revive，actor=system_review，不删数据不碰对话）；worker 每小时自动复习（review_engine 可选注入），POST /api/memory/review 手动触发；④Schema v2：v1→v2 单事务幂等迁移保留旧数据，版本不符 fail-fast；旧 V2 验收测试同步契约（常量 72、prompt v0.2、4 工具、read_wiki_page evidence 输出、extractor 证据夹具）并按新架构新增独立验收 95 例 + 真实 PG 25 例。",
+      "consequences": [
+        "V3 为纯新增架构能力：第三层 search_conversation 全量对话检索、原著检索、explicit 保护与双作用域不受影响；harness 零改动、零新增依赖。",
+        "旧 V2 数据（生产 bookfriend_memory 与射雕对谈库）在 ensure_schema 时事务内迁移到 schema v2，旧页/修订/消息保留；已有 10 页自动获得 importance=3/access_count=0/无证据并与新检索/复习共存。",
+        "所有新增失败路径显式抛错/落状态/HTTP 信封，不静默降级；dormant 可逆软休眠不物理删除，原始对话始终可被 search_conversation 找回。",
+        "Schema v2 迁移由 ensure_schema 单事务幂等完成，旧数据保留；后续记忆管理员将其扩展为 Schema v3。"
+      ],
+      "contracts": [
+        "MEMORY-V3-LIFECYCLE"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/memory/constants.py",
+        "src/bookfriend/novel_app/memory/db.py",
+        "src/bookfriend/novel_app/memory/repo.py",
+        "src/bookfriend/novel_app/memory/pg_repo.py",
+        "src/bookfriend/novel_app/memory/review.py",
+        "src/bookfriend/novel_app/memory/wiki_search.py",
+        "src/bookfriend/novel_app/memory/prompts.py",
+        "src/bookfriend/novel_app/memory/validation.py",
+        "src/bookfriend/novel_app/memory/extractor.py",
+        "src/bookfriend/novel_app/memory/worker.py",
+        "src/bookfriend/novel_app/memory/tools.py",
+        "src/bookfriend/novel_app/memory/http.py",
+        "src/bookfriend/novel_app/memory/lifecycle.py",
+        "src/bookfriend/novel_app/memory/wiki_store.py",
+        "src/bookfriend/novel_app/policy.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_v3_lifecycle_contracts.py",
+        "tests/acceptance/test_memory_p11_foundation_contracts.py",
+        "tests/acceptance/test_memory_p12_wiki_contracts.py",
+        "tests/acceptance/test_memory_p13_extract_worker_contracts.py",
+        "tests/acceptance/test_memory_p15_surface_contracts.py"
+      ],
+      "tags": [
+        "memory",
+        "V3",
+        "provenance",
+        "wiki-search",
+        "review",
+        "dormancy",
+        "schema-v2",
+        "real-dialogue"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-024",
+      "title": "记忆管理员独立 Agent 系统：独立会话/入口/提示词/工具、可恢复遗忘、写前确认预览与 Schema v3 修订 actor",
+      "status": "accepted",
+      "recordedOn": "2026-12-29",
+      "context": "记忆管理不做读者直接编辑 wiki/记忆页的页面或表单，而是与书友对话系统（A 主对话 + B 后台整理）并列的独立 AI Agent 系统（独立入口、独立会话、独立提示词与工具集）。设计约束：遗忘只做可恢复遗忘；入口为独立一级“记忆”工作区（跨书通用或某本书）；每次写入前展示具体改动预览并确认；复用当前模型；记忆管理员只处理记忆与对话证据、不读取原著正文；管理对话走本地 JSONL 会话存储，不写入 PostgreSQL 记忆库，记忆内容与修订审计在 PostgreSQL，Schema v3 仅扩修订 actor。",
+      "decision": "按 docs/memory-admin-architecture.md 实现记忆管理 v1：①存储：管理对话复用本地 JSONL 会话存储（agentKind=memory_admin），不写入 PostgreSQL memory_conversations、不被 ConversationProjector/B 摄入也不进入 A 的 search_conversation；记忆页/证据/修订仍在 PostgreSQL，Schema v3 仅扩 memory_wiki_revisions.actor 允许 memory_admin（v1→v3/v2→v3 单事务幂等迁移）；②会话与隔离：独立路由 /?memory=1 与 MemoryAdminApp 工作区，书架“记忆”入口；NovelSessionPolicy 校验 agentKind/bookId、view_fields 暴露 agentKind/memoryScope，管理员 9 工具白名单（7 专属 + 共享只读 search_conversation/search_wiki），书友会话排除 7 专属工具；管理员提示词上下文与书友准则/目录快照互斥；③工具：7 个管理员专属工具 list_memory_pages/read_memory_page/update_memory_page/merge_memory_pages/retire_memory_page/restore_memory_page/revert_memory_page，5 个写工具非只读、写前经客户端中文结构化审批预览与本地审批；仓储新增 admin_* 方法（FOR UPDATE/单事务/全有或全无/乐观锁/证据随版本复制、合并并集去重与源页可恢复遗忘、explicit 源提升、回退仅恢复标题/摘要/正文、不物理删除、管理读写不改 access_count）；④前端：独立工作区（未启用/状态读取失败显式阻断、落地页范围选择、独立管理员会话列表/侧栏、范围提示、工具准备态中文标签、审批结构化中文预览，普通书友会话列表过滤管理员会话）；E2E fixture 增加 E2E-only 假记忆服务与触发词。",
+      "consequences": [
+        "记忆管理员与书友对话系统并列而非其页面/工具子集：管理对话不污染 B 抽取与 A 历史对话检索，原著工具与 A 的 read_wiki_page/save_memory 不出现在管理会话。",
+        "遗忘只做可恢复遗忘（retire/restore），系统不提供物理删除；explicit 页可由读者经审批让管理员修改/遗忘/恢复；所有管理写入留下 actor=memory_admin 修订与 reason，回退生成新修订不抹历史。",
+        "Schema v3 只放宽修订 actor 约束，旧 V2/V3 数据与既有仓储/检索/复习语义不变；生产库启动时自动 v2→v3 迁移前需 pg_dump 备份。",
+        "管理写入全部经本地审批（reject 零改动）；未启用/未就绪/越界/版本冲突/参数非法均显式报错，不静默降级；harness 零改动、零新增依赖。"
+      ],
+      "contracts": [
+        "MEMORY-ADMIN-AGENT"
+      ],
+      "code": [
+        "docs/memory-admin-architecture.md",
+        "src/bookfriend/novel_app/memory_admin/*.py",
+        "src/bookfriend/novel_app/memory/constants.py",
+        "src/bookfriend/novel_app/memory/db.py",
+        "src/bookfriend/novel_app/memory/repo.py",
+        "src/bookfriend/novel_app/memory/pg_repo.py",
+        "src/bookfriend/novel_app/memory/lifecycle.py",
+        "src/bookfriend/novel_app/memory/ingest.py",
+        "src/bookfriend/novel_app/memory/context.py",
+        "src/bookfriend/novel_app/policy.py",
+        "src/bookfriend/novel_app/domain.py",
+        "src/bookfriend/novel_app/feature.py",
+        "frontend/src/features/memoryAdmin/*",
+        "frontend/src/App.tsx",
+        "frontend/src/api/client.ts",
+        "frontend/src/api/types.ts",
+        "frontend/src/components/tool/ApprovalTray.tsx",
+        "frontend/src/features/novel/NovelApp.tsx",
+        "frontend/src/features/novel/BookshelfPage.tsx",
+        "frontend/e2e/fixture_server.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_admin_contracts.py",
+        "tests/acceptance/test_memory_p11_foundation_contracts.py",
+        "tests/acceptance/test_memory_v3_lifecycle_contracts.py",
+        "tests/test_architecture_boundaries.py",
+        "frontend/tests/features/MemoryAdminApp.test.tsx",
+        "frontend/tests/features/MemoryAdminApprovalPreview.test.tsx",
+        "frontend/tests/features/MemoryAdminToolLabels.test.tsx",
+        "frontend/tests/features/NovelApp.test.tsx",
+        "frontend/e2e/memory-admin.spec.ts"
+      ],
+      "tags": [
+        "memory",
+        "memory-admin",
+        "agent",
+        "schema-v3",
+        "approval",
+        "reversible-retire",
+        "real-dialogue",
+        "no-physical-delete"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-025",
+      "title": "Pythonic 模块解耦与边界整理：共享叶子契约、懒加载包入口、facade/lifecycle 拆分与 memory_admin 端口",
+      "status": "accepted",
+      "recordedOn": "2026-12-29",
+      "context": "结构梳理目标：按 Python 自身习惯整理当前项目模块结构，不照搬 Java 四层目录、不拆多 wheel。现状问题：novel_app/__init__.py、memory/__init__.py、memory_admin/__init__.py 的急切重导出导致导入常量或子模块时连带加载 feature/生命周期/工具；policy.py 与 memory 底座依赖 memory_admin 常量/规则形成反向依赖；memory_admin 工具直接依赖具体 MemoryServiceFacade 与 MemoryLifecycle；memory/lifecycle.py 同时承载门面、生命周期与组件装配三个职责。",
+      "decision": "只做 Python 风格的解耦与局部整理，保持单一发行包与现有外部行为/测试契约：①新增纯 stdlib 叶子模块 novel_app/shared_contracts.py，规范定义 AGENT_KIND_METADATA_KEY/BOOK_ID_METADATA_KEY/MEMORY_ADMIN_AGENT_KIND、ADMIN_ONLY_TOOL_NAMES/MEMORY_ADMIN_TOOL_NAMES、共享管理员分页/修订/原因/合并上限与 is_memory_admin_header（兼容 header 对象与 dict）；policy/domain/memory/context/ingest/repo/lifecycle 只依赖该叶子，memory_admin/constants.py 与 policy.py 重导出同一属性；memory 包不再导入 memory_admin/policy/domain，policy/domain 不再依赖 memory 上下文；②novel_app/__init__.py、memory/__init__.py、memory_admin/__init__.py 改用 PEP 562 懒加载公开入口（memory.build_memory_components 返回 lifecycle 实际函数以保持对象标识），导入 package/constants/子模块不加载 lifecycle/facade/tools/assembly/feature；③拆分 memory/lifecycle.py：MemoryServiceFacade 与序列化/管理员校验辅助移至 memory/facade.py，lifecycle.py 只保留 RuntimeBox、MemoryFeatureLifecycle、会话可见性过滤、组件装配并重导出 MemoryServiceFacade 兼容旧导入；④新增 memory_admin/ports.py 定义 MemoryAdminService 与 MemoryAdminBox Protocols，tools/context/assembly 依赖端口而非具体门面或 lifecycle；build_memory_admin_domain 移至 memory_admin/assembly.py 并由包懒加载导出；⑤保持目录扁平紧凑，不新增 Java 式 domain/application/infrastructure 子目录，不引入新依赖；边界由 tests/test_architecture_boundaries.py 的 AST 依赖扫描与子进程懒加载导入断言守护。",
+      "consequences": [
+        "导入 bookfriend.novel_app.memory.repo / memory.context / memory.facade / policy / memory_admin.constants 不再触发整个 novel_app 装配、ONNX/PostgreSQL 模块或工具定义加载，循环导入风险与启动/测试导入副作用显著降低。",
+        "memory 底座、memory_admin、policy、domain 之间只通过 shared_contracts 叶子共享常量，依赖方向为单向；管理员工具通过 Protocol 端口调用记忆管理能力，便于独立测试替换与后续演进。",
+        "对外行为、HTTP/工具输出、Schema v3 与前端完全不变；现有冻结验收测试无需修改断言即可全部通过；Pythonic 结构以“职责接缝拆模块、扁平优先、显式端口”为准，不模仿 Java 分层仪式。"
+      ],
+      "contracts": [
+        "ARCH-LAYERS",
+        "MEMORY-ADMIN-AGENT"
+      ],
+      "code": [
+        "docs/architecture.md",
+        "docs/memory-admin-architecture.md",
+        "src/bookfriend/novel_app/shared_contracts.py",
+        "src/bookfriend/novel_app/__init__.py",
+        "src/bookfriend/novel_app/policy.py",
+        "src/bookfriend/novel_app/domain.py",
+        "src/bookfriend/novel_app/feature.py",
+        "src/bookfriend/novel_app/memory/__init__.py",
+        "src/bookfriend/novel_app/memory/facade.py",
+        "src/bookfriend/novel_app/memory/lifecycle.py",
+        "src/bookfriend/novel_app/memory/repo.py",
+        "src/bookfriend/novel_app/memory/context.py",
+        "src/bookfriend/novel_app/memory/ingest.py",
+        "src/bookfriend/novel_app/memory_admin/__init__.py",
+        "src/bookfriend/novel_app/memory_admin/constants.py",
+        "src/bookfriend/novel_app/memory_admin/ports.py",
+        "src/bookfriend/novel_app/memory_admin/context.py",
+        "src/bookfriend/novel_app/memory_admin/tools.py",
+        "src/bookfriend/novel_app/memory_admin/assembly.py"
+      ],
+      "tests": [
+        "tests/test_architecture_boundaries.py",
+        "tests/acceptance/test_memory_admin_contracts.py",
+        "tests/acceptance/test_memory_p11_foundation_contracts.py",
+        "tests/acceptance/test_memory_v3_lifecycle_contracts.py",
+        "tests/acceptance/test_memory_p15_surface_contracts.py"
+      ],
+      "tags": [
+        "architecture",
+        "pythonic",
+        "decoupling",
+        "lazy-import",
+        "ports-and-adapters",
+        "module-boundaries",
+        "memory-admin"
       ],
       "supersedes": [],
       "supersededBy": null

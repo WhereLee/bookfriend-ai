@@ -32,7 +32,15 @@ _PAGE_NOT_FOUND_MESSAGE = "未找到指定的记忆页，或该页已失效。"
 _EXTRACT_ACCEPTED_MESSAGE = "已触发后台记忆整理，可通过 /api/memory/status 查看进度"
 
 _ALLOWED_SCOPES = ("user", "book")
-_ALLOWED_STATUSES = ("active", "retired")
+_ALLOWED_STATUSES = ("active", "dormant", "retired")
+_REVIEW_UNAVAILABLE_MESSAGE = "触发记忆复习失败，请稍后重试。"
+_REVIEW_REPORT_KEYS = (
+    "evaluated",
+    "dormantCount",
+    "dormantPageIds",
+    "skippedExplicit",
+    "skippedConflicts",
+)
 
 _STATS_ZERO: Mapping[str, int] = {
     "totalConversations": 0,
@@ -106,6 +114,43 @@ def _parse_int(raw: str | None, *, name: str, minimum: int, maximum: int | None)
 def _backend_unavailable(message: str, exc: BaseException) -> LocalError:
     log.warning("memory http backend failure: %s", type(exc).__name__)
     return LocalError(message, code="MEMORY_UNAVAILABLE")
+
+
+def _review_report_payload(report: Any) -> dict[str, Any]:
+    """把门面返回的 ReviewReport（或已成形报告 dict）显式转成固定 5 键响应。
+
+    无法识别或字段非法时上抛 ``LocalError``，绝不返回假成功的空报告。
+    """
+    if isinstance(report, Mapping) and all(
+        key in report for key in _REVIEW_REPORT_KEYS
+    ):
+        return {
+            "evaluated": int(report["evaluated"]),
+            "dormantCount": int(report["dormantCount"]),
+            "dormantPageIds": [str(item) for item in report["dormantPageIds"]],
+            "skippedExplicit": int(report["skippedExplicit"]),
+            "skippedConflicts": int(report["skippedConflicts"]),
+        }
+    attribute_names = (
+        "evaluated",
+        "dormant_ids",
+        "skipped_explicit",
+        "skipped_conflicts",
+    )
+    if all(hasattr(report, name) for name in attribute_names):
+        dormant_ids = [str(item) for item in report.dormant_ids]
+        return {
+            "evaluated": int(report.evaluated),
+            "dormantCount": len(dormant_ids),
+            "dormantPageIds": dormant_ids,
+            "skippedExplicit": int(report.skipped_explicit),
+            "skippedConflicts": int(report.skipped_conflicts),
+        }
+    log.warning(
+        "memory review returned unexpected report type: %s",
+        type(report).__name__,
+    )
+    raise LocalError(_REVIEW_UNAVAILABLE_MESSAGE, code="MEMORY_UNAVAILABLE")
 
 
 def create_memory_router(box: "MemoryRuntimeBox") -> APIRouter:
@@ -215,6 +260,18 @@ def create_memory_router(box: "MemoryRuntimeBox") -> APIRouter:
         except Exception as exc:
             raise _backend_unavailable("触发向量补齐失败，请稍后重试。", exc) from exc
         return JSONResponse(status_code=202, content={"accepted": True})
+
+    @router.post("/review")
+    def memory_review() -> dict[str, Any]:
+        service = _require_service(box)
+        try:
+            report = service.trigger_review()
+            payload = _review_report_payload(report)
+        except LocalError:
+            raise
+        except Exception as exc:
+            raise _backend_unavailable(_REVIEW_UNAVAILABLE_MESSAGE, exc) from exc
+        return payload
 
     return router
 

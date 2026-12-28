@@ -16,6 +16,7 @@ from typing import Any
 
 from bookfriend.harness.session.events import is_internal_user_message
 
+from ..shared_contracts import is_memory_admin_header
 from .repo import DialogueMessageInput, MemoryRepo
 
 log = logging.getLogger(__name__)
@@ -241,6 +242,8 @@ class ConversationProjector:
                     header = self._parse_header(record)
                     header_seen = True
                     if header.get("origin") == "subagent":
+                        return 0
+                    if is_memory_admin_header(header):
                         return 0
                     book_id = self._header_book_id(header)
                     continue

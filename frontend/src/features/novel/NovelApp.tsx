@@ -186,7 +186,10 @@ export function NovelApp() {
     };
   }, [chaptersQuery.data]);
   const sessions = useMemo(
-    () => (sessionsQuery.data?.sessions ?? []) as NovelSessionSummary[],
+    () =>
+      ((sessionsQuery.data?.sessions ?? []) as NovelSessionSummary[]).filter(
+        (session) => session.agentKind !== "memory_admin",
+      ),
     [sessionsQuery.data],
   );
   const sessionErrors = useMemo<SessionListIssue[]>(
@@ -292,7 +295,9 @@ export function NovelApp() {
   /* eslint-disable react-hooks/set-state-in-effect -- one-shot route initialization from the books/sessions queries */
   useEffect(() => {
     if (routeReady || !sessionsQuery.data || booksQuery.isPending) return;
-    const sessionList = (sessionsQuery.data?.sessions ?? []) as NovelSessionSummary[];
+    const sessionList = ((sessionsQuery.data?.sessions ?? []) as NovelSessionSummary[]).filter(
+      (session) => session.agentKind !== "memory_admin",
+    );
     const bookList = booksQuery.data?.books ?? [];
     const hashId = readHash();
     const urlBookId = readNovelBookFromUrl();
@@ -803,6 +808,7 @@ export function NovelApp() {
         onRefreshBooks={() => booksQuery.refetch()}
         onBookRemoved={handleBookRemoved}
         onOpenBook={openBook}
+        onOpenMemory={() => window.location.assign("/?memory=1")}
         legacySessions={legacySessions}
         onOpenLegacySession={openLegacySession}
         theme={theme}

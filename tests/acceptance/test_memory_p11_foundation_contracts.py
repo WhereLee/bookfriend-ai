@@ -1,9 +1,11 @@
 """Independent acceptance contracts for memory P1.1 foundation.
 
 Contract anchors:
-- docs/memory-coding-spec.md §4.2 常量登记表（50 个常量）
+- docs/memory-coding-spec.md §4.2 常量登记表（V3 同步为 72 个常量）
+- docs/memory-architecture-v3.md §7 常量登记总表（变更 schema/prompt 版本 + 22 个新增常量）
 - docs/memory-coding-spec.md §5.1 异常类层级
 - docs/memory-coding-spec.md §6.1–§6.3 数据类、仓储接口与 InMemoryMemoryRepo
+- docs/memory-architecture-v3.md §3.1 数据类新增字段与 MemoryEvidence
 - docs/memory-coding-spec.md §7 干净对话增量对账（ConversationProjector）
 - docs/memory-coding-spec.md §11.2 from_mapping/from_env/check_runtime_ready
 - docs/memory-coding-spec.md §13.2 配置与 DDL（P1.1）/ 对账（P1.1）锚点
@@ -249,11 +251,11 @@ def _messages_by_content(messages: list[Any]) -> dict[str, Any]:
 
 
 def test_constants_table_matches_spec_literals_exactly() -> None:
-    """锚点：memory-coding-spec §4.2 常量登记表（50 个常量独立字面量、类型逐一核对）。"""
+    """锚点：memory-coding-spec §4.2 + V3 §7 常量登记总表（72 个常量为独立字面量、类型逐一核对）。"""
     from bookfriend.novel_app.memory import constants
 
     expected: dict[str, Any] = {
-        "MEMORY_SCHEMA_VERSION": 1,
+        "MEMORY_SCHEMA_VERSION": 3,
         "MEMORY_DEFAULT_PG_HOST": "127.0.0.1",
         "MEMORY_DEFAULT_PG_PORT": 5432,
         "MEMORY_DEFAULT_PG_DB": "bookfriend_memory",
@@ -280,7 +282,7 @@ def test_constants_table_matches_spec_literals_exactly() -> None:
         "B_FAILURE_COOLDOWN_S": 300.0,
         "B_REQUEST_TIMEOUT_S": 60.0,
         "B_STREAM_IDLE_TIMEOUT_S": 30.0,
-        "MEMORY_PROMPT_VERSION": "memory-b-v0.1",
+        "MEMORY_PROMPT_VERSION": "memory-b-v0.2",
         "WIKI_INDEX_MAX_USER_ITEMS": 20,
         "WIKI_INDEX_MAX_BOOK_ITEMS": 30,
         "WIKI_INDEX_MAX_CHARS": 6000,
@@ -572,11 +574,12 @@ def test_repo_exception_hierarchy_and_codes() -> None:
 
 
 def test_repo_dataclass_fields_and_frozen_contract() -> None:
-    """锚点：memory-coding-spec §6.1 数据类（DialogueMessageInput/DialogueMessage/WikiPage/WikiRevision/ConversationHit/MemoryOperationInput）。"""
+    """锚点：memory-coding-spec §6.1 + V3 §3.1 数据类（新增 WikiPage/MemoryOperationInput 字段与 MemoryEvidence）。"""
     from bookfriend.novel_app.memory.repo import (
         ConversationHit,
         DialogueMessage,
         DialogueMessageInput,
+        MemoryEvidence,
         MemoryOperationInput,
         WikiPage,
         WikiRevision,
@@ -617,6 +620,9 @@ def test_repo_dataclass_fields_and_frozen_contract() -> None:
             "version",
             "created_at_ms",
             "updated_at_ms",
+            "importance",
+            "access_count",
+            "last_accessed_at_ms",
         },
         WikiRevision: {
             "page_id",
@@ -639,6 +645,15 @@ def test_repo_dataclass_fields_and_frozen_contract() -> None:
             "summary",
             "body_markdown",
             "reason",
+            "evidence_message_ids",
+            "importance",
+        },
+        MemoryEvidence: {
+            "page_id",
+            "version",
+            "message_id",
+            "quote",
+            "created_at_ms",
         },
     }
     for cls, expected in expected_fields.items():
@@ -684,6 +699,28 @@ def test_repo_dataclass_fields_and_frozen_contract() -> None:
         message.content = "改"  # type: ignore[misc]
     with pytest.raises(dataclasses.FrozenInstanceError):
         hit.rrf_score = 1.0  # type: ignore[misc]
+
+    # V3 §3.1 新字段默认值（兼容旧构造）
+    assert page.importance == 3
+    assert page.access_count == 0
+    assert page.last_accessed_at_ms is None
+    op = MemoryOperationInput(action="create", scope="user", book_id=None)
+    assert op.evidence_message_ids == ()
+    assert op.importance is None
+    evidence = MemoryEvidence(
+        page_id="p1",
+        version=1,
+        message_id=7,
+        quote="原话",
+        created_at_ms=1000,
+    )
+    assert evidence.page_id == "p1"
+    assert evidence.version == 1
+    assert evidence.message_id == 7
+    assert evidence.quote == "原话"
+    assert evidence.created_at_ms == 1000
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        evidence.quote = "改"  # type: ignore[misc]
 
 
 # ---------------------------------------------------------------------------

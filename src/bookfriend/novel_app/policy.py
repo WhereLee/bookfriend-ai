@@ -7,8 +7,16 @@ from ..harness.tools import ToolRegistry
 from ..local.errors import LocalError, LocalValidationError
 from ..novel.errors import NovelError
 from ..novel.service import NovelLibrary
+from .shared_contracts import (
+    ADMIN_ONLY_TOOL_NAMES,
+    AGENT_KIND_METADATA_KEY,
+    BOOK_ID_METADATA_KEY,
+    MEMORY_ADMIN_AGENT_KIND,
+    MEMORY_ADMIN_TOOL_NAMES,
+    is_memory_admin_header,
+)
 
-NOVEL_BOOK_METADATA_KEY = "bookId"
+NOVEL_BOOK_METADATA_KEY = BOOK_ID_METADATA_KEY
 NOVEL_TOOL_NAMES = (
     "list_books",
     "list_chapters",
@@ -17,6 +25,7 @@ NOVEL_TOOL_NAMES = (
     "read_wiki_page",
     "save_memory",
     "search_conversation",
+    "search_wiki",
 )
 NOVEL_HIDDEN_TOOL_NAMES = frozenset(
     {
@@ -48,6 +57,12 @@ class NovelSessionPolicy:
         if not isinstance(metadata, Mapping):
             raise LocalValidationError("metadata must be a JSON object")
         result = dict(metadata)
+        if AGENT_KIND_METADATA_KEY in result:
+            raw_kind = result[AGENT_KIND_METADATA_KEY]
+            if not isinstance(raw_kind, str):
+                raise LocalValidationError("agentKind 必须是字符串")
+            if raw_kind != MEMORY_ADMIN_AGENT_KIND:
+                raise LocalValidationError("agentKind 只能是 memory_admin")
         raw_book = result.get(NOVEL_BOOK_METADATA_KEY)
         if raw_book is not None:
             if not isinstance(raw_book, str):
@@ -69,12 +84,15 @@ class NovelSessionPolicy:
         return result
 
     def tool_filter(self, header: SessionHeader) -> tuple[str, ...] | None:
+        if is_memory_admin_header(header):
+            return MEMORY_ADMIN_TOOL_NAMES
         if self._tools is None:
             return NOVEL_TOOL_NAMES
         return tuple(
             tool.name
             for tool in self._tools.get_all()
             if tool.name not in NOVEL_HIDDEN_TOOL_NAMES
+            and tool.name not in ADMIN_ONLY_TOOL_NAMES
         )
 
     def view_fields(self, header: SessionHeader) -> Mapping[str, Any]:
@@ -84,12 +102,23 @@ class NovelSessionPolicy:
             raw = metadata.get(NOVEL_BOOK_METADATA_KEY)
             if isinstance(raw, str) and raw.strip():
                 book_id = raw.strip()
+        if is_memory_admin_header(header):
+            return {
+                "bookId": book_id,
+                "agentKind": MEMORY_ADMIN_AGENT_KIND,
+                "memoryScope": "book" if book_id else "user",
+            }
         return {"bookId": book_id}
 
 
 __all__ = [
+    "ADMIN_ONLY_TOOL_NAMES",
+    "AGENT_KIND_METADATA_KEY",
+    "MEMORY_ADMIN_AGENT_KIND",
+    "MEMORY_ADMIN_TOOL_NAMES",
     "NOVEL_BOOK_METADATA_KEY",
     "NOVEL_HIDDEN_TOOL_NAMES",
     "NOVEL_TOOL_NAMES",
     "NovelSessionPolicy",
+    "is_memory_admin_header",
 ]

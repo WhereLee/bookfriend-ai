@@ -19,12 +19,19 @@ from .db import db_connection, db_transaction
 from .repo import (
     DialogueMessage,
     DialogueMessageInput,
+    MemoryEvidence,
     MemoryOperationInput,
     MemoryPageNotFoundError,
     MemoryRepoConflictError,
     MemoryRepoProtectedError,
     WikiPage,
     WikiRevision,
+    _evidence_quote,
+    _is_strict_int,
+    _validate_admin_list_params,
+    _validate_admin_merge_request,
+    _validate_admin_scope_and_book,
+    _validate_wiki_scope,
 )
 
 _MESSAGE_COLUMNS = (
@@ -33,7 +40,8 @@ _MESSAGE_COLUMNS = (
 )
 _PAGE_COLUMNS = (
     "id, scope, book_id, title, summary, body_markdown, origin, status, "
-    "version, created_at_ms, updated_at_ms"
+    "version, created_at_ms, updated_at_ms, importance, access_count, "
+    "last_accessed_at_ms"
 )
 _REVISION_COLUMNS = (
     "page_id, version, action, actor, snapshot_title, snapshot_summary, "
@@ -79,6 +87,23 @@ def _row_to_page(row: dict[str, Any]) -> WikiPage:
         version=int(row["version"]),
         created_at_ms=int(row["created_at_ms"]),
         updated_at_ms=int(row["updated_at_ms"]),
+        importance=int(row["importance"]),
+        access_count=int(row["access_count"]),
+        last_accessed_at_ms=(
+            None
+            if row["last_accessed_at_ms"] is None
+            else int(row["last_accessed_at_ms"])
+        ),
+    )
+
+
+def _row_to_evidence(row: dict[str, Any]) -> MemoryEvidence:
+    return MemoryEvidence(
+        page_id=str(row["page_id"]),
+        version=int(row["version"]),
+        message_id=int(row["message_id"]),
+        quote=str(row["quote"]),
+        created_at_ms=int(row["created_at_ms"]),
     )
 
 
@@ -136,6 +161,59 @@ class PgMemoryRepo:
                 reason,
                 now_ms,
             ),
+        )
+
+    @staticmethod
+    def _insert_evidence(
+        conn: psycopg.Connection,
+        *,
+        page_id: str,
+        version: int,
+        message_ids: tuple[int, ...] | list[int],
+        now_ms: int,
+    ) -> None:
+        """同一事务内校验证据消息存在并写入 quote 快照（去重保序，缺失消息抛冲突）。"""
+        unique_ids = list(dict.fromkeys(message_ids))
+        if not unique_ids:
+            return
+        rows = conn.execute(
+            "SELECT id, content FROM memory_conversations "
+            "WHERE id = ANY(%s::bigint[]) FOR SHARE",
+            (unique_ids,),
+        ).fetchall()
+        content_by_id = {int(row["id"]): str(row["content"]) for row in rows}
+        if len(content_by_id) != len(unique_ids):
+            raise MemoryRepoConflictError("证据引用的对话消息不存在")
+        for message_id in unique_ids:
+            conn.execute(
+                "INSERT INTO memory_wiki_evidence "
+                "(page_id, version, message_id, quote, created_at_ms) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (
+                    page_id,
+                    version,
+                    int(message_id),
+                    _evidence_quote(content_by_id[int(message_id)]),
+                    now_ms,
+                ),
+            )
+
+    @staticmethod
+    def _copy_evidence(
+        conn: psycopg.Connection,
+        *,
+        page_id: str,
+        from_version: int,
+        to_version: int,
+    ) -> None:
+        """把旧版本证据原样复制到新版本（message_id/quote/created_at_ms 不变，唯一键去重）。"""
+        conn.execute(
+            "INSERT INTO memory_wiki_evidence "
+            "(page_id, version, message_id, quote, created_at_ms) "
+            "SELECT %s, %s, message_id, quote, created_at_ms "
+            "FROM memory_wiki_evidence WHERE page_id = %s AND version = %s "
+            "ON CONFLICT (page_id, version, message_id) DO NOTHING",
+            (page_id, to_version, page_id, from_version),
         )
 
     @staticmethod
@@ -348,11 +426,18 @@ class PgMemoryRepo:
                     title = operation.title or ""
                     summary = operation.summary or ""
                     body_markdown = operation.body_markdown or ""
+                    importance = (
+                        operation.importance
+                        if operation.importance is not None
+                        else constants.WIKI_IMPORTANCE_DEFAULT
+                    )
                     conn.execute(
                         "INSERT INTO memory_wiki_pages "
                         "(id, scope, book_id, title, summary, body_markdown, origin, "
-                        "status, version, created_at_ms, updated_at_ms) "
-                        "VALUES (%s, %s, %s, %s, %s, %s, 'auto', 'active', 1, %s, %s)",
+                        "status, version, created_at_ms, updated_at_ms, importance, "
+                        "access_count, last_accessed_at_ms) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, 'auto', 'active', 1, %s, %s, "
+                        "%s, 0, NULL)",
                         (
                             page_id,
                             operation.scope,
@@ -362,6 +447,7 @@ class PgMemoryRepo:
                             body_markdown,
                             now_ms,
                             now_ms,
+                            importance,
                         ),
                     )
                     self._insert_revision(
@@ -374,6 +460,13 @@ class PgMemoryRepo:
                         snapshot_summary=summary,
                         snapshot_body=body_markdown,
                         reason="",
+                        now_ms=now_ms,
+                    )
+                    self._insert_evidence(
+                        conn,
+                        page_id=page_id,
+                        version=1,
+                        message_ids=operation.evidence_message_ids,
                         now_ms=now_ms,
                     )
                     result_pages.append(
@@ -389,6 +482,9 @@ class PgMemoryRepo:
                             version=1,
                             created_at_ms=now_ms,
                             updated_at_ms=now_ms,
+                            importance=importance,
+                            access_count=0,
+                            last_accessed_at_ms=None,
                         )
                     )
                     continue
@@ -419,11 +515,24 @@ class PgMemoryRepo:
                     title = operation.title or ""
                     summary = operation.summary or ""
                     body_markdown = operation.body_markdown or ""
+                    importance = (
+                        operation.importance
+                        if operation.importance is not None
+                        else current.importance
+                    )
                     conn.execute(
                         "UPDATE memory_wiki_pages SET title = %s, summary = %s, "
-                        "body_markdown = %s, version = %s, updated_at_ms = %s "
-                        "WHERE id = %s",
-                        (title, summary, body_markdown, new_version, now_ms, current.id),
+                        "body_markdown = %s, importance = %s, version = %s, "
+                        "updated_at_ms = %s WHERE id = %s",
+                        (
+                            title,
+                            summary,
+                            body_markdown,
+                            importance,
+                            new_version,
+                            now_ms,
+                            current.id,
+                        ),
                     )
                     self._insert_revision(
                         conn,
@@ -442,6 +551,7 @@ class PgMemoryRepo:
                         title=title,
                         summary=summary,
                         body_markdown=body_markdown,
+                        importance=importance,
                         version=new_version,
                         updated_at_ms=now_ms,
                     )
@@ -469,6 +579,13 @@ class PgMemoryRepo:
                         version=new_version,
                         updated_at_ms=now_ms,
                     )
+                self._insert_evidence(
+                    conn,
+                    page_id=current.id,
+                    version=new_version,
+                    message_ids=operation.evidence_message_ids,
+                    now_ms=now_ms,
+                )
                 result_pages.append(updated)
             if unique_ids:
                 row = conn.execute(
@@ -828,6 +945,696 @@ class PgMemoryRepo:
             "book_wiki_pages": int(row["book_wiki_pages"]),
             "explicit_wiki_pages": int(row["explicit_wiki_pages"]),
         }
+
+
+    # ------------------------------------------------------------------
+    # 6. V3：wiki 向量、生命周期与证据
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _wiki_scope_clause(
+        scope: str, current_book_id: str | None
+    ) -> tuple[str, list[Any]]:
+        if scope == "user" or current_book_id is None:
+            return "scope = 'user'", []
+        return "(scope = 'user' OR (scope = 'book' AND book_id = %s))", [
+            current_book_id
+        ]
+
+    def fetch_pending_wiki_embeddings(
+        self, *, limit: int
+    ) -> list[tuple[str, int, str]]:
+        limit_value = max(int(limit), 0)
+        with db_connection(self.settings) as conn:
+            rows = conn.execute(
+                "SELECT id, version, title, summary, body_markdown "
+                "FROM memory_wiki_pages "
+                "WHERE status = 'active' "
+                "AND (embedding IS NULL OR embedding_version <> version) "
+                "ORDER BY updated_at_ms DESC, id ASC LIMIT %s",
+                (limit_value,),
+            ).fetchall()
+        return [
+            (
+                str(row["id"]),
+                int(row["version"]),
+                f"{row['title']}\n{row['summary']}\n{row['body_markdown']}",
+            )
+            for row in rows
+        ]
+
+    def save_wiki_embeddings(
+        self, *, items: list[tuple[str, int, list[float]]]
+    ) -> int:
+        prepared: list[tuple[str, int, str]] = []
+        for page_id, version, vector in items:
+            if len(vector) != constants.EMBEDDING_DIM:
+                raise ValueError(
+                    f"向量维度必须为 {constants.EMBEDDING_DIM}，实际为 {len(vector)}"
+                )
+            prepared.append((_vector_text(vector), int(version), str(page_id)))
+        if not prepared:
+            return 0
+        saved = 0
+        with db_transaction(self.settings) as conn:
+            for vector_text, version, page_id in prepared:
+                cursor = conn.execute(
+                    "UPDATE memory_wiki_pages SET embedding = %s::vector, "
+                    "embedding_version = %s WHERE id = %s AND version = %s "
+                    "AND status = 'active' "
+                    "AND (embedding IS NULL OR embedding_version <> %s)",
+                    (vector_text, version, page_id, version, version),
+                )
+                if cursor.rowcount and cursor.rowcount > 0:
+                    saved += cursor.rowcount
+        return saved
+
+    def search_vector_wiki_pages(
+        self,
+        *,
+        query_vector: list[float],
+        current_book_id: str | None,
+        scope: str = "context",
+        include_dormant: bool = True,
+        limit: int,
+    ) -> list[tuple[WikiPage, float]]:
+        if len(query_vector) != constants.EMBEDDING_DIM:
+            raise ValueError(
+                f"查询向量维度必须为 {constants.EMBEDDING_DIM}，实际为 {len(query_vector)}"
+            )
+        _validate_wiki_scope(scope)
+        query_text = _vector_text(query_vector)
+        scope_sql, scope_params = self._wiki_scope_clause(scope, current_book_id)
+        status_sql = (
+            "status IN ('active', 'dormant')"
+            if include_dormant
+            else "status = 'active'"
+        )
+        sql = (
+            f"SELECT {_PAGE_COLUMNS}, "
+            "(1 - (embedding <=> %s::vector))::float8 AS similarity "
+            "FROM memory_wiki_pages "
+            f"WHERE embedding IS NOT NULL AND {status_sql} AND {scope_sql} "
+            "ORDER BY embedding <=> %s::vector ASC, id ASC LIMIT %s"
+        )
+        params: list[Any] = [query_text, *scope_params, query_text, max(int(limit), 0)]
+        with db_transaction(self.settings) as conn:
+            conn.execute("SET LOCAL hnsw.iterative_scan = strict_order")
+            rows = conn.execute(sql, params).fetchall()
+        return [(_row_to_page(row), float(row["similarity"])) for row in rows]
+
+    def list_wiki_pages_for_scope(
+        self,
+        *,
+        current_book_id: str | None,
+        scope: str = "context",
+        include_dormant: bool = False,
+    ) -> list[WikiPage]:
+        _validate_wiki_scope(scope)
+        scope_sql, scope_params = self._wiki_scope_clause(scope, current_book_id)
+        status_sql = (
+            "status IN ('active', 'dormant')"
+            if include_dormant
+            else "status = 'active'"
+        )
+        sql = f"{_SELECT_PAGE} WHERE {status_sql} AND {scope_sql}{_PAGE_ORDER}"
+        with db_connection(self.settings) as conn:
+            rows = conn.execute(sql, tuple(scope_params)).fetchall()
+        return [_row_to_page(row) for row in rows]
+
+    def touch_page_access(self, *, page_id: str, now_ms: int) -> bool:
+        with db_transaction(self.settings) as conn:
+            cursor = conn.execute(
+                "UPDATE memory_wiki_pages SET access_count = access_count + 1, "
+                "last_accessed_at_ms = %s WHERE id = %s AND status = 'active'",
+                (now_ms, page_id),
+            )
+            return bool(cursor.rowcount and cursor.rowcount > 0)
+
+    def mark_page_dormant(
+        self,
+        *,
+        page_id: str,
+        expected_version: int,
+        now_ms: int,
+        reason: str,
+    ) -> WikiPage:
+        with db_transaction(self.settings) as conn:
+            row = conn.execute(
+                f"{_SELECT_PAGE} WHERE id = %s FOR UPDATE",
+                (page_id,),
+            ).fetchone()
+            if row is None:
+                raise MemoryRepoConflictError("目标记忆页不存在或已失效")
+            if row["origin"] == "explicit":
+                raise MemoryRepoProtectedError("用户显式记忆页不允许自动休眠")
+            current = _row_to_page(row)
+            if current.status != "active" or current.version != expected_version:
+                raise MemoryRepoConflictError("目标记忆页状态或版本已变化")
+            new_version = current.version + 1
+            conn.execute(
+                "UPDATE memory_wiki_pages SET status = 'dormant', version = %s, "
+                "updated_at_ms = %s WHERE id = %s",
+                (new_version, now_ms, page_id),
+            )
+            self._insert_revision(
+                conn,
+                page_id=page_id,
+                version=new_version,
+                action="dormant",
+                actor="system_review",
+                snapshot_title=current.title,
+                snapshot_summary=current.summary,
+                snapshot_body=current.body_markdown,
+                reason=reason,
+                now_ms=now_ms,
+            )
+            return replace(
+                current,
+                status="dormant",
+                version=new_version,
+                updated_at_ms=now_ms,
+            )
+
+    def revive_page(self, *, page_id: str, now_ms: int) -> WikiPage:
+        with db_transaction(self.settings) as conn:
+            row = conn.execute(
+                f"{_SELECT_PAGE} WHERE id = %s FOR UPDATE",
+                (page_id,),
+            ).fetchone()
+            if row is None:
+                raise MemoryPageNotFoundError()
+            current = _row_to_page(row)
+            if current.status == "active":
+                return current
+            if current.status == "retired":
+                raise MemoryRepoConflictError("目标记忆页已废止，不可唤醒")
+            if current.origin == "explicit":
+                raise MemoryRepoConflictError("用户显式记忆页不允许自动唤醒")
+            new_version = current.version + 1
+            conn.execute(
+                "UPDATE memory_wiki_pages SET status = 'active', version = %s, "
+                "updated_at_ms = %s, access_count = access_count + 1, "
+                "last_accessed_at_ms = %s WHERE id = %s",
+                (new_version, now_ms, now_ms, page_id),
+            )
+            self._insert_revision(
+                conn,
+                page_id=page_id,
+                version=new_version,
+                action="revive",
+                actor="system_review",
+                snapshot_title=current.title,
+                snapshot_summary=current.summary,
+                snapshot_body=current.body_markdown,
+                reason="检索命中自动唤醒",
+                now_ms=now_ms,
+            )
+            return replace(
+                current,
+                status="active",
+                version=new_version,
+                updated_at_ms=now_ms,
+                access_count=current.access_count + 1,
+                last_accessed_at_ms=now_ms,
+            )
+
+    def list_page_evidence(
+        self, *, page_id: str, version: int | None = None
+    ) -> list[MemoryEvidence]:
+        base_sql = (
+            "SELECT page_id, version, message_id, quote, created_at_ms "
+            "FROM memory_wiki_evidence WHERE page_id = %s"
+        )
+        params: list[Any] = [page_id]
+        if version is not None:
+            base_sql += " AND version = %s"
+            params.append(int(version))
+        base_sql += " ORDER BY version DESC, message_id ASC"
+        with db_connection(self.settings) as conn:
+            rows = conn.execute(base_sql, params).fetchall()
+        return [_row_to_evidence(row) for row in rows]
+
+    # ------------------------------------------------------------------
+    # 7. 记忆管理员操作（memory-admin-architecture §5.2）
+    # ------------------------------------------------------------------
+
+    def admin_get_page(self, *, page_id: str) -> WikiPage:
+        with db_connection(self.settings) as conn:
+            row = conn.execute(
+                f"{_SELECT_PAGE} WHERE id = %s",
+                (page_id,),
+            ).fetchone()
+        if row is None:
+            raise MemoryPageNotFoundError()
+        return _row_to_page(row)
+
+    def admin_list_pages(
+        self,
+        *,
+        scope: str,
+        bound_book_id: str | None,
+        status: str | None,
+        query: str | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[WikiPage], int]:
+        _validate_admin_list_params(
+            scope=scope,
+            bound_book_id=bound_book_id,
+            status=status,
+            query=query,
+            limit=limit,
+            offset=offset,
+        )
+        clauses: list[str] = []
+        params: list[Any] = []
+        if scope == "user":
+            clauses.append("scope = 'user'")
+        elif scope == "book":
+            clauses.append("scope = 'book' AND book_id = %s")
+            params.append(bound_book_id)
+        elif bound_book_id is None:
+            clauses.append("scope = 'user'")
+        else:
+            clauses.append("(scope = 'user' OR (scope = 'book' AND book_id = %s))")
+            params.append(bound_book_id)
+        if status is not None:
+            clauses.append("status = %s")
+            params.append(status)
+        if query is not None:
+            clauses.append(
+                "POSITION(lower(%s) IN lower("
+                "title || ' ' || summary || ' ' || body_markdown)) > 0"
+            )
+            params.append(query)
+        where_sql = " WHERE " + " AND ".join(clauses)
+        with db_connection(self.settings) as conn:
+            total_row = conn.execute(
+                "SELECT COUNT(*) AS total FROM memory_wiki_pages" + where_sql,
+                tuple(params),
+            ).fetchone()
+            rows = conn.execute(
+                _SELECT_PAGE + where_sql + _PAGE_ORDER + " LIMIT %s OFFSET %s",
+                (*params, limit, offset),
+            ).fetchall()
+        total = int(total_row["total"]) if total_row is not None else 0
+        return [_row_to_page(row) for row in rows], total
+
+    def admin_update_page(
+        self,
+        *,
+        page_id: str,
+        expected_version: int,
+        title: str,
+        summary: str,
+        body_markdown: str,
+        importance: int,
+        scope: str,
+        book_id: str | None,
+        reason: str,
+        now_ms: int,
+    ) -> WikiPage:
+        normalized_book_id = _validate_admin_scope_and_book(scope, book_id)
+        with db_transaction(self.settings) as conn:
+            row = conn.execute(
+                f"{_SELECT_PAGE} WHERE id = %s FOR UPDATE",
+                (page_id,),
+            ).fetchone()
+            if row is None:
+                raise MemoryPageNotFoundError()
+            current = _row_to_page(row)
+            if (
+                current.status != "active"
+                or not _is_strict_int(expected_version)
+                or current.version != expected_version
+            ):
+                raise MemoryRepoConflictError("目标记忆页状态或版本已变化")
+            new_version = current.version + 1
+            conn.execute(
+                "UPDATE memory_wiki_pages SET title = %s, summary = %s, "
+                "body_markdown = %s, importance = %s, scope = %s, book_id = %s, "
+                "version = %s, updated_at_ms = %s WHERE id = %s",
+                (
+                    title,
+                    summary,
+                    body_markdown,
+                    importance,
+                    scope,
+                    normalized_book_id,
+                    new_version,
+                    now_ms,
+                    page_id,
+                ),
+            )
+            self._insert_revision(
+                conn,
+                page_id=page_id,
+                version=new_version,
+                action="update",
+                actor="memory_admin",
+                snapshot_title=title,
+                snapshot_summary=summary,
+                snapshot_body=body_markdown,
+                reason=reason,
+                now_ms=now_ms,
+            )
+            self._copy_evidence(
+                conn,
+                page_id=page_id,
+                from_version=current.version,
+                to_version=new_version,
+            )
+            return replace(
+                current,
+                title=title,
+                summary=summary,
+                body_markdown=body_markdown,
+                importance=importance,
+                scope=scope,
+                book_id=normalized_book_id,
+                version=new_version,
+                updated_at_ms=now_ms,
+            )
+
+    def admin_merge_pages(
+        self,
+        *,
+        target_page_id: str,
+        page_versions: list[tuple[str, int]],
+        title: str,
+        summary: str,
+        body_markdown: str,
+        importance: int,
+        reason: str,
+        now_ms: int,
+    ) -> tuple[WikiPage, list[WikiPage]]:
+        pairs = _validate_admin_merge_request(target_page_id, page_versions)
+        page_ids = [page_id for page_id, _version in pairs]
+        with db_transaction(self.settings) as conn:
+            rows = conn.execute(
+                f"{_SELECT_PAGE} WHERE id = ANY(%s::text[]) ORDER BY id FOR UPDATE",
+                (page_ids,),
+            ).fetchall()
+            pages_by_id = {str(row["id"]): _row_to_page(row) for row in rows}
+            for page_id, _version in pairs:
+                if page_id not in pages_by_id:
+                    raise MemoryPageNotFoundError()
+            target = pages_by_id[target_page_id]
+            for page_id, version in pairs:
+                page = pages_by_id[page_id]
+                if page.status != "active" or page.version != version:
+                    raise MemoryRepoConflictError("合并目标页面状态或版本已变化")
+            for page_id, _version in pairs:
+                page = pages_by_id[page_id]
+                if page.scope != target.scope or page.book_id != target.book_id:
+                    raise MemoryRepoConflictError("合并页面作用域不一致")
+            new_target_version = target.version + 1
+            new_origin = (
+                "explicit"
+                if any(
+                    pages_by_id[page_id].origin == "explicit"
+                    for page_id, _version in pairs
+                )
+                else target.origin
+            )
+            conn.execute(
+                "UPDATE memory_wiki_pages SET title = %s, summary = %s, "
+                "body_markdown = %s, importance = %s, origin = %s, "
+                "status = 'active', version = %s, updated_at_ms = %s WHERE id = %s",
+                (
+                    title,
+                    summary,
+                    body_markdown,
+                    importance,
+                    new_origin,
+                    new_target_version,
+                    now_ms,
+                    target_page_id,
+                ),
+            )
+            self._insert_revision(
+                conn,
+                page_id=target_page_id,
+                version=new_target_version,
+                action="update",
+                actor="memory_admin",
+                snapshot_title=title,
+                snapshot_summary=summary,
+                snapshot_body=body_markdown,
+                reason=reason,
+                now_ms=now_ms,
+            )
+            seen_message_ids: set[int] = set()
+            for page_id, version in pairs:
+                evidence_rows = conn.execute(
+                    "SELECT message_id, quote, created_at_ms "
+                    "FROM memory_wiki_evidence "
+                    "WHERE page_id = %s AND version = %s "
+                    "ORDER BY message_id ASC",
+                    (page_id, version),
+                ).fetchall()
+                for evidence_row in evidence_rows:
+                    message_id = int(evidence_row["message_id"])
+                    if message_id in seen_message_ids:
+                        continue
+                    seen_message_ids.add(message_id)
+                    conn.execute(
+                        "INSERT INTO memory_wiki_evidence "
+                        "(page_id, version, message_id, quote, created_at_ms) "
+                        "VALUES (%s, %s, %s, %s, %s)",
+                        (
+                            target_page_id,
+                            new_target_version,
+                            message_id,
+                            str(evidence_row["quote"]),
+                            int(evidence_row["created_at_ms"]),
+                        ),
+                    )
+            updated_sources: list[WikiPage] = []
+            for page_id, version in pairs:
+                if page_id == target_page_id:
+                    continue
+                source = pages_by_id[page_id]
+                source_new_version = source.version + 1
+                conn.execute(
+                    "UPDATE memory_wiki_pages SET status = 'retired', "
+                    "version = %s, updated_at_ms = %s WHERE id = %s",
+                    (source_new_version, now_ms, page_id),
+                )
+                self._insert_revision(
+                    conn,
+                    page_id=page_id,
+                    version=source_new_version,
+                    action="retire",
+                    actor="memory_admin",
+                    snapshot_title=source.title,
+                    snapshot_summary=source.summary,
+                    snapshot_body=source.body_markdown,
+                    reason=f"合并至 {target_page_id}：{reason}",
+                    now_ms=now_ms,
+                )
+                self._copy_evidence(
+                    conn,
+                    page_id=page_id,
+                    from_version=version,
+                    to_version=source_new_version,
+                )
+                updated_sources.append(
+                    replace(
+                        source,
+                        status="retired",
+                        version=source_new_version,
+                        updated_at_ms=now_ms,
+                    )
+                )
+            updated_target = replace(
+                target,
+                title=title,
+                summary=summary,
+                body_markdown=body_markdown,
+                importance=importance,
+                origin=new_origin,
+                version=new_target_version,
+                updated_at_ms=now_ms,
+            )
+            return updated_target, updated_sources
+
+    def admin_retire_page(
+        self, *, page_id: str, expected_version: int, reason: str, now_ms: int
+    ) -> WikiPage:
+        with db_transaction(self.settings) as conn:
+            row = conn.execute(
+                f"{_SELECT_PAGE} WHERE id = %s FOR UPDATE",
+                (page_id,),
+            ).fetchone()
+            if row is None:
+                raise MemoryPageNotFoundError()
+            current = _row_to_page(row)
+            if (
+                current.status not in ("active", "dormant")
+                or not _is_strict_int(expected_version)
+                or current.version != expected_version
+            ):
+                raise MemoryRepoConflictError("目标记忆页状态或版本已变化")
+            new_version = current.version + 1
+            conn.execute(
+                "UPDATE memory_wiki_pages SET status = 'retired', version = %s, "
+                "updated_at_ms = %s WHERE id = %s",
+                (new_version, now_ms, page_id),
+            )
+            self._insert_revision(
+                conn,
+                page_id=page_id,
+                version=new_version,
+                action="retire",
+                actor="memory_admin",
+                snapshot_title=current.title,
+                snapshot_summary=current.summary,
+                snapshot_body=current.body_markdown,
+                reason=reason,
+                now_ms=now_ms,
+            )
+            self._copy_evidence(
+                conn,
+                page_id=page_id,
+                from_version=current.version,
+                to_version=new_version,
+            )
+            return replace(
+                current,
+                status="retired",
+                version=new_version,
+                updated_at_ms=now_ms,
+            )
+
+    def admin_restore_page(
+        self, *, page_id: str, expected_version: int, reason: str, now_ms: int
+    ) -> WikiPage:
+        with db_transaction(self.settings) as conn:
+            row = conn.execute(
+                f"{_SELECT_PAGE} WHERE id = %s FOR UPDATE",
+                (page_id,),
+            ).fetchone()
+            if row is None:
+                raise MemoryPageNotFoundError()
+            current = _row_to_page(row)
+            if (
+                current.status not in ("dormant", "retired")
+                or not _is_strict_int(expected_version)
+                or current.version != expected_version
+            ):
+                raise MemoryRepoConflictError("目标记忆页状态或版本已变化")
+            new_version = current.version + 1
+            conn.execute(
+                "UPDATE memory_wiki_pages SET status = 'active', version = %s, "
+                "updated_at_ms = %s WHERE id = %s",
+                (new_version, now_ms, page_id),
+            )
+            self._insert_revision(
+                conn,
+                page_id=page_id,
+                version=new_version,
+                action="revive",
+                actor="memory_admin",
+                snapshot_title=current.title,
+                snapshot_summary=current.summary,
+                snapshot_body=current.body_markdown,
+                reason=reason,
+                now_ms=now_ms,
+            )
+            self._copy_evidence(
+                conn,
+                page_id=page_id,
+                from_version=current.version,
+                to_version=new_version,
+            )
+            return replace(
+                current,
+                status="active",
+                version=new_version,
+                updated_at_ms=now_ms,
+            )
+
+    def admin_revert_page(
+        self,
+        *,
+        page_id: str,
+        expected_version: int,
+        target_version: int,
+        reason: str,
+        now_ms: int,
+    ) -> WikiPage:
+        with db_transaction(self.settings) as conn:
+            row = conn.execute(
+                f"{_SELECT_PAGE} WHERE id = %s FOR UPDATE",
+                (page_id,),
+            ).fetchone()
+            if row is None:
+                raise MemoryPageNotFoundError()
+            current = _row_to_page(row)
+            if (
+                current.status != "active"
+                or not _is_strict_int(expected_version)
+                or current.version != expected_version
+            ):
+                raise MemoryRepoConflictError("目标记忆页状态或版本已变化")
+            if (
+                not _is_strict_int(target_version)
+                or target_version <= 0
+                or target_version >= expected_version
+            ):
+                raise MemoryRepoConflictError("回退目标版本不合法")
+            snapshot = conn.execute(
+                "SELECT snapshot_title, snapshot_summary, snapshot_body "
+                "FROM memory_wiki_revisions WHERE page_id = %s AND version = %s "
+                "ORDER BY id DESC LIMIT 1",
+                (page_id, target_version),
+            ).fetchone()
+            if snapshot is None:
+                raise MemoryRepoConflictError("回退目标版本不存在")
+            restored_title = str(snapshot["snapshot_title"])
+            restored_summary = str(snapshot["snapshot_summary"])
+            restored_body = str(snapshot["snapshot_body"])
+            new_version = current.version + 1
+            conn.execute(
+                "UPDATE memory_wiki_pages SET title = %s, summary = %s, "
+                "body_markdown = %s, version = %s, updated_at_ms = %s WHERE id = %s",
+                (
+                    restored_title,
+                    restored_summary,
+                    restored_body,
+                    new_version,
+                    now_ms,
+                    page_id,
+                ),
+            )
+            self._insert_revision(
+                conn,
+                page_id=page_id,
+                version=new_version,
+                action="update",
+                actor="memory_admin",
+                snapshot_title=restored_title,
+                snapshot_summary=restored_summary,
+                snapshot_body=restored_body,
+                reason=f"回退至 v{target_version}：{reason}",
+                now_ms=now_ms,
+            )
+            self._copy_evidence(
+                conn,
+                page_id=page_id,
+                from_version=current.version,
+                to_version=new_version,
+            )
+            return replace(
+                current,
+                title=restored_title,
+                summary=restored_summary,
+                body_markdown=restored_body,
+                version=new_version,
+                updated_at_ms=now_ms,
+            )
 
 
 __all__ = ["PgMemoryRepo"]

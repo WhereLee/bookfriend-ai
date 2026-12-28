@@ -1,8 +1,8 @@
-"""B 输出严格校验器（Spec v2 §8.2）。
+"""B 输出严格校验器（Spec v2 §8.2 + V3 §4.2）。
 
 纯函数、零网络、零文件 IO：只接受合法 JSON（或整段被 ```json 围栏完整包裹的 JSON），
-逐条严格校验 action/scope/book_id/字段长度与 explicit 保护，收集全部错误后一次性抛
-`MemoryValidationError(errors)`，全有或全无，绝不部分执行。
+逐条严格校验 action/scope/book_id/字段长度、V3 证据 msg_id 与重要度以及 explicit
+保护，收集全部错误后一次性抛 `MemoryValidationError(errors)`，全有或全无，绝不部分执行。
 """
 
 from __future__ import annotations
@@ -68,6 +68,69 @@ def _normalized_book_id(scope: str, book_id: Any) -> str | None:
     return book_id if isinstance(book_id, str) else None
 
 
+def _parse_evidence_message_ids(
+    errors: list[str],
+    label: str,
+    operation: dict[str, Any],
+    action: str,
+    batch_message_ids: set[int] | None,
+) -> tuple[int, ...] | None:
+    """校验 V3 `evidence_message_ids`；返回保序去重后的 tuple，出错返回 None。"""
+    raw = operation.get("evidence_message_ids", [])
+    if not isinstance(raw, list):
+        errors.append(f"{label}：evidence_message_ids 必须是整数数组")
+        return None
+    ids: list[int] = []
+    seen: set[int] = set()
+    valid = True
+    for element in raw:
+        if type(element) is not int or element <= 0:
+            errors.append(
+                f"{label}：evidence_message_ids 的每个元素必须是正整数 msg_id"
+            )
+            valid = False
+            continue
+        if element in seen:
+            errors.append(
+                f"{label}：evidence_message_ids 不允许重复的 msg_id（{element}）"
+            )
+            valid = False
+            continue
+        seen.add(element)
+        ids.append(element)
+    if not valid:
+        return None
+    if batch_message_ids is not None:
+        if action in ("create", "update") and not ids:
+            errors.append(
+                f"{label}：{action} 的 evidence_message_ids 必须非空，"
+                "且只能引用本批对话的 msg_id"
+            )
+            return None
+        out_of_batch = [msg_id for msg_id in ids if msg_id not in batch_message_ids]
+        if out_of_batch:
+            errors.append(
+                f"{label}：evidence_message_ids 含本批对话之外的 msg_id"
+            )
+            return None
+    return tuple(ids)
+
+
+def _parse_importance(
+    errors: list[str], label: str, operation: dict[str, Any]
+) -> int | None:
+    """校验 V3 `importance`；键缺省返回 None，非法时记录错误并返回 None。"""
+    if "importance" not in operation:
+        return None
+    value = operation["importance"]
+    minimum = constants.WIKI_IMPORTANCE_MIN
+    maximum = constants.WIKI_IMPORTANCE_MAX
+    if type(value) is not int or not minimum <= value <= maximum:
+        errors.append(f"{label}：importance 必须是 {minimum}–{maximum} 之间的整数")
+        return None
+    return value
+
+
 def validate_batch_output(
     raw_text: str,
     *,
@@ -76,6 +139,7 @@ def validate_batch_output(
     summary_max_chars: int,
     body_max_chars: int,
     title_max_chars: int,
+    batch_message_ids: set[int] | None = None,
 ) -> list[MemoryOperationInput]:
     """严格校验 B 的单批输出；任何错误整批拒绝并抛出全部原因。"""
     root = _parse_json(raw_text)
@@ -126,6 +190,10 @@ def validate_batch_output(
             continue
 
         book_id = _normalized_book_id(scope, raw_book_id)
+        evidence_ids = _parse_evidence_message_ids(
+            errors, label, operation, action, batch_message_ids
+        )
+        importance = _parse_importance(errors, label, operation)
 
         if action == "create":
             target = operation.get("target_page_id")
@@ -160,6 +228,8 @@ def validate_batch_output(
                         summary=operation["summary"],
                         body_markdown=operation["body_markdown"],
                         reason=_optional_text(operation, "reason"),
+                        evidence_message_ids=evidence_ids or (),
+                        importance=importance,
                     )
                 )
             continue
@@ -213,6 +283,8 @@ def validate_batch_output(
                             summary=operation["summary"],
                             body_markdown=operation["body_markdown"],
                             reason=_optional_text(operation, "reason"),
+                            evidence_message_ids=evidence_ids or (),
+                            importance=importance,
                         )
                     )
                 continue
@@ -236,6 +308,8 @@ def validate_batch_output(
                         summary=_optional_text(operation, "summary"),
                         body_markdown=_optional_text(operation, "body_markdown"),
                         reason=reason,
+                        evidence_message_ids=evidence_ids or (),
+                        importance=importance,
                     )
                 )
 

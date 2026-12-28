@@ -5,6 +5,7 @@ import type {
   CompactResult,
   HealthPayload,
   KillJobResult,
+  MemoryStatusPayload,
   ModelRouteInfo,
   ResolveApprovalResult,
   ResumeResult,
@@ -198,6 +199,9 @@ function normalizeSessionsPayload(value: unknown): SessionsPayload {
 
 export const api = {
   health: (signal?: AbortSignal) => apiRequest<HealthPayload>("/api/health", { signal }),
+
+  memoryStatus: (signal?: AbortSignal) =>
+    apiRequest<MemoryStatusPayload>("/api/memory/status", { signal }),
 
   selectModel: (route: Pick<ModelRouteInfo, "provider" | "model" | "protocol">) =>
     apiRequest<HealthPayload>("/api/model", {

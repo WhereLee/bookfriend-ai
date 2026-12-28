@@ -532,3 +532,135 @@ describe("NovelApp broken-book errors", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 });
+
+// 契约锚点：docs/memory-admin-architecture.md §2.4 / §6（记忆管理员会话不出现在书架旧会话、
+// 书内会话与侧栏；书架头部提供“记忆”入口；hash 恢复忽略管理员会话）。
+describe("NovelApp memory admin session isolation", () => {
+  type MemoryAdminFields = {
+    agentKind?: string | null;
+    memoryScope?: "user" | "book" | null;
+    bookId?: string | null;
+  };
+  type MemoryAdminSummary = ReturnType<typeof makeSessionSummary> & MemoryAdminFields;
+  type MemoryAdminView = ReturnType<typeof makeView> & MemoryAdminFields;
+
+  function memoryAdminSummary(
+    overrides: Parameters<typeof makeSessionSummary>[0] & MemoryAdminFields,
+  ): MemoryAdminSummary {
+    return makeSessionSummary(
+      overrides as Parameters<typeof makeSessionSummary>[0],
+    ) as MemoryAdminSummary;
+  }
+
+  function memoryAdminView(
+    overrides: Parameters<typeof makeView>[0] & MemoryAdminFields,
+  ): MemoryAdminView {
+    return makeView(overrides as Parameters<typeof makeView>[0]) as MemoryAdminView;
+  }
+
+  it("keeps memory admin sessions out of the bookshelf legacy list, book sessions and sidebar", async () => {
+    const user = userEvent.setup();
+    const bookSession = makeSessionSummary({
+      id: "S1",
+      title: "书内会话",
+      bookId: TEST_BOOK_ID,
+    });
+    const legacySession = makeSessionSummary({
+      id: "L1",
+      title: "无书旧会话",
+      bookId: null,
+    });
+    const adminUserSession = memoryAdminSummary({
+      id: "MA1",
+      title: "秘密记忆会话",
+      bookId: null,
+      agentKind: "memory_admin",
+      memoryScope: "user",
+    });
+    const adminBookSession = memoryAdminSummary({
+      id: "MA2",
+      title: "书内记忆会话",
+      bookId: TEST_BOOK_ID,
+      agentKind: "memory_admin",
+      memoryScope: "book",
+    });
+    mockAppApi(
+      {
+        S1: memoryAdminView({ id: "S1", title: "书内会话", bookId: TEST_BOOK_ID }),
+        L1: memoryAdminView({ id: "L1", title: "无书旧会话", bookId: null }),
+        MA1: memoryAdminView({
+          id: "MA1",
+          title: "秘密记忆会话",
+          bookId: null,
+          agentKind: "memory_admin",
+          memoryScope: "user",
+        }),
+        MA2: memoryAdminView({
+          id: "MA2",
+          title: "书内记忆会话",
+          bookId: TEST_BOOK_ID,
+          agentKind: "memory_admin",
+          memoryScope: "book",
+        }),
+      },
+      [adminBookSession, adminUserSession, bookSession, legacySession],
+    );
+    window.history.replaceState(null, "", "/");
+    MockEventSource.autoOpen = true;
+    renderApp();
+
+    expect(await screen.findByRole("heading", { name: "书架" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "记忆" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "旧会话" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "打开旧会话：无书旧会话" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "打开旧会话：秘密记忆会话" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "打开旧会话：书内记忆会话" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("秘密记忆会话")).not.toBeInTheDocument();
+    expect(screen.queryByText("书内记忆会话")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "打开《测试小说》" }));
+    expect(await screen.findByRole("heading", { name: "书内会话" })).toBeInTheDocument();
+    const sidebar = sidebarEl();
+    expect(sidebar).not.toBeNull();
+    expect(within(sidebar).getByText("书内会话")).toBeInTheDocument();
+    expect(within(sidebar).queryByText("秘密记忆会话")).not.toBeInTheDocument();
+    expect(within(sidebar).queryByText("书内记忆会话")).not.toBeInTheDocument();
+    expect(screen.queryByText("秘密记忆会话")).not.toBeInTheDocument();
+    expect(screen.queryByText("书内记忆会话")).not.toBeInTheDocument();
+    expect(window.location.hash).toBe("#S1");
+  });
+
+  it("does not restore a memory admin session hash outside the memory workspace", async () => {
+    const adminUserSession = memoryAdminSummary({
+      id: "MA1",
+      title: "秘密记忆会话",
+      bookId: null,
+      agentKind: "memory_admin",
+      memoryScope: "user",
+    });
+    mockAppApi(
+      {
+        MA1: memoryAdminView({
+          id: "MA1",
+          title: "秘密记忆会话",
+          bookId: null,
+          agentKind: "memory_admin",
+          memoryScope: "user",
+        }),
+      },
+      [adminUserSession],
+    );
+    window.history.replaceState(null, "", "/#MA1");
+    MockEventSource.autoOpen = true;
+    renderApp();
+
+    expect(await screen.findByRole("heading", { name: "书架" })).toBeInTheDocument();
+    expect(await screen.findByText("未找到该会话")).toBeInTheDocument();
+    expect(screen.queryByText("秘密记忆会话")).not.toBeInTheDocument();
+    expect(window.location.hash).toBe("");
+  });
+});

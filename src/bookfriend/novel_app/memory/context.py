@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 from bookfriend.harness.context import AssembleContext, PromptContext
 
+from ..shared_contracts import is_memory_admin_header
+
 if TYPE_CHECKING:  # pragma: no cover - 仅供类型检查，避免与 lifecycle 循环导入
     from .lifecycle import MemoryRuntimeBox
 
@@ -67,6 +69,8 @@ def build_wiki_index_prompt_context(
         if session is None:
             return ""
         header = getattr(session, "header", None)
+        if is_memory_admin_header(header):
+            return ""
         if getattr(header, "origin", None) == _SUBAGENT_ORIGIN:
             return ""
         if box.settings.enabled is False:

@@ -44,14 +44,15 @@ frontend/
 ├─ eslint.config.js           # TS/React Hooks/JSX a11y/Prettier；通用层禁止 import novel
 ├─ src/
 │  ├─ main.tsx                # QueryClient + ErrorBoundary + ToastProvider + App
-│  ├─ App.tsx                 # 薄入口：仅 <NovelApp />
+│  ├─ App.tsx                 # 薄入口：?memory=1 → <MemoryAdminApp />，否则 <NovelApp />
 │  ├─ api/
-│  │  ├─ types.ts             # 通用 DTO（不要求 bookId/mode）与 SSE 帧类型
-│  │  ├─ client.ts            # 共享 apiRequest/fetch 核心、ApiError 归一、全部通用端点
+│  │  ├─ types.ts             # 通用 DTO（不要求 bookId/mode；可选 agentKind/memoryScope、MemoryStatusPayload）与 SSE 帧类型
+│  │  ├─ client.ts            # 共享 apiRequest/fetch 核心、ApiError 归一、全部通用端点（含 api.memoryStatus）
 │  │  └─ novel.ts             # 书友类型与 API（复用 apiRequest；上传/书籍/规则）
 │  ├─ features/
 │  │  ├─ novel/               # 书友产品壳：NovelApp、novelConfig、novelUtils、NovelCitation、
 │  │  │                       # BookshelfPage、NovelUploadDialog、useNovelImport、NovelRulesDialog
+│  │  ├─ memoryAdmin/         # 记忆管理员独立工作区：MemoryAdminApp、memoryAdminConfig、approvalPreview
 │  │  ├─ workspace/           # 通用壳：Workspace + BootScreen；不 import novel，不硬编码书友文案
 │  │  ├─ thread/              # useThread、stream、threadReducer、Thread、StreamingMessage、MessageItem、
 │  │  │                       # InterruptedDraft、Composer、PendingInputsBar、Welcome、useStickToBottom、sessionExport
@@ -85,6 +86,14 @@ frontend/
 - **上下文用量入口**：输入框底部模型选择旁显示紧凑环形进度与百分比（`features/runtime/ContextUsage.tsx`，`Composer` 的 `contextControl` 插槽）；点击/键盘打开「上下文容量」Popover，显示已用 / 窗口与百分比、带自动压缩阈值刻度的进度条，以及自动压缩/压缩阈值/保留预算/摘要上限；不重复消息/工具分类明细，完整诊断仍在 Inspector「上下文与压缩」。达到阈值/超过窗口时切换 warning/danger 语义色；上下文数据未就绪时不显示。
 - **导出与错误指引**：顶栏更多菜单提供「导出会话 Markdown / JSON」，由 `features/thread/sessionExport.ts` 按 `nextBefore` 游标加载全部历史（去重合并 presentations，最多 10000 页），Markdown 复用 `projectThreadMessages` 过滤全部 9 种内部来源消息（含 `tool-jobs`）并输出用户/助手消息、工具摘要、思考过程 `<details>`、中断草稿与可读引用（`NovelApp` 注入章标题+行号标签，失败/旧会话回退 `第 N 节 · 第 X–Y 行`），文件通过 `lib/download.ts` 本地下载；不修改会话。工具状态中 `APPROVAL_REJECTED`（共享 `lib/toolPresentation.ts::isApprovalRejected`）显示“已拒绝”，普通工具错误仍“失败”；原始 JSON 导出保留完整协议字段（含内部错误码）。所有错误详情统一走 `lib/errorGuidance.ts`（错误码/可重试/HTTP 状态/具体处理建议，如 `.env` 模型键、上传上限、恢复输入、审批失效、`AGENT_BUSY` 的等待/停止后再试）。
 
+## 记忆管理员工作区（`features/memoryAdmin/`，独立于书友对话系统的 AI Agent）
+
+- **路由与入口**：`App.tsx` 读取 `?memory=1` 渲染独立的 `MemoryAdminApp`（不渲染 `NovelApp`）；书架头部“记忆”按钮跳转 `/?memory=1`。`NovelApp` 的会话列表/书内会话/旧会话/深链与 hash 恢复全部过滤 `agentKind="memory_admin"` 的管理员会话，管理员会话只在记忆管理员工作区展示（侧栏/落地页“记忆对话”列表）。
+- **显式不可用状态**：工作区查询 `GET /api/memory/status`；`enabled=false` 显示“记忆系统未启用”阻断屏，状态请求失败显示“记忆状态读取失败”+重试按钮；均提供返回书架与主题切换，不渲染会话列表/输入框、不创建会话、不伪装可用。
+- **落地页与工作区**：未选会话时显示标题“记忆管理员”、说明与“管理范围”选择（跨书通用或每本已导入书），主按钮“开始新的记忆对话”按选择创建 `metadata:{agentKind:"memory_admin"}` 或 `{agentKind:"memory_admin", bookId}` 会话；下方列出已有管理员会话。进入会话后复用 `Workspace`（`brandTitle="记忆管理员"`、侧栏仅管理员会话、输入区上方显示 `data-testid="memory-admin-scope"` 的当前范围），工具准备态使用 `MEMORY_ADMIN_TOOL_LABELS`（9 个白名单工具的中文标签），欢迎文案明确“独立于书友对话、只处理记忆与对话证据、不读原著正文”。不提供 wiki 编辑表单或直接改库入口。
+- **写操作审批预览**：`ApprovalTray` 对 5 个管理写工具（`update_memory_page`/`merge_memory_pages`/`retire_memory_page`/`restore_memory_page`/`revert_memory_page`）渲染中文结构化预览（`data-testid="memory-approval-preview"`：标题、记忆页/版本、新字段、原因、影响提示），原始 JSON 收进默认折叠的“调用参数”`details.approval-args`；`.approval-tool` 显示中文标题、`.tool-name` 显示原始工具名。`save_note`/`save_memory` 等非管理工具保持原有审批展示不变。
+- **边界**：管理对话与书友会话共用本地 JSONL 会话存储/SSE/审批基础设施（不写 PostgreSQL、不被 B 摄入、不进入书友 `search_conversation`）；所有写入必须经本地审批，拒绝/取消零改动；遗忘只做可恢复遗忘；契约与后端语义见 [docs/memory-admin-architecture.md](../docs/memory-admin-architecture.md)。
+
 ## 线程控制器与 SSE 协议（`features/thread/`）
 
 - `useThread(sessionId)`：先 `GET /api/sessions/{id}` 得初始视图（含尾部消息窗口、`messagesTotal`、`hasEarlierMessages`、`nextBefore`、`messageWindow`、消息 `anchorSeq`），再打开 `EventSource /api/sessions/{id}/events`（`snapshot` 也可触发切换 live）。`loadEarlier()` 调用 `GET /api/sessions/{id}/messages?before=` 取更早一页并合并；`stream.ts` 解析并过滤帧类型：`snapshot`、`live`、`event`、`status`、`approval`、`approval_resolved`、`job_event`、`subagent_event`、`error`、`warning`、`closed`（`parseStreamMessage` 对非法 JSON 或未知 `type` 返回 `null`）。**异常帧不得静默丢弃**：`onmessage` 收到 `null` 解析结果时，必须弹出消毒后的 warning toast（`dedupeKey` 去抖防刷屏）并调用既有 `scheduleRefresh()` 从 `GET /api/sessions/{id}` 重新同步权威状态（复用串行/epoch 守卫，不因此关闭或重连 EventSource，避免重连风暴）。`loadEarlier()` 收到响应 `cursorStale === true` 时，不把空页当作“没有更早历史”：重新拉取 `GET /api/sessions/{id}` 并以 `snapshot` 重置到最新服务端窗口（替换可能含 shadow 旧页的本地列表、重置分页游标与 `loadingEarlier=false`），弹安静 info toast（`dedupeKey` 去重）告知“会话历史已压缩更新，已同步最新窗口”，返回 `true`；`cursorStale` 为假时保持原有 `earlier` 合并语义。
@@ -99,7 +108,7 @@ frontend/
 
 ## 界面基调与设计系统（去 AI 味）
 
-界面是安静、中性的本地工具，不是营销页或“AI 产品”。已移除/禁止重新引入：hero 营销首屏、口号、功能卡/运行环境卡、金色 CTA、渐变/光晕/网格背景、玻璃态、徽章泛滥、常驻“空闲/事件数/安全口号”等遥测。状态只在动态或异常时出现（生成中/等待审批/待恢复/压缩中/模型未配置/断线/排队）；上下文占用按用户要求保留输入框底部的紧凑环形 + 百分比入口，不常驻消息/工具分类明细。
+界面是安静、中性的本地工具，不是营销页或“AI 产品”。已移除/禁止重新引入：hero 营销首屏、口号、功能卡/运行环境卡、金色 CTA、渐变/光晕/网格背景、玻璃态、徽章泛滥、常驻“空闲/事件数/安全口号”等遥测。状态只在动态或异常时出现（生成中/等待审批/待恢复/压缩中/模型未配置/断线/排队）；上下文占用保留输入框底部的紧凑环形 + 百分比入口，不常驻消息/工具分类明细。
 
 - **配色 token**（`src/styles/index.css`，Tailwind 4 `@theme inline`）：深色默认 canvas `#111213`/surface `#18191b`，浅色 canvas `#fafaf9`/surface `#ffffff`；单一低饱和蓝强调（深 `#7aa2f7` / 浅 `#2f66d0`）仅用于焦点、链接、进度；`success/warning/danger/info` 只表达语义；主操作使用单色反相；禁止渐变/发光/金色 CTA。代码块在两种主题保持深色底。
 - **字体/层级**：系统 CJK/UI 栈与等宽栈，无远程字体；正文 14–14.5px，辅助字号 **不低于 12px**；消息列最大 760px、侧栏 280px、Inspector 360px；4px 栅格、细线分隔 + 平面定义列表，阴影只用于弹层/审批托盘/toast；圆角 6–12px。
@@ -126,9 +135,9 @@ frontend/
 
 ## 测试策略
 
-- **Vitest**（`frontend/tests/`，`*.test.{ts,tsx}` 测试文件 + `setup.ts` + `support/{app.tsx,factories.ts,fixtures.ts}`）：流协议/事件效果、reducer 双水位/迟到帧/审批/live reasoning/live tools、历史分页合并/刷新保留旧页/compaction 重置/`loadEarlier` 成功与失败/重试（`threadPagingReducer.test.ts`、`ThreadPaging.test.tsx`）、SSE `SSE_OVERFLOW`/`closed`/`onerror` 重连与恢复（`ThreadConnection.test.tsx`）、API 共享核心与错误归一（含模型切换、novel 413/422/网络/abort/prompt）、`errorGuidance` 的 `AGENT_BUSY` 与错误详情、`features/novel/novelUtils` 校验/标题/格式化/URL、`messageWindow`/`visibleInterruptedDraft`、会话状态/禁用原因矩阵、Markdown 安全、ToolViews/ToolCard（审批拒绝安静态与普通错误对照）、审批区、Composer、Sidebar/Topbar/Inspector/Thread、AppFlows（首条消息立即发送、导航清理、草稿保护、乐观消息按 id 去重、inbox/spliced 刷新排队条、停止/恢复保持待恢复消息等）、`WorkspaceExport.test.tsx`（导出历史/下载失败 toast、busy 复位与重试）、`NovelImport`（上传/兜底/规则/移除小说/旧会话/书架）、`NovelApp`（路由/深链/旧会话只读/删除/旧会话分组/书库失败深链/坏书 errors 警告/单一阅读欢迎/导航 epoch/模型切换）、`NovelCitation`（章节/原文失败、空结果与重试）。
-- **Playwright E2E**（`frontend/e2e/`，`*.spec.ts`）：`integrity.spec.ts`（坏书目录→书架非阻塞警告且不影响正常书/上传；`tool-jobs` 通知经真实后端事件流注入后不进入线程/Markdown 导出）、`interaction.spec.ts`（审批允许/拒绝安静态+续答、慢流中断保留并续聊、发送失败保留草稿重试+思考过程展开/折叠）、`novel-reading.spec.ts`（单一阅读体验、无模式切换、刷新持久化）、`quality.spec.ts`（浅深主题、长标题、移动端、界面基调、模型路由切换、多处 axe）、`shell.spec.ts`（自定义格式学习/复用/规则移除/移除小说确认框 axe/旧会话只读/有书深链/移动端）、`tool-progress.spec.ts`（工具参数生成中准备行→正式工具卡）。
-- **fixture**（`e2e/fixture_server.py`）：真实 FastAPI + `LocalRuntime` + SSE + `build_novel_feature`（共享 `NovelLibrary`）+ 脚本化 `FixtureAdapter`（providers `fixture`/`fixture-alt`）与 `save_note` 非只读 fixture 工具（用于触发审批；真实书友 4 个工具全为只读）。触发词覆盖 Markdown/思考过程/慢流取消/慢速 `search_text` 参数/审批（`TOOL_TRIGGER`）等；`FailFirstSend` 包装首个含“请模拟发送失败”的 `POST .../messages` 返回 500 信封；`install_test_hooks` 仅注册 test-only 路由 `POST /__e2e/sessions/{id}/tool-jobs-notice`（经真实 `Session.append("user/message")` 写入 `tool-jobs` notice，供完整性 E2E 验证隐藏；不进生产 app）。`integrity.spec.ts` 在 `E2E_DATA_DIR/novel/library/bad-e2e-book/book.json` 写入坏书并在 `finally` 清理。`playwright.config.ts` 单 worker、`retries` CI=1、45s 超时、`E2E_PORT` 默认 8231、`reuseExistingServer:false`、固定 `E2E_DATA_DIR`（默认 `%TEMP%\bookfriend-e2e-data`，basename 以 `bookfriend-e2e-` 开头时启动前清旧/正常退出/global-teardown 兜底清理；不写仓库/`.env`/`data/`）。注意 fixture 的 `save_note`/审批路径是通用 harness 验收，不代表真实书友工具会产生审批。
+- **Vitest**（`frontend/tests/`，`*.test.{ts,tsx}` 测试文件 + `setup.ts` + `support/{app.tsx,factories.ts,fixtures.ts}`）：流协议/事件效果、reducer 双水位/迟到帧/审批/live reasoning/live tools、历史分页合并/刷新保留旧页/compaction 重置/`loadEarlier` 成功与失败/重试（`threadPagingReducer.test.ts`、`ThreadPaging.test.tsx`）、SSE `SSE_OVERFLOW`/`closed`/`onerror` 重连与恢复（`ThreadConnection.test.tsx`）、API 共享核心与错误归一（含模型切换、novel 413/422/网络/abort/prompt）、`errorGuidance` 的 `AGENT_BUSY` 与错误详情、`features/novel/novelUtils` 校验/标题/格式化/URL、`messageWindow`/`visibleInterruptedDraft`、会话状态/禁用原因矩阵、Markdown 安全、ToolViews/ToolCard（审批拒绝安静态与普通错误对照）、审批区、Composer、Sidebar/Topbar/Inspector/Thread、AppFlows（首条消息立即发送、导航清理、草稿保护、乐观消息按 id 去重、inbox/spliced 刷新排队条、停止/恢复保持待恢复消息等）、`WorkspaceExport.test.tsx`（导出历史/下载失败 toast、busy 复位与重试）、`NovelImport`（上传/兜底/规则/移除小说/旧会话/书架）、`NovelApp`（路由/深链/旧会话只读/删除/旧会话分组/书库失败深链/坏书 errors 警告/单一阅读欢迎/导航 epoch/模型切换 + 管理员会话不出现在书架/旧会话/侧栏及 hash 不恢复）、`NovelCitation`（章节/原文失败、空结果与重试）、`NovelMemoryToolLabels`（4 个记忆工具准备态中文标签映射 + `StreamingMessage` 渲染不回落“正在准备调用”）、`MemoryAdminApp`（未启用/状态失败阻断与重试、落地页范围选择、user/book 会话 metadata 与范围提示、已有管理员会话打开、创建失败 toast）、`MemoryAdminApprovalPreview`（5 个管理写工具中文结构化预览/原始参数折叠/允许拒绝回调 + `save_note`/`save_memory` 回归）、`MemoryAdminToolLabels`（9 个管理员白名单工具准备态中文标签映射与渲染）。
+- **Playwright E2E**（`frontend/e2e/`，`*.spec.ts`）：`integrity.spec.ts`（坏书目录→书架非阻塞警告且不影响正常书/上传；`tool-jobs` 通知经真实后端事件流注入后不进入线程/Markdown 导出）、`interaction.spec.ts`（审批允许/拒绝安静态+续答、慢流中断保留并续聊、发送失败保留草稿重试+思考过程展开/折叠）、`memory-admin.spec.ts`（`/?memory=1` 落地页范围选择→创建书内管理员会话→只读 `list_memory_pages` 工具卡与回复；`update_memory_page` 中文审批预览→允许→工具卡与回复→返回书架验证管理员会话不出现在旧会话、服务端存在 `agentKind/memoryScope`）、`memory-tools.spec.ts`（`search_wiki` 准备态中文标题/只读免审批/结果卡与记忆文本；`save_memory` 本地审批卡片/允许一次/写入结果卡与后续回复）、`novel-reading.spec.ts`（单一阅读体验、无模式切换、刷新持久化）、`quality.spec.ts`（浅深主题、长标题、移动端、界面基调、模型路由切换、多处 axe）、`shell.spec.ts`（自定义格式学习/复用/规则移除/移除小说确认框 axe/旧会话只读/有书深链/移动端）、`tool-progress.spec.ts`（工具参数生成中准备行→正式工具卡）。
+- **fixture**（`e2e/fixture_server.py`）：真实 FastAPI + `LocalRuntime` + SSE + `build_novel_feature`（共享 `NovelLibrary`）+ 脚本化 `FixtureAdapter`（providers `fixture`/`fixture-alt`）与 `save_note` 非只读 fixture 工具；真实书友工具集共 8 个（原著只读 `list_books/list_chapters/read_chapter/search_text`、记忆只读 `read_wiki_page/search_conversation/search_wiki`、显式写入 `save_memory` 非只读需审批）。E2E 另以 fixture-only `_FakeMemoryService`（固定 `mem_fixture_001` 页、`search_wiki` 固定 2 条命中、`explicit_save` 返回 explicit 页、7 个管理员 `admin_*` 方法，不依赖 PG/ONNX）和 `build_runtime` 内 memory box 注入启用记忆工具，触发词 `请检索长期记忆`/`请记住我的偏好`/`请看看你记得我什么`/`请改掉那条偏好` 分别驱动 `search_wiki`（慢速参数分片）/`save_memory`/`list_memory_pages`/`update_memory_page`（慢速参数分片）脚本分支（不改生产代码）。触发词还覆盖 Markdown/思考过程/慢流取消/慢速 `search_text` 参数/审批（`TOOL_TRIGGER`）等；`FailFirstSend` 包装首个含“请模拟发送失败”的 `POST .../messages` 返回 500 信封；`install_test_hooks` 仅注册 test-only 路由 `POST /__e2e/sessions/{id}/tool-jobs-notice`（经真实 `Session.append("user/message")` 写入 `tool-jobs` notice，供完整性 E2E 验证隐藏；不进生产 app）。`integrity.spec.ts` 在 `E2E_DATA_DIR/novel/library/bad-e2e-book/book.json` 写入坏书并在 `finally` 清理。`playwright.config.ts` 单 worker、`retries` CI=1、45s 超时、`E2E_PORT` 默认 8231、`reuseExistingServer:false`、固定 `E2E_DATA_DIR`（默认 `%TEMP%\bookfriend-e2e-data`，basename 以 `bookfriend-e2e-` 开头时启动前清旧/正常退出/global-teardown 兜底清理；不写仓库/`.env`/`data/`）。注意 fixture 的 `save_note` 是通用 harness 验收工具；`save_memory` 走真实书友工具定义与审批边界，管理员工具走真实 `memory_admin` DomainPack 工具但服务端仅注入固定假数据。
 
 当前测试数/运行时间/构建产物大小只在 [docs/verification.md](../docs/verification.md) 记录。新增用例后请更新该快照；不要在其他文档重复硬编码计数。
 
@@ -152,10 +161,11 @@ frontend/
 ## 已知边界
 
 - 无会话重命名/PATCH API（标题由后端从首条用户消息派生）；历史消息经服务端尾部窗口 + `before` 游标分页加载，首帧/重连 JSON 与窗口大小相关但仍包含全局摘要字段；浏览器内 `Ctrl+F` 仅能搜索已加载页（更早消息需加载）。
+- 记忆管理员工作区仅处理记忆与对话证据，不提供 wiki 编辑器/直接改库表单、不读原著正文、遗忘为可恢复语义（无物理删除）；管理员会话元数据 `agentKind="memory_admin"` 与 `?memory=1` 路由由前端与后端 `NovelSessionPolicy` 双重校验；会话列表仍由 `GET /api/sessions` 返回全部会话后前端过滤，未新增专用列表端点。
 - 子代理记录是打开时拉取的只读快照，不支持输入/继续，无实时子代理流；任务页无完整输出/退出码读取接口。
 - SSE 断线期间禁用 Composer；断线窗口内服务端快速错误帧不会在重连快照中重放；`closed` 需手动重连。
 - 实时 reasoning 仅生成中显示；重连/刷新不重放；折叠内容不挂载；无全局“始终不自动展开/折叠”偏好。
 - 取消/关闭时若已有非空 text 或 reasoning 块则写 `assistant/message(interrupted=true)`（不含 tool-call）；text 与 reasoning 均为空/仅空白时才不产生中断消息。
 - Markdown 远程图片只渲染链接；仅中文界面（`lang="zh-CN"`）；无多语言框架/PWA/离线缓存/旧浏览器保证。
 - 超过 200 条的窗口扩展只在 Vitest 组件层断言；E2E 使用脚本化 fixture，不覆盖真实付费模型/外网/真实移动设备/多视口/`prefers-color-scheme` 初始浅色；fixture 目录硬杀最多留单个固定空目录，下次运行清理。
-- 已知边界：E2E 审批只经 fixture `save_note` 触发（真实书友 4 工具全只读，审批为通用 harness 能力）；`tool-jobs` E2E 依赖 fixture-only 注入路由（非生产 API；Vitest 另有 9 种内部来源隐藏断言）；坏书 E2E 直写/清理隔离 `E2E_DATA_DIR` 下的损坏书目录，不覆盖真实导入损坏文件；审批拒绝在 ToolCard 与 Markdown 导出为安静“已拒绝”，但 `TOOL_ABORTED`/aborted 在 Markdown 导出仍按 error 显示“失败”、原始 JSON 导出仍保留通知/`APPROVAL_REJECTED` 等协议字段（设计如此）。覆盖率无阈值门禁、仅 text/text-summary 报告，未生成 lcov/html；E2E 仍只跑系统 Chrome。详见 `docs/verification.md` 已知边界。
+- 已知边界：E2E 审批覆盖 fixture `save_note`（通用 harness）与记忆 `save_memory`（真实工具定义 + fixture-only 假记忆服务；其余书友工具只读）；`tool-jobs` E2E 依赖 fixture-only 注入路由（非生产 API；Vitest 另有 9 种内部来源隐藏断言）；坏书 E2E 直写/清理隔离 `E2E_DATA_DIR` 下的损坏书目录，不覆盖真实导入损坏文件；审批拒绝在 ToolCard 与 Markdown 导出为安静“已拒绝”，但 `TOOL_ABORTED`/aborted 在 Markdown 导出仍按 error 显示“失败”、原始 JSON 导出仍保留通知/`APPROVAL_REJECTED` 等协议字段（设计如此）。覆盖率无阈值门禁、仅 text/text-summary 报告，未生成 lcov/html；E2E 仍只跑系统 Chrome。详见 `docs/verification.md` 已知边界。

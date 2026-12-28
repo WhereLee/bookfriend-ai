@@ -408,6 +408,7 @@ class MemoryExtractor:
         validation_errors: list[str] = []
         llm_failure: str | None = None
         operations: list[MemoryOperationInput] | None = None
+        batch_message_ids = {message.id for message in batch}
 
         for attempt_index in range(constants.B_MAX_ATTEMPTS_PER_RUN):
             user_prompt = base_prompt
@@ -433,6 +434,7 @@ class MemoryExtractor:
                     summary_max_chars=constants.B_SUMMARY_MAX_CHARS,
                     body_max_chars=constants.B_BODY_MAX_CHARS,
                     title_max_chars=constants.B_TITLE_MAX_CHARS,
+                    batch_message_ids=batch_message_ids,
                 )
             except MemoryValidationError as exc:
                 operations = None

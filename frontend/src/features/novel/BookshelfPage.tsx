@@ -47,6 +47,7 @@ export interface BookshelfPageProps {
   onRefreshBooks: () => Promise<unknown> | void;
   onBookRemoved?: (bookId: string) => void;
   onOpenBook: (book: NovelBook) => void;
+  onOpenMemory?: () => void;
   legacySessions?: NovelSessionSummary[];
   onOpenLegacySession?: (session: NovelSessionSummary) => void;
   theme: "dark" | "light";
@@ -73,6 +74,7 @@ export function BookshelfPage({
   onRefreshBooks,
   onBookRemoved,
   onOpenBook,
+  onOpenMemory,
   legacySessions = [],
   onOpenLegacySession,
   theme,
@@ -206,6 +208,12 @@ export function BookshelfPage({
             <h1 className="text-fg truncate text-[14px] font-semibold tracking-[-0.01em]">书友</h1>
             <span className="text-fg-subtle hidden text-xs sm:inline">书架</span>
           </div>
+          {onOpenMemory ? (
+            <Button variant="ghost" size="sm" onClick={onOpenMemory}>
+              <History aria-hidden="true" className="size-3.5" />
+              记忆
+            </Button>
+          ) : null}
           <Button variant="ghost" size="sm" onClick={openRules}>
             <Bookmark aria-hidden="true" className="size-3.5" />
             规则库

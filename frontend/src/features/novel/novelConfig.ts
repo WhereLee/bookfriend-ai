@@ -9,6 +9,10 @@ export const NOVEL_TOOL_LABELS: Readonly<Record<string, string>> = {
   read_chapter: "正在准备读取章节",
   list_chapters: "正在准备查看目录",
   list_books: "正在准备查看书架",
+  read_wiki_page: "正在准备读取长期记忆",
+  save_memory: "正在准备保存长期记忆",
+  search_conversation: "正在准备检索历史对话",
+  search_wiki: "正在准备检索长期记忆",
 };
 
 export function novelWelcomeDescription(bookTitle: string): string {

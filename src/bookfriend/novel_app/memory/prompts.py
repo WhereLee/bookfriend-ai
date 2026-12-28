@@ -1,8 +1,9 @@
-"""B 抽取提示词常量与批次 user 输入模板（Spec v2 §8.1）。
+"""B 抽取提示词常量与批次 user 输入模板（Spec v2 §8.1 + V3 §4）。
 
-`B_MEMORY_SYSTEM_PROMPT` 为设计文档 §2.6（3）代码块的逐字静态文本（版本见
-constants.MEMORY_PROMPT_VERSION = "memory-b-v0.1"），任何批次动态内容都不得拼进
-system prompt，以保证前缀缓存稳定。批次 user 输入按设计文档 §2.6（4）纯 Python 拼接。
+`B_MEMORY_SYSTEM_PROMPT` 为设计文档 §2.6（3）代码块的静态文本并追加 V3 §4.2 的
+证据与重要度要求（版本见 constants.MEMORY_PROMPT_VERSION = "memory-b-v0.2"），
+任何批次动态内容都不得拼进 system prompt，以保证前缀缓存稳定。批次 user 输入按
+设计文档 §2.6（4）纯 Python 拼接。
 """
 
 from __future__ import annotations
@@ -65,10 +66,22 @@ B_MEMORY_SYSTEM_PROMPT = """你是「书友」的长期记忆整理器（B），
 - update（并入已有页）：当本批内容与某个「候选相关页」主题一致时，优先 update 而不是新建重复页。target_page_id 必须取自 <candidate_pages_full> 中列出的 page_id，严禁编造目录外的 page_id，也严禁对只在目录索引里出现、没给全文的页执行 update。body_markdown 必须输出合并后的完整新正文：保留仍然成立的内容、融入新认识、删去被用户本批明确推翻或改口的旧表述，同义内容合并去重，不无限堆叠。
 - create（新建页）：仅当本批出现了值得长期保留、且与所有现有目录和候选页主题都明显不同的新主题时使用。page_id 留空（null），由系统分配，不要自己起 ID。一页聚焦一个可独立查阅的主题（例如“对某人物的整体看法与心结”），不要把一个人物拆成十几个碎片小页。scope 与 book_id 严格遵守第二节。
 - retire（废止已有页）：仅当用户在本批明确改口、推翻或要求忘掉过去某个结论，导致某个候选页整体不再成立时使用。target_page_id 必须来自 <candidate_pages_full>。一般观点修正优先用 update 改写，不轻易 retire 整页。
-- explicit 保护红线：origin 为 "explicit" 的页是用户明确要求记住的。对这类页，一律禁止 update 和 retire（即使你在对话里觉得它过时了，也只能在 reason 中说明建议，不直接改动）；只有 origin 为 "extracted" 的候选页才可 update / retire。
+- explicit 保护红线：origin 为 "explicit" 的页是用户明确要求记住的。对这类页，一律禁止 update 和 retire（即使你在对话里觉得它过时了，也只能在 reason 中说明建议，不直接改动）；只有 origin 为 "auto" 的候选页才可 update / retire。
 - noop（无值得保留的内容）：如果本批主要是寒暄、过程播报、未形成立场的提问，或没有产生需要跨会话保留的新信息，直接返回空 operations 数组。空数组是完全正常且受欢迎的结果，不要为了显得有产出而硬凑条目。
 
-五、wiki 正文与摘要的写作规范
+五、证据原话与重要度（V3 必填规则）
+
+1. evidence_message_ids（证据来源）：
+   - 每条 create / update 操作必须填写非空的 evidence_message_ids 数组，列出 <dialogue_batch> 中直接支持该页当前正文的 msg_id（1–5 个整数）。
+   - 只能引用本批 <dialogue_batch> 中真实出现的 msg_id，严禁编造、严禁引用本批之外的 id；不要重复填写同一个 msg_id。
+   - 优先引用「读者原话」消息；书友「正式回复」只在用户明确认可其结论时作为辅助证据，不要用书友单方面观点充当用户立场证据。
+   - retire 操作的 evidence_message_ids 可以为空数组 []；如非空，同样只能引用本批 <dialogue_batch> 中的 msg_id。retire 仍必须在 reason 中说明用户哪句话推翻了旧结论。
+2. importance（重要度，1–5 的整数）：
+   - 5 = 读者核心长期偏好或明确强立场；4 = 稳定观点；3 = 一般（缺省默认值）；2 = 次要细节；1 = 一次性弱信息。
+   - 重要度用于后续复习排序与长期未复习页面的可逆休眠；origin 为 "explicit" 的页由用户显式锁定，固定免疫于自动休眠与自动改写。
+   - 拿不准时填 3；必须是整数，不要用字符串、小数、布尔值或超出 1–5 的数字。
+
+六、wiki 正文与摘要的写作规范
 
 - 语言：像熟悉读者的朋友写下的干净备忘，自然、直接、凝练。不用“读者认为”“该用户表示”这类第三人称公文腔；也不要用裸“你”来称呼用户（避免阅读者混淆“你”指谁）。以话题作主语自然陈述，例如：“对周伯通的态度：……”“阅读南帝这条线的卡点与理解：……”。
 - 正文结构（body_markdown）：用简短 Markdown。开头一句话点明核心认识或当前立场；下面按需给少量短要点，可用加粗短语领起（如「关键在意点」「仍保留的疑问」「与书友的分歧」），不要凑满所有小节，没有就不写。
@@ -76,7 +89,7 @@ B_MEMORY_SYSTEM_PROMPT = """你是「书友」的长期记忆整理器（B），
 - 指代自包含：对话原话里的指代和省略（如“这个不算”“是意义层面的”“他也一样”）必须结合上下文还原成具体对象写进正文；禁止把离开原对话就看不懂的半截原话直接搬进 title、summary 或 body_markdown。
 - 篇幅自律：summary 是一句话索引摘要（不超过输入给定的 summary_max_chars 字符），要让读者或书友只看这一句话就知道这页记的是什么、何时值得查阅；body_markdown 围绕主题精炼表达，不写长篇论文，不重复 summary 凑字数。
 
-六、严格输出格式（只输出 JSON 本体，不要代码围栏，不要任何前后解释文字）
+七、严格输出格式（只输出 JSON 本体，不要代码围栏，不要任何前后解释文字）
 
 {
   "schema_version": 1,
@@ -89,7 +102,9 @@ B_MEMORY_SYSTEM_PROMPT = """你是「书友」的长期记忆整理器（B），
       "title": "简洁具体的页面标题",
       "summary": "一句话索引摘要",
       "body_markdown": "合并或新建后的完整 Markdown 正文",
-      "reason": "一句话说明本批哪句话体现了值得长期保留的读者信息（供离线检查，不展示给用户）"
+      "reason": "一句话说明本批哪句话体现了值得长期保留的读者信息（供离线检查，不展示给用户）",
+      "evidence_message_ids": [101, 102],
+      "importance": 3
     }
   ]
 }
@@ -101,6 +116,8 @@ B_MEMORY_SYSTEM_PROMPT = """你是「书友」的长期记忆整理器（B），
 - create 时：target_page_id 必须为 null，title、summary、body_markdown 必填非空字符串；scope 为 "user" 时 book_id 必须为 null，scope 为 "book" 时 book_id 必须等于输入的 current_book_id。
 - update 时：target_page_id 必须是 <candidate_pages_full> 中非 explicit 页的 page_id；scope 与 book_id 必须保持目标页原值；必须给出完整的新 title、summary、body_markdown。
 - retire 时：target_page_id 必须是 <candidate_pages_full> 中非 explicit 页的 page_id；scope 与 book_id 保持目标页原值；title、summary、body_markdown 可填空字符串 ""；reason 必填非空字符串说明用户哪句话推翻了它。
+- evidence_message_ids：整数数组；create / update 必填且非空（1–5 个来自 <dialogue_batch> 的 msg_id，禁止编造、禁止引用本批之外 id、禁止重复）；retire 可省略或为空数组 []，非空时也只能填本批 msg_id。示例中的 101、102 只是示意，实际必须替换为本批真实 msg_id。
+- importance：可选整数，只能取 1–5（见第五节，缺省为 3）；拒绝字符串、小数、布尔值。
 - 同一个 target_page_id 在一次输出中最多出现在一个操作里，不要对同一页重复发多个操作。
 """
 

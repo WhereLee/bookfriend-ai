@@ -240,6 +240,8 @@ export interface SessionSummary {
   eventCount: number;
   status: SessionStatus;
   needsResume: boolean;
+  agentKind?: string | null;
+  memoryScope?: "user" | "book" | null;
 }
 
 export interface TurnErrorInfo {
@@ -275,6 +277,8 @@ export interface SessionView {
   updatedAt: number;
   status: SessionStatus;
   busy: boolean;
+  agentKind?: string | null;
+  memoryScope?: "user" | "book" | null;
   messages: ChatMessage[];
   messagesTotal: number;
   hasEarlierMessages: boolean;
@@ -362,6 +366,11 @@ export interface SessionListIssue {
 export interface SessionsPayload {
   sessions: SessionSummary[];
   errors: SessionListIssue[];
+}
+
+export interface MemoryStatusPayload {
+  enabled: boolean;
+  [key: string]: unknown;
 }
 
 export interface SessionMessagesPage {

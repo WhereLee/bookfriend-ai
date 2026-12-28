@@ -1,56 +1,46 @@
-# 书友记忆系统编码文档（实现契约 Spec v2：第二层 wiki + 第三层 RAG 一起做）
+# 书友记忆系统实现契约（Spec v2：第二层 wiki + 第三层 RAG）
 
-> - 地位：供编码实现者（Codex / DeepSeek 或人类工程师）与独立验收出题人使用的**实现契约**。本版（Spec v2，2026-12-28）取代此前仅含第二层且基于 SQLite 的 Spec v1 全文；**文中任何地方不得再出现 SQLite 存储实现**。
-> - 用户拍板来源：
->   - 三份文档与 Codex 提示词授权：“回到记忆系统本身……写编码文档和开发文档，然后写一段合适的提示词。记得要让 codex 自己读 agent.md”。
->   - 存储与第三层一起做授权：“本地的数据库是 pgsql 及其向量插件，账号是 p 打头的默认账号，密码是 root；向量模型本地有，还有重排模型，bm25 等。我倒是觉得第三层没有那么难，属于很经典的内容，我倒是觉得一起做比较合适。”
-> - 与讨论记录的关系：架构方向来源见 [memory-system-design.md](memory-system-design.md)（双作用域 §2.5、提示词骨架 §2.6、第三层设计 §2.8）；讨论前的基线备份在 `.workbuddy/backups/memory-system-design.原始备份.md`（只读对照，严禁修改）。开发流程与任务包顺序见 [memory-development-plan.md](memory-development-plan.md)，给 Codex 的提示词见 [memory-codex-prompt.md](memory-codex-prompt.md)。
-> - 开工前提：**必须等用户明确下达“开始实现记忆系统”指令后才动 `src/` 代码**。在此之前本文件仅为契约文档。
-> - 反跑偏总纲：严格遵守 [architecture.md](architecture.md) §9 第 12 条「禁止静默降级与静默状态替换」、根 [AGENTS.md](../AGENTS.md) 与 `harness/AGENTS.md`（本方案**不改 `harness/` 任何文件**）。禁止恢复旧 v2 记忆代码/表/公式；禁止实现记忆曲线公式。
+> - 地位：**实现契约**，描述记忆系统的数据模型、模块边界、接口契约、严格校验与验收锚点。本版为 Spec v2；V3 增补见 [memory-architecture-v3.md](memory-architecture-v3.md)（Schema 升至 v2、`MEMORY_PROMPT_VERSION="memory-b-v0.2"`、`memory_wiki_evidence` 证据表、wiki 混合检索 `search_wiki`、重要度/访问强化/可逆休眠）；记忆管理员见 [memory-admin-architecture.md](memory-admin-architecture.md)（记忆管理 v1 / Schema v3）。冲突处以 V3 与记忆管理员文档为准，**现行 Schema 版本为 `MEMORY_SCHEMA_VERSION=3`**。
+> - 架构方向与设计原则见 [memory-system-design.md](memory-system-design.md)；开发里程碑与模块职责见 [memory-development-plan.md](memory-development-plan.md)。
+> - 反跑偏红线：遵守 [architecture.md](architecture.md) §9 第 12 条「禁止静默降级与静默状态替换」、根 [AGENTS.md](../AGENTS.md) 与 `harness/AGENTS.md`（本方案**不改 `harness/` 任何文件**）。禁止恢复旧 v2 记忆代码/表/公式；空结果与服务不可用严格区分。
+> - 历史任务包编号 P1.1–P1.5 保留作模块归属说明，不代表必须分阶段实施。
 
 ---
 
-## 1. 本机环境只读实测事实（均已由 Lead 在 2026-12-28 实测验证）
+## 1. 环境与模型实测事实
 
-以下事实不是推测，全部在 Lead 会话中真实执行验证过；编码文档里的模型张量名、维度、SQL 写法均据此给出：
+以下为开发环境实测确认的事实，模型张量名、维度与 SQL 写法据此确定：
 
 ### 1.1 PostgreSQL 与 pgvector
 
-- 本机服务：Windows 服务 `postgresql-x64-18` 正在运行，`PostgreSQL 18.3 on x86_64-windows`。
-- 连接地址：`127.0.0.1:5432`；默认超级用户：`postgres`（`p` 打头默认账号）；密码由用户在会话中提供（`root`）。
-- 已验证 `postgres` 账号连接成功；`vector` 扩展可用且版本为 **`0.8.2`**（实测 `SELECT name, default_version FROM pg_available_extensions WHERE name='vector'` 返回 `vector|0.8.2`）。
-- 本机 Postgres 内**没有安装 BM25 扩展**（没有 `pg_search` / `zhparser` / `pgroonga`），因此 BM25 走 Python 侧 `rank_bm25` 实现，PG 内不做 BM25 插件假设。
-- 本机已有其他项目的数据库共 26 个非模板库（含 `shuyou`、`novelwiki`、`novel_rag`、`novels`、`rag_kb` 等）。**记忆系统绝不连接、绝不读写这些库**，必须新建并使用独立数据库 **`bookfriend_memory`**（默认库名，可由环境变量覆盖）。
-- 密码安全红线：**密码 `root` 只允许出现在本地 `.env`（被 `.gitignore` 忽略）或环境变量中，严禁写入任何源码默认值、测试文件、git 跟踪文档或日志输出。**
+- 数据库：PostgreSQL 18 + `vector` 扩展 `0.8.2`；连接地址默认 `127.0.0.1:5432`，默认超级用户 `postgres`。
+- 独立数据库：应用库 `bookfriend_memory`、集成测试库 `bookfriend_memory_test`（均可用环境变量覆盖）；**不连接、不读写其他项目数据库**。
+- BM25 不走 PG 扩展（未安装 `pg_search` / `zhparser` / `pgroonga`），由 Python 侧 `jieba` + `rank_bm25` 实现。
+- 密码安全红线：数据库密码只允许存放在本地 `.env`（已被 `.gitignore` 忽略）或环境变量中，严禁写入源码默认值、测试文件、git 跟踪文档或日志输出。
 
 ### 1.2 本地向量模型（Embedding）
 
-- 本地同时有 PyTorch 模型（`D:\Models\BAAI\...`）和 **ONNX int8 量化模型**（`D:\Models\onnx-int8\...`）。本方案选 **ONNX int8**，理由：无需安装 PyTorch（数 GB 依赖）、CPU 直接推理、bookfriend 进程内自包含运行，不需要用户额外启动任何本地模型 HTTP 服务。
-- 默认向量模型目录：`D:\Models\onnx-int8\ritrieve-zh-v1-onnx-int8`（含 `model.onnx`、`tokenizer.json`、`config.json`）。
-- **Lead 用 `onnxruntime` 实测的真实张量签名**：
-  - 输入只有 2 个：`input_ids`（`int64`，shape `[batch, seq]`）、`attention_mask`（`int64`，shape `[batch, seq]`）。**没有 `token_type_ids` 输入，传了会直接报错**。
-  - 输出只有 1 个：`embedding`，shape 为 **`[batch, 1792]`**（不是 `config.json` 里的 `hidden_size=1024`！该 ONNX 图内部已包含池化与最终投影，输出 1792 维；这也与机主旧库 `shuyou` 的 `vector(1792)` 吻合）。
-  - 输出向量**已做 L2 归一化**：实测单条输出 L2 范数为 `1.00000036`；余弦点积可直接用（代码里仍做一次幂等 L2 归一化防御零向量）。
-  - `max_position_embeddings = 512`：编码输入 token 超过 512 时**只对送入模型的 token 截断到 512**，PG 里保存的对话正文与返回给 A 的原话**完整保留、不因向量截断而截断**。
-- 备选模型（不启用，仅供知悉）：`D:\Models\onnx-int8\bge-base-zh-v1.5-onnx-int8` 输出 `last_hidden_state` `[batch, seq, 768]`，需自行 CLS 池化；本期**固定用 `ritrieve-zh-v1-onnx-int8`**，不做多模型动态切换配置矩阵。
+- 选用本地 **ONNX int8** 模型（`ritrieve-zh-v1-onnx-int8`），无需 PyTorch，CPU 直接推理、进程内自包含运行，不需要额外启动模型 HTTP 服务。
+- 默认模型目录由 `BOOKFRIEND_MEMORY_EMBEDDING_MODEL_DIR` 配置（默认值见 `memory/constants.py`），目录包含 `model.onnx`、`tokenizer.json`、`config.json`。
+- 实测张量签名：
+  - 输入仅 2 个：`input_ids`（`int64`，`[batch, seq]`）、`attention_mask`（`int64`，`[batch, seq]`）；**没有 `token_type_ids` 输入，传入会报错**。
+  - 输出 1 个：`embedding`，shape **`[batch, 1792]`**（不是 `config.json` 中的 `hidden_size=1024`；图内部已含池化与投影）。DDL 使用 `vector(1792)` 与此一致。
+  - 输出向量已 L2 归一化（实测范数≈1.0），代码内仍做幂等 L2 归一化防御零向量。
+  - `max_position_embeddings=512`：送入模型的 token 超过 512 时仅截断模型输入，落库正文与返回原话完整保留。
+- 模型固定为 `ritrieve-zh-v1-onnx-int8`，不做多模型动态切换。
 
 ### 1.3 本地重排模型（Reranker）
 
-- 默认重排模型目录：`D:\Models\onnx-int8\bge-reranker-v2-m3-onnx-int8`（含 `model.onnx`、`tokenizer.json`）。
-- **Lead 实测的真实张量签名**：
-  - 输入：`input_ids`（`int64`，`[batch, seq]`）、`attention_mask`（`int64`，`[batch, seq]`），**同样无 `token_type_ids`**。
-  - 输出：`logits`，shape **`[batch, 1]`**，直接取 `logits[:, 0]` 浮点数作为相关性分数（越高越相关，不需要 sigmoid 变换，单调性一致）。
-- **分词与 padding 关键坑（已实测踩出并验证解法）**：`tokenizers` 库的 `Tokenizer.enable_padding()` 对单条 `encode()` **不生效**（不会补齐），直接构造 `np.array` 会抛 `ValueError: setting an array element with a sequence`。
-  - 正确做法：调用 `tokenizer.encode_batch([(query, passage), ...])` 传入 **(query, passage) 二元组列表**（不是先 `encode(query)` 再 `encode(passage)` 拼接！），`tokenizers` 会自动做 pair 编码并在批次内按最长序列补齐；调用前先执行 `tokenizer.enable_truncation(max_length=512)` 和 `tokenizer.enable_padding()`。
-  - 实测效果（query=`周伯通为什么离开大理`）：正例 `周伯通因与瑛姑私情...` logit = `5.458`，次相关王重阳句 = `-7.540`，无关散步句 = `-11.004`，排序准确、区分度极高。
+- 默认重排模型目录由 `BOOKFRIEND_MEMORY_RERANK_MODEL_DIR` 配置，模型为 `bge-reranker-v2-m3-onnx-int8`（含 `model.onnx`、`tokenizer.json`）。
+- 实测张量签名：
+  - 输入：`input_ids`（`int64`，`[batch, seq]`）、`attention_mask`（`int64`，`[batch, seq]`），同样无 `token_type_ids`。
+  - 输出：`logits`，shape `[batch, 1]`，取 `logits[:, 0]` 为相关性分数（越高越相关，无需 sigmoid）。
+- 分词与 padding：调用 `tokenizer.enable_truncation(max_length=512)` 与 `enable_padding()`，并使用 `tokenizer.encode_batch([(query, passage), ...])` 完成 pair 编码与批次内补齐；不要分别对 query/passage 单条 `encode()` 后拼接。
 
-### 1.4 BM25 与本地 Python 推理包
+### 1.4 依赖与约束
 
-- 本机系统 Python（`C:\Users\lrs\AppData\Local\Programs\Python\Python313\python.exe`）已安装 `rank_bm25`（实测 `import rank_bm25` 成功）、`jieba`、`onnxruntime`、`tokenizers`、`psycopg`。
-- bookfriend 项目自身的 `.venv` 是 **Python 3.13.7**，当前 `pyproject.toml` 主依赖只有 `fastapi>=0.110`、`uvicorn>=0.29`。
-- 本项目统一在 bookfriend `.venv` 中使用 **`psycopg` v3 + `psycopg[binary]` wheel**，配套 5 个轻量依赖（见 §4.1），**不安装 PyTorch、不安装 transformers、不安装 `pgvector` Python 包**（向量用字符串参数 + SQL `%s::vector` 强转，实测在 pgvector 0.8.2 上直接可用，例如 `('[1,2,3]'::vector <=> '[1,2,4]'::vector)::float8` 正常返回浮点数）。
-
----
+- 统一使用 `psycopg` v3 + `psycopg[binary]` wheel，配套 5 个轻量依赖（见 §4.1）；**不安装 PyTorch、transformers、`pgvector` Python 包**（向量用字符串参数 + SQL `%s::vector` 强转，pgvector 0.8.2 直接可用）。
+- 默认测试使用 fake/scripted LLM、`InMemoryMemoryRepo` 与假 ONNX session；真实模型/真实 PG 验收需本地配置，记录于 [verification.md](verification.md)。
 
 ## 2. 初步架构与三层数据流（第二层 + 第三层一起做）
 
@@ -58,13 +48,13 @@
 
 1. **第一层：短期记忆（不动）**
    - 沿用现有会话上下文与项目既有的压缩机制（0.8 压缩阈值归项目原压缩器管）。
-   - **本期架构依然不把 B 挂到 A 的压缩流程上**（用户对 A/B 同时挂载在 0.8 压缩点的疑虑属于**继续后置的议题②**，用户本轮拍板“一起做”指的是**第二层与第三层一起做**，并未解封 0.8 挂载疑虑）。B 的触发方式为：未处理闭合回合数达到 `turn_threshold`（默认常量 `MEMORY_DEFAULT_TURN_THRESHOLD = 10`）或手动 HTTP 接口触发。
+   - **本期不把 B 挂到 A 的压缩流程上**；B 的触发方式为：未处理闭合回合数达到 `turn_threshold`（默认常量 `MEMORY_DEFAULT_TURN_THRESHOLD = 10`）或手动 HTTP 接口触发。
 2. **第二层：长期 wiki 记忆**
    - 干净对话从会话 `.jsonl` **按游标增量对账**写入 PostgreSQL `memory_conversations` 表（带 `memory_processed` **0/1** 字段，写入默认 `0`）。
    - 后台 B 按 `0` 标记增量组批（只圈同一 `book_id`、已完整闭合的回合），调主路由 LLM（独立非流式请求，不走 `AgentLoop`、不携带工具、不写会话 JSONL）产出 `create / update / retire` 操作，严格校验后**在同一 PG 事务内**写入 `memory_wiki_pages` 并把本批精确消息 id 的 `memory_processed` 翻为 `1`。
    - A 通过尾部 `channel="wiki-index"` 的目录快照（`<user_wiki_index>` 与 `<book_wiki_index>` 两组）看到有哪些页，按需用 `read_wiki_page` 工具读正文；用户明确说“记住……”时 A 调 `save_memory` 工具同步写入 `origin="explicit"` 的页（后台 B **永不修改或废止** `explicit` 页）。
    - 双作用域沿用讨论记录 §2.5：`user`（跨书通用，`book_id IS NULL`）与 `book`（当前书，`book_id = 当前 bookId`）；A 优先级：**用户当轮原话 > 当前书 `book` 页 > 跨书 `user` 默认**。
-3. **第三层：RAG 层（兜底第二层，本轮一起做）**
+3. **第三层：RAG 层（兜底第二层）**
    - **向量库选型**：PostgreSQL + `pgvector`（`embedding vector(1792)` 直接放在 `memory_conversations` 行内，HNSW 索引）。
    - **全量语料范围**（对齐设计文档 §2.8）：全部可见用户消息与 assistant 可见正文——即落库表里的 `kind='user'`（真人用户原话）与 `kind='reply'`（正式回复正文）两类；`kind='progress'`（工具调用前的翻书过程播报）**落库存档但不进入第三层检索与 B 组批目标，仅在 B 组批内作相邻上下文一并翻 1**。`reasoning`、工具参数与工具结果（小说原文）、`runtime-context`/`local-instructions` 等系统注入消息**一律不入库**。
    - **向量补齐**：`memory_conversations.embedding` 初始为 `NULL`；后台 worker 周期性（默认每 `EMBEDDING_POLL_INTERVAL_S` 秒）领取 `WHERE kind IN ('user','reply') AND embedding IS NULL` 的未向量行，批量调本地 `OnnxEmbedder` 计算向量并原子写回 `embedding` 列。进程崩溃后重启，`embedding IS NULL` 天然就是未完成任务清单，**绝不漏向量、无需跨库对账**。
@@ -82,7 +72,7 @@
 - 避免双库双写分裂：如果对话台账在 SQLite、向量在 PG，就会出现“SQLite 已落行但向量库漏写”或“向量写了但 SQLite 回滚”的跨库不一致。
 - 统一 PG 后：wiki 变更 + 对话 `0→1` 翻转是**同一个 PG 事务**；向量与对话原文在**同一行**，外键/去重/幂等天然成立；BM25 索引只是从 PG 全量语料派生的内存只读缓存（见 §9.2），**PG 是唯一权威持久层**。
 
-### 2.3 本期明确不偷跑的两件事（用户未拍板项保持隔离）
+### 2.3 范围隔离（本期明确不做的事）
 
 | 待定事项 | 本阶段处理 |
 |---|---|
@@ -100,7 +90,7 @@
 - `local` 层只允许在 `src/bookfriend/local/errors.py` 的 `ERROR_CATALOG` 增加通用错误码键（键名与文案**不得出现 `novel` 字样**）以及同步 `tests/test_local_errors_parity.py` 的字面量期望目录。
 - `novel_app/memory/` 内的代码**允许写简短注释和 docstring**（`harness/` 禁注释规则仅限 `harness/`），但禁止冗长注释和死代码注释。
 
-### 3.2 新增文件清单（18 个文件，全部在 `src/bookfriend/novel_app/memory/`）
+### 3.2 新增文件清单（Spec v2 原 18 个文件；V3 与解耦后当前 21 个文件，全部在 `src/bookfriend/novel_app/memory/`）
 
 | 文件 | 职责（单一内聚） | 负责包 |
 |---|---|---|
@@ -112,35 +102,37 @@
 | `ingest.py` | `ConversationProjector`：按游标从会话 JSONL 增量对账写入 `memory_conversations` 并推进游标、`data_version` 维护 | P1.1 |
 | `pg_repo.py` | `PgMemoryRepo(MemoryRepo)`：真实 `psycopg` SQL 实现（含事务内 wiki 写入+翻 0/1、pgvector KNN、未向量行查询与写回） | P1.2 |
 | `wiki_store.py` | `WikiStore` 领域门面：候选页预筛、目录文本渲染、显式 `save_memory` upsert（`explicit` 保护） | P1.2 |
-| `prompts.py` | 常量 `B_MEMORY_SYSTEM_PROMPT`（逐字对齐讨论记录 §2.6（3））与 `render_batch_user_prompt(...)` | P1.3 |
+| `prompts.py` | 常量 `B_MEMORY_SYSTEM_PROMPT`（按设计原则与冻结文本 v0.2 维护）与 `render_batch_user_prompt(...)` | P1.3 / V3 |
 | `validation.py` | `validate_batch_output(raw_text, *, current_book_id, allowed_update_targets, summary_max_chars, body_max_chars, title_max_chars)` 严格纯函数校验（`MemoryOperationInput` 定义在 `repo.py`） | P1.3 |
 | `extractor.py` | `ExtractOutcome` / `MemoryExtractError`、组批（同 `book_id` + 完整闭合回合）、`MemoryExtractor`（照 `LlmSummarizer` 公开范式调 LLM） | P1.3 |
 | `worker.py` | `MemoryWorker`：单后台守护线程、任务队列（抽取/向量补齐/手动触发）、冷却防烧钱保护、`status_snapshot()` | P1.3 |
 | `onnx_models.py` | `OnnxEmbedder`（`ritrieve` 1792 维封装）与 `OnnxReranker`（pair 打分封装），内部锁保护分词器与 session 调用 | P1.4 |
 | `retrieval.py` | `Bm25Index`（`jieba` + `rank_bm25` 内存索引与版本一致重建）与 `HybridSearchEngine`（向量+BM25+RRF+rerank） | P1.4 |
-| `tools.py` | 3 个 `ToolDefinition`：`read_wiki_page`、`save_memory`、`search_conversation` | P1.5 |
+| `tools.py` | 记忆工具 `ToolDefinition`：`read_wiki_page`、`save_memory`、`search_conversation`（Spec v2 3 个）+ V3 追加 `search_wiki`（共 4 个） | P1.5 / V3 |
 | `context.py` | `build_wiki_index_prompt_context(...)` 返回 `PromptContext`（`channel="wiki-index"`） | P1.5 |
 | `http.py` | `create_memory_router(box: MemoryRuntimeBox) -> APIRouter`（`/api/memory/...`；业务异常类全部从 `repo.py` 导入，不在此重复定义） | P1.5 |
-| `lifecycle.py` | `MemoryFeatureLifecycle`（`FeatureLifecycle`：`attach(runtime)` 启动 PG 自检/对账/worker，`close()` 停线程关资源）；`build_memory_components(...)` 组合入口也放本文件并由 `__init__.py` 导出（避免循环 import） | P1.5 |
+| `lifecycle.py` | `MemoryRuntimeBox`、`MemoryFeatureLifecycle`（`FeatureLifecycle`：`attach(runtime)` 启动 PG 自检/对账/worker，`close()` 停线程关资源）、`MemoryComponents` 与 `build_memory_components(...)` 组合入口；重导出 `facade.MemoryServiceFacade` 兼容既有导入（解耦后仅装配/启停） | P1.5 / 解耦 |
+| `facade.py` | `MemoryServiceFacade` 聚合门面（页面/复习/检索与 7 个 `admin_*` 管理契约入口、参数/版本校验与错误映射）及序列化辅助；不导入 lifecycle/HTTP/ONNX 装配（DEC-025 从 lifecycle 拆出） | 解耦 |
+| `review.py` | `MemoryReviewEngine` 重要度/访问强化/指数衰减强度计算与可恢复软休眠（V3） | V3 |
+| `wiki_search.py` | `WikiSearchEngine` wiki 页向量 + BM25 + RRF + rerank 混合检索（V3） | V3 |
 
-**文件归属硬规则**：上表“负责包”一列即该文件在 P1.1～P1.5 中的**唯一允许写入者**。后续任务包若需要调用前序包的接口，**只能按 Spec 已定义签名调用**；确需给前序文件加辅助内部函数时，必须在自己包内新建辅助模块（已在各包白名单列出）或向 Lead 申请扩大本包白名单，**严禁越界改别人的包文件**。
+**文件归属约定**：上表“负责包”一列保留各模块在初始阶段的归属编号；后续修改若需调用其他模块接口，**按 Spec 已定义签名调用**；需新增辅助函数时优先放入对应职责模块或新建内聚模块，避免把逻辑散落到无关模块。
 
-### 3.3 Codex 允许改动的现有文件（仅限对应包授权的条目）
+### 3.3 允许改动的现有文件（仅限对应包授权的条目）
 
-1. `src/bookfriend/novel_app/feature.py`（**仅 P1.5**）：在 `build_novel_feature(settings)` 中把记忆 `DomainPack`、`create_memory_router` 生成的 router、`MemoryFeatureLifecycle` 加入 `LocalFeature` 的 `domains`、`routers`、`lifecycle`（`body_limit_overrides` 原样保留；复用已创建的 `library` 实例解析书名，不另建 `NovelLibrary`）。
-2. `src/bookfriend/novel_app/policy.py`（**仅 P1.5**）：`NOVEL_TOOL_NAMES` 元组追加 `"read_wiki_page"`、`"save_memory"`、`"search_conversation"` 三个字符串，其余逻辑不动。
-3. **（P1.5 不改任何其他现有文件）**：`src/bookfriend/local/errors.py` 与 `tests/test_local_errors_parity.py` 中的 §12 五个错误码，由 **Lead 在 M0 预先统一登记**，Codex 任何任务包均**禁止修改**这两个文件。
+1. `src/bookfriend/novel_app/feature.py`：在 `build_novel_feature(settings)` 中把记忆 `DomainPack`、`create_memory_router` 生成的 router、`MemoryFeatureLifecycle` 加入 `LocalFeature` 的 `domains`、`routers`、`lifecycle`（`body_limit_overrides` 原样保留；复用已创建的 `library` 实例解析书名，不另建 `NovelLibrary`）；后续 V3/管理员在此追加 `search_wiki` 与 `novel-memory-admin` DomainPack。
+2. `src/bookfriend/novel_app/policy.py`：`NOVEL_TOOL_NAMES` 元组追加记忆工具（V3 后为 4 个：`read_wiki_page`、`save_memory`、`search_conversation`、`search_wiki`），其余逻辑按契约处理管理员白名单/元数据校验。
+3. 错误码由项目在初期统一登记于 `src/bookfriend/local/errors.py` 与 `tests/test_local_errors_parity.py`（§12 五个记忆错误码）；初始任务包不修改这两个文件，后续变更按正常流程同步。
 
-**Lead 专属文件（Codex 一律禁止修改）**：`pyproject.toml`、`.env`、`.env.example`、`.github/workflows/python-ci.yml`、根 `AGENTS.md`、`docs/**`、`tools/**`、`docs/project/**`、`tests/acceptance/**`、`tests_pg/**`。
-**Codex 绝对禁止**：`.env`、`data/` 目录、`.workbuddy/**`、`src/bookfriend/harness/**`、`src/bookfriend/novel/**`、`src/bookfriend/novel_app/domain.py`、`frontend/**`、任何验收测试文件（只许运行，不许改一个字）；禁止一切 git 写命令（`add`/`commit`/`push`/`reset`/`checkout`/`restore`/`clean`/`stash`）；禁止连接 `bookfriend_memory` 生产库做任何手动 `DROP`/`TRUNCATE`（PG 集成测试一律用 `tests_pg/` 下 Lead 提供的隔离测试库夹具）。
+**维护边界**：初始实现阶段对 `pyproject.toml`、`.env`、`.env.example`、`.github/workflows/python-ci.yml`、根 `AGENTS.md`、`docs/**`、`tools/**`、`docs/project/**`、`tests/acceptance/**`、`tests_pg/**` 的修改由契约与项目维护流程统一管理。**禁止**：提交 `.env`/`data/`/`.workbuddy/**`；修改 `src/bookfriend/harness/**`、`src/bookfriend/novel/**`（除非任务明确授权）；修改验收测试断言以换绿；对生产库 `bookfriend_memory` 执行 `DROP`/`TRUNCATE`（PG 集成测试一律使用 `tests_pg/` 提供的隔离测试库夹具）。
 
 ---
 
 ## 4. 依赖声明与数字登记
 
-### 4.1 允许的 5 个第三方依赖（由 Lead 在 M0 写入 `pyproject.toml` 并安装）
+### 4.1 允许的 5 个第三方依赖（已写入 `pyproject.toml` 并安装）
 
-Codex 执行任何任务包前，Lead 已完成 `pyproject.toml` 修改并在 `.venv` 中执行 `.venv/Scripts/python.exe -m pip install -e ".[dev]"`。Codex 在任务包内**禁止 pip install 任何新包**，若 import 失败必须如实报告并停止，不得自行安装。
+实现前已通过 `pyproject.toml` 与 `pip install -e ".[dev]"` 安装依赖。编码任务内**禁止 pip install 任何新包**；若 import 失败须报告并停止，不得自行安装。
 
 | 依赖 | 版本约束（写入 `pyproject.toml`） | 用途 |
 |---|---|---|
@@ -150,15 +142,17 @@ Codex 执行任何任务包前，Lead 已完成 `pyproject.toml` 修改并在 `.
 | `jieba` | `>=0.42,<1` | BM25 中文分词 |
 | `rank_bm25` | `>=0.2.2,<1` | `BM25Okapi` 关键词打分 |
 
-**CI 说明（Lead 负责，Codex 不写）**：CI 的 `pip install -e ".[dev]"` 会自动安装上述 5 个包，纯 wheel 安装快。`.github/workflows/python-ci.yml` 新增 `postgres-integration` job（`ubuntu-latest` + `services: postgres` 使用镜像 `pgvector/pgvector:pg17`，环境变量配置测试库密码），在该 job 内额外运行 `pytest tests_pg -q` 执行真实 PG 集成测试。默认 `backend` / `backend-windows` 跑的 `pytest` 不触碰任何真实 PG 或真实 ONNX 模型文件（见 §13），因此**全 CI 零 skip**。
+**CI 说明**：CI 的 `pip install -e ".[dev]"` 会自动安装上述 5 个包，纯 wheel 安装快。`.github/workflows/python-ci.yml` 新增 `postgres-integration` job（`ubuntu-latest` + `services: postgres` 使用镜像 `pgvector/pgvector:pg17`，环境变量配置测试库密码），在该 job 内额外运行 `pytest tests_pg -q` 执行真实 PG 集成测试。默认 `backend` / `backend-windows` 跑的 `pytest` 不触碰任何真实 PG 或真实 ONNX 模型文件（见 §13），因此**全 CI 零 skip**。
 
 ### 4.2 `constants.py` 常量登记表（全部数字在此登记，代码内禁止裸魔数）
 
 所有值为本表规定的确定字面量；除注明可配置的环境变量外，不得在别处写不同数字：
 
+> 注：本表为 Spec v2 基线常量登记；V3 新增常量见 [memory-architecture-v3.md](memory-architecture-v3.md) §7（`constants.py` 共 72 个），记忆管理员 13 个公开常量见 [memory-admin-architecture.md](memory-admin-architecture.md) §4。`MEMORY_SCHEMA_VERSION` 与 `MEMORY_PROMPT_VERSION` 已随 V3/记忆管理员演进（现行值见下表）。
+
 | 常量名 | 值 | 说明 |
 |---|---|---|
-| `MEMORY_SCHEMA_VERSION` | `1` | PG `memory_meta` 中 `schema_version` 值 |
+| `MEMORY_SCHEMA_VERSION` | `3` | PG `memory_meta` 中 `schema_version` 值（Spec v2 原为 `1`；V3 升至 `2`；记忆管理员升至 `3`，现行迁移 `v1→v2→v3` / `v2→v3` 见 [memory-admin-architecture.md](memory-admin-architecture.md) §3） |
 | `MEMORY_DEFAULT_PG_HOST` | `"127.0.0.1"` | 环境变量未配时的默认 PG host |
 | `MEMORY_DEFAULT_PG_PORT` | `5432` | 默认 PG 端口 |
 | `MEMORY_DEFAULT_PG_DB` | `"bookfriend_memory"` | 默认数据库名 |
@@ -185,7 +179,7 @@ Codex 执行任何任务包前，Lead 已完成 `pyproject.toml` 修改并在 `.
 | `B_FAILURE_COOLDOWN_S` | `300.0` | 同一批次达到最大尝试仍失败后，进入冷却期秒数（冷却期间不再自动重试该批，仅手动触发可清冷却重试，且落库 `last_error` 供状态接口查询） |
 | `B_REQUEST_TIMEOUT_S` | `60.0` | `GenerateOptions.request_timeout_s` |
 | `B_STREAM_IDLE_TIMEOUT_S` | `30.0` | `GenerateOptions.stream_idle_timeout_s` |
-| `MEMORY_PROMPT_VERSION` | `"memory-b-v0.1"` | 写入 prompt 常量注释或 `memory_runs` 记录用版本标识（本表定字符串） |
+| `MEMORY_PROMPT_VERSION` | `"memory-b-v0.2"` | 写入 prompt 常量注释或 `memory_runs` 记录用版本标识（V3 增加证据/重要度字段后由 v0.1 升至 v0.2） |
 | `WIKI_INDEX_MAX_USER_ITEMS` | `20` | 目录中 `user` 组最大条数 |
 | `WIKI_INDEX_MAX_BOOK_ITEMS` | `30` | 目录中 `book` 组最大条数 |
 | `WIKI_INDEX_MAX_CHARS` | `6000` | 目录快照最大总字符数（超限时优先截断尾部条目并在末尾加一行说明省略了 N 页，不截断单行 XML 标签） |
@@ -220,12 +214,12 @@ Codex 执行任何任务包前，Lead 已完成 `pyproject.toml` 修改并在 `.
 - 连接上下文管理器 `db_connection(settings)`：每次获取新短连接（`with psycopg.connect(conninfo) as conn:`），默认 `autocommit=False`；`with db_transaction(settings) as conn:` 内部用 `with conn.transaction():` 包裹，**块内抛任何异常则整个事务回滚并向上抛出原异常，严禁 `try: ... except Exception: conn.rollback(); return None` 吞掉**。
 - 行转换：`conn.row_factory` 使用 `psycopg.rows.dict_row`（`from psycopg.rows import dict_row`），仓储方法统一把返回 dict 映射为 `repo.py` 中的 dataclass，禁止把裸 dict 直接透出仓储层。
 - **异常类层级（全部定义在 `repo.py`，由 P1.1 一次写全，其他模块一律从 `repo.py` import）**：统一基类 `MemoryServiceError(Exception)`（类属性 `code = "MEMORY_UNAVAILABLE"`、`default_message = "记忆服务暂不可用，请稍后重试"`，构造函数 `def __init__(self, message: str | None = None)` 设 `self.message = message or self.default_message` 并 `super().__init__(self.message)`）。子类：`MemoryRepoConflictError(MemoryServiceError)`（`code="MEMORY_CONFLICT"`）；`MemoryRepoProtectedError(MemoryRepoConflictError)`（`code="MEMORY_CONFLICT"`）；`MemoryPageNotFoundError(MemoryServiceError)`（`code="MEMORY_PAGE_NOT_FOUND"`）；`MemoryInvalidInputError(MemoryServiceError)`（`code="MEMORY_INVALID_INPUT"`）；`MemoryConfigError(MemoryServiceError)`（`code="MEMORY_CONFIG_INVALID"`）；`MemoryValidationError(MemoryServiceError)`（额外设 `self.reasons: list[str]`，构造函数 `def __init__(self, reasons: list[str])`，`super().__init__("；".join(reasons))`，`code="MEMORY_VALIDATION_FAILED"` 仅作后台重试分类）。
-- `ensure_schema(conn)`：在**单个事务**中执行 `CREATE TABLE IF NOT EXISTS ...` 与 `CREATE INDEX IF NOT EXISTS ...`（全部幂等），随后读取 `memory_meta` 中 `key='schema_version'`：
-  - 不存在则插入 `value=str(MEMORY_SCHEMA_VERSION)`；
-  - 已存在且不等于 `str(MEMORY_SCHEMA_VERSION)`：抛 `MemoryConfigError("记忆库结构版本不受支持")`，**禁止自动删表重建**。
+- `ensure_schema(conn)`：在**单个事务**中执行 `CREATE EXTENSION IF NOT EXISTS vector`、幂等建表/索引与版本迁移，并维护 `memory_meta` 中 `key='schema_version'`。Spec v2 基线为单版本校验；**现行 Schema v3（见 [memory-admin-architecture.md](memory-admin-architecture.md) §3）**：不存在版本行按 v3 完整 DDL 建表并写 `'3'`；当前 `'1'` 事务内依次执行 v1→v2、v2→v3 幂等迁移后写 `'3'`；当前 `'2'` 执行 v2→v3 后写 `'3'`；当前 `'3'` 幂等补齐；其他版本抛 `MemoryConfigError("记忆库结构版本不受支持")`，**禁止自动删表重建**，旧页/修订/证据/消息/游标全部保留。
 - `CREATE EXTENSION IF NOT EXISTS vector`：在 `ensure_schema` 开头执行（需要数据库属主或 superuser 权限，`postgres` 本机执行满足；若权限不足抛 PG 权限错误并向上传播，不静默跳过向量列）。
 
 ### 5.2 完整 DDL（表名统一在 `public` 下，带 `memory_` 前缀）
+
+> 以下为 Spec v2 基线 v1 DDL 的历史记录；V3 新增列/索引/`memory_wiki_evidence` 表与记忆管理员扩展 `memory_wiki_revisions.actor` 见 [memory-architecture-v3.md](memory-architecture-v3.md) 与 [memory-admin-architecture.md](memory-admin-architecture.md)（现行完整 schema 为 v3，由 `ensure_schema` 幂等迁移补齐）。
 
 ```sql
 CREATE TABLE IF NOT EXISTS memory_meta (
@@ -345,7 +339,7 @@ CREATE TABLE IF NOT EXISTS memory_batches_state (
 - `ConversationHit`（第三层召回候选与最终结果载体）：
   - `message: DialogueMessage`、`similarity: float | None = None`（向量余弦相似度）、`bm25_score: float | None = None`、`rrf_score: float = 0.0`、`rerank_score: float | None = None`
 
-### 6.2 `MemoryRepo` Protocol 方法清单（`pg_repo.py` 必须逐一实现，`InMemoryMemoryRepo` 语义一致）
+### 6.2 `MemoryRepo` Protocol 方法清单（Spec v2 基线；`pg_repo.py` 与 `InMemoryMemoryRepo` 语义一致；V3 证据/复习方法与 7 个 `admin_*` 方法追加见 V3/记忆管理员契约）
 
 所有时间参数若省略，由调用方显式传入 `now_ms: int`（**存储层内部禁止散落调用 `time.time()`**，便于测试确定性）：
 
@@ -430,7 +424,7 @@ CREATE TABLE IF NOT EXISTS memory_batches_state (
     - 正文位于 `data.get("message", {}).get("content")`（**不在 `data["content"]`**）。遍历 content 块列表：收集 `b.get("type") == "text"` 的 `b.get("text", "")`，以及是否存在 `b.get("type") == "tool-call"` 的块。
     - 拼接文本 `.strip()` 为空（纯工具调用、无可见文字）→ **跳过不落库**（工具调用参数本身不入库）。
     - 有可见文本：若伴随 `tool-call` → `kind = "progress"`；否则 → `kind = "reply"`，`role = "assistant"`，`turn_index = current_turn`。
-    - `created_at_ms` **取 JSONL 事件行顶层 `d.get("time")` 字段**（Lead 已实测真实文件格式：每行顶层为 `{"seq": 0, "time": 1798220879290, "type": "...", "data": {...}}`，`time` 为毫秒整数）；仅当 `type(d.get("time")) is not int` 时回退用 `clock_ms()`（构造函数注入 `clock_ms: Callable[[], int]`，默认 `lambda: int(time.time() * 1000)`）。
+    - `created_at_ms` **取 JSONL 事件行顶层 `d.get("time")` 字段**（实测文件格式：每行顶层为 `{"seq": 0, "time": 1798220879290, "type": "...", "data": {...}}`，`time` 为毫秒整数）；仅当 `type(d.get("time")) is not int` 时回退用 `clock_ms()`（构造函数注入 `clock_ms: Callable[[], int]`，默认 `lambda: int(time.time() * 1000)`）。
   - 遇到 `type == "turn/end"`：当前回合（`current_turn`）闭合 → 将本回合暂存区累积的所有 `DialogueMessageInput` 一次性提交 `repo.insert_messages_and_advance_cursor(...)`，`next_last_seq` 设为**截至该 `turn/end` 事件的 `seq`**（中间跳过的工具调用/reasoning 事件 `seq` 已被扫描越过，不会漏掉任何尚未闭合的回合消息，因为游标只在回合闭合时推进）；清空本回合缓冲。
   - **文件末尾未闭合回合（还没看到 `turn/end`）**：其消息保留在内存待下次对账，游标 `last_seq` **不推进到未闭合区**，下次对账从游标处重读这几行即可。
 - 幂等与故障处理：
@@ -448,7 +442,7 @@ CREATE TABLE IF NOT EXISTS memory_batches_state (
 
 ### 8.1 提示词常量与批次模板（`prompts.py`）
 
-- `B_MEMORY_SYSTEM_PROMPT`：将 [memory-system-design.md](memory-system-design.md) **§2.6（3）代码块全文**逐字复制为模块级字符串常量 `B_MEMORY_SYSTEM_PROMPT`（保留原模板的规则正文；模板里 schema 示例中的 `<current_book_id>` 保留占位说明，运行时由 `prompts.py` 的格式化函数或后端校验兜底）。
+- `B_MEMORY_SYSTEM_PROMPT`：按 [memory-system-design.md](memory-system-design.md) 的抽取原则与当前 `prompts.py` 的冻结文本（v0.2）维护为模块级字符串常量 `B_MEMORY_SYSTEM_PROMPT`（保留规则正文与示例；`<current_book_id>` 等占位说明由格式化函数或后端校验处理）。
   - 放在 B 请求 `SystemMessage` 位置，**任何动态内容（书 id、目录、候选页、对话）严禁塞进 system prompt**，保证跨批次 system 前缀字节级稳定，吃到 B 自身的模型前缀缓存。
 - `render_batch_user_prompt(*, current_book_id: str | None, book_display_name: str | None, batch: list[DialogueMessage], candidate_pages: list[WikiPage], user_index_pages: list[WikiPage], book_index_pages: list[WikiPage]) -> str`：按讨论记录 **§2.6（4）模板结构**纯 Python 字符串拼接（不引入任何模板引擎）：
   - `<batch_meta>` 写入 `current_book_id`（无则写 `null`）、`book_display_name`（无则写 `null`）、`summary_max_chars`、`batch_message_count`；
@@ -516,7 +510,7 @@ CREATE TABLE IF NOT EXISTS memory_batches_state (
     1. 到点（每 `MEMORY_INGEST_INTERVAL_S = 5.0` 秒）执行 `projector.reconcile_all()`（对账新闭合对话）；
     2. 向量补齐：若 `repo` 有未向量行，取 `EMBEDDING_BATCH_SIZE = 16` 条调 `embedder.encode(texts)` 后 `repo.save_embeddings(...)`；`OnnxEmbedder` 推理抛异常时**不吞掉当没发生**：记录到内存 `_last_embed_error` 与 `log.warning`，对该轮向量补齐设短冷却（30 秒）后继续后台其他任务（向量补齐在 PG 里本来就是 `embedding IS NULL` 自然重试，不会丢行），`status_snapshot()` 中显式暴露 `lastEmbeddingError`；
     3. B 抽取触发：检查是否有 `book_id` 组未处理闭合回合数 `>= settings.turn_threshold`（或收到手动触发事件 `manual_event.is_set()`），有则调用 `extractor.run_once(manual=manual_flag)`。
-  - 线程内任何未预期异常（除主动停止外）捕获后：记 `log.warning("memory worker step failed: %s", type(exc).__name__, exc_info=True)`，写入 `_last_worker_error`（只存错误类型名与通用说明，不存可能含连接串的完整异常文本），`stop_event.wait(1.0)` 后进入下一轮，保证单个环节抖动不会让后台线程永久死掉而无人知晓（状态接口里 `worker_error` 非空即可被 Lead 和用户查到）。
+  - 线程内任何未预期异常（除主动停止外）捕获后：记 `log.warning("memory worker step failed: %s", type(exc).__name__, exc_info=True)`，写入 `_last_worker_error`（只存错误类型名与通用说明，不存可能含连接串的完整异常文本），`stop_event.wait(1.0)` 后进入下一轮，保证单个环节抖动不会让后台线程永久死掉而无人知晓（状态接口里 `worker_error` 非空即可查询到）。
 - `status_snapshot() -> dict` 统一返回键：`{"alive": bool, "lastWorkerError": str | None, "lastEmbeddingError": str | None, "cooldown": dict | None}`；其中 `cooldown` 读取公开属性 `self._extractor.cooldown_store.get()`（缺失或异常时为 `None`，不崩溃）。`close(timeout_s: float = 5.0)`：置 `stop_event`、唤醒 `Event`、join 线程（超时未退出记 warning，不无限挂住进程退出）。
 - 手动触发接口：`request_manual_extract() -> None` 置位手动触发事件并唤醒主循环（主循环收到后循环调用 `extractor.run_once(manual=True)` 直到返回 `no_work` 或 `cooldown_started`，随后清除手动事件）；`request_vectorize() -> None` 唤醒主循环立即执行一轮向量补齐（供 P1.5 `POST /api/memory/vectorize` 调用）；`close(timeout_s: float = 5.0) -> None`。
 
@@ -613,7 +607,7 @@ CREATE TABLE IF NOT EXISTS memory_batches_state (
 
 ---
 
-## 10. A 侧工具、目录上下文与 HTTP 接口
+## 10. A 侧工具、目录上下文与 HTTP 接口（Spec v2 基线：3 工具；V3 追加 `search_wiki` 后共 4 工具，记忆管理员另见其契约）
 
 ### 10.1 通用约定（对齐 `novel_app/domain.py` 真实代码风格）
 
@@ -704,7 +698,7 @@ CREATE TABLE IF NOT EXISTS memory_batches_state (
   - `status_payload() -> dict[str, Any]`（含 `enabled: True` 与 §10.6 status 全部字段）
   - `pages_payload(*, scope: str | None, status: str | None, limit: int, offset: int) -> dict[str, Any]`
   - `page_payload(page_id: str) -> dict[str, Any]`（页字段 + `revisions` 列表）
-- **`tools.py` 公开入口**：`build_memory_tools(box: MemoryRuntimeBox) -> tuple[ToolDefinition, ToolDefinition, ToolDefinition]`，顺序固定为 `(read_wiki_page, save_memory, search_conversation)`；`lifecycle.build_memory_components` 与验收测试均通过它构建工具。
+- **`tools.py` 公开入口**：Spec v2 基线为 `build_memory_tools(box: MemoryRuntimeBox)` 返回 3 个工具 `(read_wiki_page, save_memory, search_conversation)`；V3 追加 `search_wiki` 后返回 4 个工具，顺序固定为 `(read_wiki_page, save_memory, search_conversation, search_wiki)`；`lifecycle.build_memory_components` 与验收测试均通过它构建工具。
 - `attach(runtime)` 顺序（**启动 fail-fast 与显式可观测**）：
   1. 若 `settings.enabled is False`：记录 `log.info("memory feature disabled by config")`，置 `box.service = None` 并直接返回（工具与 context 均通过闭包检查 `box.settings.enabled`，未启用时工具抛 `ToolRuntimeError("记忆功能未启用", "MEMORY_UNAVAILABLE")`、目录返回 `""`、`GET /api/memory/status` 200 `enabled:false`、其余记忆 HTTP 端点 `503 MEMORY_UNAVAILABLE`）。
   2. 调用 `check_runtime_ready(settings)` 校验 `settings.pg_password` 非空且 `turn_threshold > 0`（不满足抛 `MemoryConfigError("未配置 BOOKFRIEND_MEMORY_PG_PASSWORD")` 或阈值错误——**默认开启状态下缺配置直接让启动报错，绝不悄悄禁用记忆**）。
@@ -714,9 +708,9 @@ CREATE TABLE IF NOT EXISTS memory_batches_state (
   5. 启动 `MemoryWorker` 后台线程并开始首轮 `reconcile_all()`（首轮对账在 worker 线程内异步跑，不阻塞 HTTP server 启动太久；PG 连不上在步骤 3 已 fail-fast，后续对账错误进 `ingestErrors` 显式展示）。
   6. 装配 `WikiStore`、`MemoryExtractor`、`HybridSearchEngine`、`tools` 与 `PromptContext` 供 `DomainPack` 使用。
 - **构造时序注意（重要）**：`LocalFeature` 的 `domains` 和 `routers` 在 `server.py` 调用 `lifecycle.attach(runtime)` **之前**就已经拿去 mount 了（已核实 `server.py` 先构建 runtime 与 domain mount，第 539 行才调 `lifecycle.attach`）。
-  - 因此 `tools.py` 的 3 个工具闭包、`context.py` 的 `PromptContext` 渲染闭包、router 闭包**都通过引用同一个可变的 `MemoryRuntimeBox`（一个简单的持有者对象，含 `.service: ... | None` 与 `.settings`）间接拿服务对象**：
+  - 因此 `tools.py` 的记忆工具闭包（Spec v2 3 个 + V3 `search_wiki` 共 4 个）、`context.py` 的 `PromptContext` 渲染闭包、router 闭包**都通过引用同一个可变的 `MemoryRuntimeBox`（一个简单的持有者对象，含 `.service: ... | None` 与 `.settings`）间接拿服务对象**：
     - 服务启动 attach 完成前，任何工具/HTTP 调用到达时 `box.service is None` → 显式报 `MEMORY_UNAVAILABLE`（503 retryable=true）；
-    - `build_memory_components(settings, *, library)` 在 `feature.py` 中被调用时立即创建好 `box`、`lifecycle = MemoryFeatureLifecycle(settings, box=box, library=library)`、3 个工具（闭包引用 `box`）、`PromptContext`（闭包引用 `box`）、`router`（闭包引用 `box`），返回 `MemoryComponents(domain=DomainPack(id="novel-memory", name="记忆", order=15, tools=(read_wiki, save_mem, search_conv), prompt_contexts=(index_ctx,)), router=router, lifecycle=lifecycle)`；
+    - `build_memory_components(settings, *, library)` 在 `feature.py` 中被调用时立即创建好 `box`、`lifecycle = MemoryFeatureLifecycle(settings, box=box, library=library)`、记忆工具（Spec v2 3 个 + V3 `search_wiki` 共 4 个，闭包引用 `box`）、`PromptContext`（闭包引用 `box`）、`router`（闭包引用 `box`），返回 `MemoryComponents(domain=DomainPack(id="novel-memory", name="记忆", order=15, tools=(read_wiki, save_mem, search_conv, search_wiki), prompt_contexts=(index_ctx,)), router=router, lifecycle=lifecycle)`（解耦后门面在 `facade.py`、装配在 `lifecycle.py`）；
     - 这样绕开“domains 先于 lifecycle 构建”的时序问题，且服务未就绪时工具与 HTTP 均显式返回 `MEMORY_UNAVAILABLE`，不返回空结果伪装正常。
   - **目录读取异常时的显式宣告规则（固定硬契约）**：`context.py` 的 `render` 闭包在 `box.service is None` 或查询目录时抛 `psycopg.Error` / `MemoryServiceError` / `RuntimeError`：记 `log.warning("wiki index read failed: %s", type(exc).__name__)`，并**返回非空固定提示文本**（绝不返回 `""` 以免保留旧目录，也不抛异常打断本轮对话组装）：
     `以下为最新记忆目录状态提示；若上下文中存在更早的记忆目录，一律以本份为准。\n（长期记忆目录本次读取失败，存储服务暂不可用；请勿依赖此前的记忆目录条目，可重试调用记忆工具确认。）`
@@ -754,14 +748,14 @@ CREATE TABLE IF NOT EXISTS memory_batches_state (
    - **绝不连接真实 5432 PG、绝不加载 `D:\Models` 真实模型文件**（CI runner 上没有它们）。
    - 业务逻辑测试：全部基于 `InMemoryMemoryRepo`（真实的独立内存仓储实现，执行全部校验与乐观锁规则）+ 假的 `llm` 调用替身（注入 `MemoryExtractor` 的 `llm_runner: Callable[[str, str], str] | None = None` 双参依赖，生产为 `None` 走真实 `FallbackExecutor`，单测传入返回固定 JSON 字符串的函数，直接测组批、提示词拼装、校验、重试反馈拼接、2 次失败写冷却、成功同事务翻转 `0→1`）+ 假的 `embedder`/`reranker`（确定性手算映射向量与固定分数表，断言检索顺序精确符合独立计算）。
    - ONNX 封装单元测试：`OnnxEmbedder` / `OnnxReranker` 传 `session=FakeSession`（`get_inputs()` 返回命名对象列表，`run()` 返回测试手写的 numpy 数组）、`tokenizer=FakeTokenizer`（返回带 `.ids`、`.attention_mask` 的固定对象），**精确断言传给 session.run 的 `feed` 字典键集合恰好是 `{"input_ids", "attention_mask"}`（绝不包含 `token_type_ids`）**、张量 dtype 为 `int64`、shape 正确、L2 归一化数值等于独立手算值、维度不符时抛 `RuntimeError`。
-2. **真实 PG 集成层 `tests_pg/`**（**不在 `testpaths=["tests"]` 内**，由 Lead 配置 CI 专用 job 与本地收尾命令显式运行 `pytest tests_pg -q`）：
-   - 真实连接环境变量 `BOOKFRIEND_TEST_PG_DSN`（CI 由 `postgres-integration` job 注入 `pgvector/pgvector:pg17` 容器连接串；本地由 Lead 指向独立测试库 `bookfriend_memory_test`——**绝不拿生产库 `bookfriend_memory` 跑测试**）；
+2. **真实 PG 集成层 `tests_pg/`**（**不在 `testpaths=["tests"]` 内**，由 CI 专用 job 与本地命令显式运行 `pytest tests_pg -q`）：
+   - 真实连接环境变量 `BOOKFRIEND_TEST_PG_DSN`（CI 由 `postgres-integration` job 注入 `pgvector/pgvector:pg17` 容器连接串；本地指向独立测试库 `bookfriend_memory_test`——**绝不拿生产库 `bookfriend_memory` 跑测试**）；
    - 每个测试函数在独立临时 schema 或每次运行独立新建数据库/schema（推荐：`CREATE SCHEMA test_<uuid hex>`，`SET search_path TO test_<uuid>`，`ensure_schema` 在该 search_path 下建表，测试结束 `DROP SCHEMA ... CASCADE` 清理），互不污染、可并行；
    - 覆盖：`PgMemoryRepo` 全部 SQL、`ON CONFLICT` 幂等、游标 `GREATEST` 不倒退、`apply_extraction_result` 中途抛错**整事务回滚**（wiki 没写一半、消息 `memory_processed` 仍是 `0`）、`origin='explicit'` 行级保护、乐观锁 `version` 冲突回滚、HNSW 索引存在且向量检索排序与余弦手算一致、`SET LOCAL hnsw.iterative_scan` 生效、跨书过滤召回充足、向量参数 `%s::vector` 类型正确、`stats_snapshot` 计数精确。
 
-### 13.2 独立验收测试锚点（Lead 在开工 M0 组织 verifier 按本节先写 `tests/acceptance/test_memory_*_contracts.py` 跑出先红）
+### 13.2 独立验收测试锚点（`tests/acceptance/test_memory_*_contracts.py`）
 
-Codex **只许运行**这些验收文件，**严禁修改**它们。每组验收通过条件：该包新增验收全绿 + 之前已通过的所有验收与默认 `pytest` 回归全绿。最低覆盖以下断言锚点（期望值独立字面量）：
+验收测试**只允许运行，严禁修改断言/预期来换绿**。每组验收通过条件：新增验收全绿 + 既有验收与默认 `pytest` 回归全绿。最低覆盖以下断言锚点（期望值独立字面量）：
 
 - **配置与 DDL（P1.1）**：`MemorySettings.from_mapping({"BOOKFRIEND_MEMORY_ENABLED": "true", "BOOKFRIEND_MEMORY_PG_PASSWORD": ""})` 构造成功（允许空密码待 attach 校验），且 `check_runtime_ready(settings)` 对空密码抛 `MemoryConfigError`；`enabled=true` 且缺 PG 密码 env 时 `MemorySettings.from_env` 抛 `MemoryConfigError`；`enabled=false` 时 `from_env` 不要求密码；`BOOKFRIEND_MEMORY_PG_PORT="abc"` / `BOOKFRIEND_MEMORY_TURN_THRESHOLD="0"` 抛 `ValueError`（不静默回默认）；`BOOKFRIEND_MEMORY_ENABLED="maybe"` 抛 `ValueError`；DDL 中 `memory_conversations` 含 `CHECK (memory_processed IN (0, 1))` 与 `UNIQUE (session_id, seq)`；`user` scope 带 `book_id` 写入 PG 抛完整性错误（PG 测试层）。
 - **对账（P1.1）**：用临时目录写一份模拟 JSONL：含 `runtime-context` 注入消息、真人用户消息、带 `tool-call` 的播报（`kind` 必须为 `"progress"`）、纯工具调用无 text（不落库）、正式回复（`kind="reply"`）、未闭合末尾回合（**未见到 `turn/end` 前不得落库，游标也不推进过最后闭合 `turn/end` 的 seq**）、`origin="subagent"` 整个文件跳过。调用两次 `reconcile_all` 第二次新增行数为 `0`（幂等）。
@@ -770,13 +764,6 @@ Codex **只许运行**这些验收文件，**严禁修改**它们。每组验收
 - **组批与 worker（P1.3）**：不同 `book_id` 的消息绝不混进同一批；未达 `turn_threshold` 非 manual 不调用 `llm_runner`（调用计数器 `== 0`），manual 时调用并处理；`llm_runner` 第 1 次返回坏 JSON、第 2 次返回合法 JSON 时成功且第二次收到的 prompt 含 `<retry_feedback>` 和错误文本；2 次全失败写入 `cooldown`、消息仍为 `0`、紧接着非 manual 再跑 `llm_runner` 调用计数不再增加。
 - **ONNX 封装（P1.4）**：断言 `feed.keys()` 严格为 `input_ids`/`attention_mask`；fake session 输出 shape `[2, 1792]` 非单位范数向量时归一化后手算内积断言接近 1（误差 `<1e-6`）；输出维度为 `1024` 时抛 `RuntimeError`；reranker 校验 `logits` shape 不符抛错。
 - **BM25 与 RRF（P1.4）**：构造 4 条手写文本消息，其中 2 条属 `book-A`、2 条属 `book-B` 且 `book-B` 的 BM25 分数刻意更高，`restrict_to_book=True, book_id_filter="book-A"` 时**只返回 `book-A` 的 2 条**（验证先过滤后 Top K）；`corpus_version` 变化后下次检索立即能搜到新插入词；RRF 用 2 路固定名次独立按 `1/(60+rank)` 手算断言融合后排序；rerank 重排分数与 RRF 顺序相反时最终顺序**以 rerank 分为准**（用独立字面量分数断言精确排序）；`limit=0` 或 `limit=99` 抛 `MemoryInvalidInputError` 不静默截断。
-- **工具与目录（P1.5）**：`build_memory_tools(box)` 返回 3 个工具且 `NOVEL_TOOL_NAMES`/书友 `tool_filter` 放行 `read_wiki_page`、`save_memory`、`search_conversation`；`read_wiki_page` 跨书读返回工具错误码 `MEMORY_PAGE_NOT_FOUND`；存储抛异常时工具返回 `MEMORY_UNAVAILABLE` 错误结果**而不是空 hits**；`save_memory` 成功后（用带状态的内存 fake service 或真实 `WikiStore`+`InMemoryMemoryRepo`）目录快照文本立即包含新页标题；目录从非空变空时 `render` 返回非空“以本份为准”快照（不残留旧目录）；`box.service is None` 且 enabled 时目录返回非空读取失败宣告文本；`enabled=false` 时目录返回空串；`POST /api/memory/extract` 非法 body/参数按 `MEMORY_INVALID_INPUT` 400；HTTP `/api/memory/status` disabled 200 含 `enabled:false`，enabled+fake service 200 字段齐全；其他端点在 disabled/未就绪时返回 503 `MEMORY_UNAVAILABLE` 统一错误信封。
+- **工具与目录（P1.5）**：Spec v2 基线 `build_memory_tools(box)` 返回 3 个工具；V3 追加 `search_wiki` 后返回 4 个工具且 `NOVEL_TOOL_NAMES`/书友 `tool_filter` 放行 `read_wiki_page`、`save_memory`、`search_conversation`、`search_wiki`（记忆管理员 9 工具白名单另见 [memory-admin-architecture.md](memory-admin-architecture.md)）；`read_wiki_page` 跨书读返回工具错误码 `MEMORY_PAGE_NOT_FOUND`；存储抛异常时工具返回 `MEMORY_UNAVAILABLE` 错误结果**而不是空 hits**；`save_memory` 成功后（用带状态的内存 fake service 或真实 `WikiStore`+`InMemoryMemoryRepo`）目录快照文本立即包含新页标题；目录从非空变空时 `render` 返回非空“以本份为准”快照（不残留旧目录）；`box.service is None` 且 enabled 时目录返回非空读取失败宣告文本；`enabled=false` 时目录返回空串；`POST /api/memory/extract` 非法 body/参数按 `MEMORY_INVALID_INPUT` 400；HTTP `/api/memory/status` disabled 200 含 `enabled:false`，enabled+fake service 200 字段齐全；其他端点在 disabled/未就绪时返回 503 `MEMORY_UNAVAILABLE` 统一错误信封。
 
 ---
-
-## 14. 交付汇报格式（Codex 每包结束必须输出）
-
-1. `## AGENTS 规范确认`（从磁盘根 `AGENTS.md` 复述 5 条具体规则，证明真读过）；
-2. `## 改动文件清单`（逐个列出新建/修改文件路径，声明未触碰白名单外文件、未执行 git 写命令）；
-3. `## 测试与验证结果`（贴真实运行的命令与 pytest 计数，失败未修的如实写明，绝不谎报全绿）；
-4. `## 已知边界与问题`（写清楚接口确认结果如 `GenerateOptions.purpose` 允许值、`.env` 加载方式、`NovelLibrary` 书名方法名及任何实现中发现与 Spec 不一致的点；Spec 有错时停下来在报告中提出，**不擅自偏离契约也不偷偷简化实现**）。

@@ -22,7 +22,8 @@ _INTRO_LINE = (
 _USAGE_LINES: tuple[str, ...] = (
     "使用约定：",
     "1. 需要了解某位读者对某人物/话题的具体看法或过往约定时，调用 read_wiki_page "
-    "传入上面的 page_id 读取正文；需要回忆历史对话原话时调用 search_conversation；"
+    "传入上面的 page_id 读取正文；目录没列出或条目太多、想按主题找读者偏好或本书观点时"
+    "调用 search_wiki 按主题检索记忆页；需要回忆历史对话原话时调用 search_conversation；"
     "未读正文前只把目录摘要作弱参考，不展开编造细节。",
     "2. user 页跨书适用；book 页只对当前这本书适用，不带去套其他书，"
     "也不替代 search_text / read_chapter 对原著事实的查证。",

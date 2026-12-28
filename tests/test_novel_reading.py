@@ -206,6 +206,7 @@ def test_prompt_and_tool_surface_hide_subagent_and_job_tools_but_runtime_keeps_c
             "read_wiki_page",
             "save_memory",
             "search_conversation",
+            "search_wiki",
         }
         for call in (regular_call, legacy_meta_call, old_call):
             prompt = _prompt_text(call)

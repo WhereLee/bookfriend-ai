@@ -3,6 +3,8 @@ import { AlertTriangle, Check, X } from "lucide-react";
 import type { PendingApproval, ToolPresentation } from "@/api/types";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
+import { buildMemoryApprovalPreview } from "@/features/memoryAdmin/approvalPreview";
+import { cn } from "@/lib/cn";
 import { prettyJson } from "@/lib/json";
 import { approvalSummary } from "@/lib/labels";
 
@@ -36,14 +38,16 @@ export function ApprovalTray({ approvals, presentations, busyIds, onResolve }: A
         <div className="divide-line max-h-[42dvh] divide-y overflow-y-auto sm:max-h-[46dvh]">
           {approvals.map((approval) => {
             const presentation = presentationByCall.get(approval.callId);
+            const memoryPreview = buildMemoryApprovalPreview(approval.toolName, approval.arguments);
             const title =
+              memoryPreview?.title ||
               presentation?.callView?.title ||
               presentation?.resultView?.title ||
               approval.toolName ||
               "工具调用";
             const showToolName = title !== approval.toolName;
             const busy = busyIds.has(approval.id);
-            const summary = approvalSummary(approval);
+            const summary = memoryPreview ? "" : approvalSummary(approval);
             const args = prettyJson(approval.arguments);
             return (
               <article key={approval.id} className="approval-card px-3 py-2.5 sm:px-3.5">
@@ -64,8 +68,38 @@ export function ApprovalTray({ approvals, presentations, busyIds, onResolve }: A
                 {approval.reason ? (
                   <p className="text-fg-muted mt-1 text-xs leading-5">{approval.reason}</p>
                 ) : null}
+                {memoryPreview ? (
+                  <div
+                    data-testid="memory-approval-preview"
+                    className="border-line bg-surface/60 mt-2 rounded-md border px-2.5 py-2"
+                  >
+                    <dl className="space-y-1 text-xs leading-5">
+                      {memoryPreview.rows.map((item, index) => (
+                        <div
+                          key={`${item.label}-${index}`}
+                          className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5"
+                        >
+                          <dt className="text-fg-subtle font-medium">{item.label}：</dt>
+                          <dd
+                            className={cn(
+                              "text-fg min-w-0 break-words",
+                              item.multiline && "whitespace-pre-wrap",
+                            )}
+                          >
+                            {item.value}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                    {memoryPreview.note ? (
+                      <p className="text-fg-muted border-line mt-2 border-t pt-1.5 text-xs leading-5">
+                        {memoryPreview.note}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 {args ? (
-                  <details className="group mt-1.5" open>
+                  <details className="group mt-1.5" open={memoryPreview ? undefined : true}>
                     <summary className="text-fg-subtle hover:text-fg inline-flex cursor-pointer items-center text-xs select-none">
                       调用参数
                     </summary>

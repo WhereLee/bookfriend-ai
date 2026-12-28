@@ -90,7 +90,7 @@ def _box_with_service(service: Any, *, enabled: bool = True) -> Any:
     return _make_box(settings, service)
 
 
-def _build_tools(box: Any) -> tuple[ToolDefinition, ToolDefinition, ToolDefinition]:
+def _build_tools(box: Any) -> tuple[ToolDefinition, ...]:
     from bookfriend.novel_app.memory.tools import build_memory_tools
 
     return build_memory_tools(box)
@@ -313,18 +313,29 @@ class _FakeMemoryService:
         self.read_page_result: Any = None
         self.read_page_error: BaseException | None = None
         self.read_page_calls: list[dict[str, Any]] = []
+        self.read_page_evidence_result: list[Any] = []
+        self.read_page_evidence_error: BaseException | None = None
+        self.read_page_evidence_calls: list[dict[str, Any]] = []
         self.explicit_save_result: tuple[Any, bool] | None = None
         self.explicit_save_error: BaseException | None = None
         self.explicit_save_calls: list[dict[str, Any]] = []
         self.search_result: Any = None
         self.search_error: BaseException | None = None
         self.search_calls: list[dict[str, Any]] = []
+        self.search_wiki_result: Any = SimpleNamespace(
+            hits=[], vector_hits=0, bm25_hits=0
+        )
+        self.search_wiki_error: BaseException | None = None
+        self.search_wiki_calls: list[dict[str, Any]] = []
         self.index_text = ""
         self.index_script: list[Any] = []
         self.index_error: BaseException | None = None
         self.index_calls: list[tuple[Any, Any]] = []
         self.trigger_extract_calls: list[Any] = []
         self.trigger_vectorize_calls = 0
+        self.trigger_review_result: Any = None
+        self.trigger_review_error: BaseException | None = None
+        self.trigger_review_calls: list[dict[str, Any]] = []
         self.status_result: Any = None
         self.status_error: BaseException | None = None
         self.status_calls = 0
@@ -342,6 +353,16 @@ class _FakeMemoryService:
         if self.read_page_error is not None:
             raise self.read_page_error
         return self.read_page_result
+
+    def read_page_evidence(
+        self, page_id: str, *, version: int | None = None
+    ) -> list[Any]:
+        self.read_page_evidence_calls.append(
+            {"page_id": page_id, "version": version}
+        )
+        if self.read_page_evidence_error is not None:
+            raise self.read_page_evidence_error
+        return list(self.read_page_evidence_result)
 
     def explicit_save(
         self,
@@ -408,6 +429,26 @@ class _FakeMemoryService:
             raise self.search_error
         return self.search_result
 
+    def search_wiki(
+        self,
+        *,
+        query: str,
+        current_book_id: str | None,
+        scope: str = "context",
+        limit: int = 5,
+    ) -> Any:
+        self.search_wiki_calls.append(
+            {
+                "query": query,
+                "current_book_id": current_book_id,
+                "scope": scope,
+                "limit": limit,
+            }
+        )
+        if self.search_wiki_error is not None:
+            raise self.search_wiki_error
+        return self.search_wiki_result
+
     def render_index(
         self, current_book_id: str | None, book_title: str | None = None
     ) -> str:
@@ -431,6 +472,20 @@ class _FakeMemoryService:
 
     def trigger_vectorize(self) -> None:
         self.trigger_vectorize_calls += 1
+
+    def trigger_review(self) -> Any:
+        self.trigger_review_calls.append({})
+        if self.trigger_review_error is not None:
+            raise self.trigger_review_error
+        if self.trigger_review_result is not None:
+            return self.trigger_review_result
+        return {
+            "evaluated": 0,
+            "dormantCount": 0,
+            "dormantPageIds": [],
+            "skippedExplicit": 0,
+            "skippedConflicts": 0,
+        }
 
     def status_payload(self) -> dict[str, Any]:
         self.status_calls += 1
@@ -538,16 +593,17 @@ def _dummy_tool(name: str) -> ToolDefinition:
 # ---------------------------------------------------------------------------
 
 
-def test_build_memory_tools_returns_three_tools_in_fixed_order() -> None:
-    """锚点：§10.2–§10.4 工具名与 §11.1 build_memory_tools 固定返回顺序；§13.2 工具与目录（P1.5）。"""
+def test_build_memory_tools_returns_four_tools_in_fixed_order() -> None:
+    """锚点：§10.2–§10.4 + V3 §5.3 search_wiki 与 build_memory_tools 固定返回顺序（4 元组）。"""
     box = _box_with_service(_FakeMemoryService())
     tools = _build_tools(box)
     assert isinstance(tools, tuple)
-    assert len(tools) == 3
+    assert len(tools) == 4
     assert tuple(tool.name for tool in tools) == (
         "read_wiki_page",
         "save_memory",
         "search_conversation",
+        "search_wiki",
     )
     assert all(isinstance(tool, ToolDefinition) for tool in tools)
     assert all(callable(tool.execute) for tool in tools)
@@ -560,6 +616,7 @@ def test_memory_tool_metadata_flags_and_timeout() -> None:
     read_tool = tools["read_wiki_page"]
     save_tool = tools["save_memory"]
     search_tool = tools["search_conversation"]
+    wiki_search_tool = tools["search_wiki"]
 
     assert read_tool.read_only is True
     assert read_tool.idempotent is True
@@ -573,6 +630,12 @@ def test_memory_tool_metadata_flags_and_timeout() -> None:
     assert search_tool.timeout_s == 30.0
     assert callable(search_tool.concurrency_safe)
     assert search_tool.concurrency_safe({}) is True
+
+    assert wiki_search_tool.read_only is True
+    assert wiki_search_tool.idempotent is True
+    assert wiki_search_tool.timeout_s == 30.0
+    assert callable(wiki_search_tool.concurrency_safe)
+    assert wiki_search_tool.concurrency_safe({}) is True
 
 
 def test_all_memory_tool_schemas_forbid_type_arrays_and_require_closed_objects() -> None:
@@ -641,6 +704,7 @@ def test_read_wiki_page_schema_contract() -> None:
         "origin",
         "version",
         "updatedAtMs",
+        "evidence",
     }
     assert set(out["properties"]) == expected_keys
     assert set(out["required"]) == expected_keys
@@ -652,6 +716,24 @@ def test_read_wiki_page_schema_contract() -> None:
     book_node = properties["bookId"]
     assert "type" not in book_node
     assert {branch["type"] for branch in book_node["oneOf"]} == {"string", "null"}
+    evidence_node = properties["evidence"]
+    assert evidence_node["type"] == "array"
+    evidence_item = evidence_node["items"]
+    assert evidence_item["type"] == "object"
+    assert evidence_item["additionalProperties"] is False
+    assert set(evidence_item["properties"]) == {
+        "messageId",
+        "quote",
+        "createdAtMs",
+    }
+    assert set(evidence_item["required"]) == {
+        "messageId",
+        "quote",
+        "createdAtMs",
+    }
+    assert evidence_item["properties"]["messageId"]["type"] == "integer"
+    assert evidence_item["properties"]["quote"]["type"] == "string"
+    assert evidence_item["properties"]["createdAtMs"]["type"] == "integer"
 
 
 def test_save_memory_schema_contract() -> None:
@@ -763,25 +845,36 @@ def test_search_conversation_schema_contract() -> None:
 
 
 def test_novel_tool_names_append_memory_tools() -> None:
-    """锚点：§3.3 policy.py 仅向 NOVEL_TOOL_NAMES 末尾追加三个记忆工具名；§13.2。"""
-    for name in ("read_wiki_page", "save_memory", "search_conversation"):
-        assert name in NOVEL_TOOL_NAMES
-    assert tuple(NOVEL_TOOL_NAMES[-3:]) == (
+    """锚点：§3.3 policy.py + V3 §5.3 向 NOVEL_TOOL_NAMES 末尾追加四个记忆工具名（含 search_wiki）。"""
+    for name in (
         "read_wiki_page",
         "save_memory",
         "search_conversation",
+        "search_wiki",
+    ):
+        assert name in NOVEL_TOOL_NAMES
+    assert tuple(NOVEL_TOOL_NAMES[-4:]) == (
+        "read_wiki_page",
+        "save_memory",
+        "search_conversation",
+        "search_wiki",
     )
     for legacy in ("list_books", "list_chapters", "read_chapter", "search_text"):
         assert legacy in NOVEL_TOOL_NAMES
 
 
 def test_novel_session_policy_tool_filter_allows_memory_tools_and_hides_subagent_tools() -> None:
-    """锚点：§13.2 书友 tool_filter 放行三个记忆工具且仍过滤 subagent/job 工具；§3.3。"""
+    """锚点：§13.2 书友 tool_filter 放行四个记忆工具且仍过滤 subagent/job 工具；§3.3。"""
     policy = NovelSessionPolicy(None)
     header = SimpleNamespace(metadata={"bookId": "book-A"}, origin=None)
     allowed = policy.tool_filter(header)
     assert allowed is not None
-    for name in ("read_wiki_page", "save_memory", "search_conversation"):
+    for name in (
+        "read_wiki_page",
+        "save_memory",
+        "search_conversation",
+        "search_wiki",
+    ):
         assert name in allowed
     for hidden in HIDDEN_TOOL_NAMES:
         assert hidden not in allowed
@@ -798,6 +891,7 @@ def test_novel_session_policy_tool_filter_allows_memory_tools_and_hides_subagent
         "read_wiki_page",
         "save_memory",
         "search_conversation",
+        "search_wiki",
     }
 
 
@@ -828,10 +922,15 @@ def test_read_wiki_page_success_returns_output_dict_and_explicit_render() -> Non
         "origin": "explicit",
         "version": 3,
         "updatedAtMs": 1700000005000,
+        "evidence": [],
     }
     assert validate_schema_value(tool.output.schema, result) == ()
+    assert service.read_page_evidence_calls == [
+        {"page_id": "mem_page_001", "version": 3}
+    ]
 
     rendered = _render_text(tool, {"page_id": "mem_page_001"}, result)
+    assert "依据原话" not in rendered
     assert "读者阅读偏好" in rendered
     assert "读者偏好：喜欢金庸早期作品，尤其《射雕》与《天龙八部》。" in rendered
     assert "用户明确要求记住" in rendered
@@ -861,6 +960,7 @@ def test_read_wiki_page_auto_origin_uses_auto_marker_and_book_scope() -> None:
     assert result["scope"] == "book"
     assert result["bookId"] == "book-A"
     assert result["origin"] == "auto"
+    assert result["evidence"] == []
     assert validate_schema_value(tool.output.schema, result) == ()
 
     rendered = _render_text(tool, {"page_id": "mem_book_007"}, result)
@@ -1386,6 +1486,7 @@ def test_tools_report_memory_unavailable_when_enabled_service_missing() -> None:
         ("read_wiki_page", {"page_id": "mem_page_001"}),
         ("save_memory", {"content": "喜欢金庸早期作品"}),
         ("search_conversation", {"query": "周伯通 离开 大理"}),
+        ("search_wiki", {"query": "周伯通 离开 大理"}),
     ]
     for name, args in calls:
         error = _tool_error(tools[name], args, context)
@@ -1402,6 +1503,7 @@ def test_tools_report_memory_disabled_when_settings_disabled() -> None:
         ("read_wiki_page", {"page_id": "mem_page_001"}),
         ("save_memory", {"content": "喜欢金庸早期作品"}),
         ("search_conversation", {"query": "周伯通 离开 大理"}),
+        ("search_wiki", {"query": "周伯通 离开 大理"}),
     ]
     for name, args in calls:
         error = _tool_error(tools[name], args, context)
@@ -1586,6 +1688,12 @@ def test_http_disabled_status_ok_and_other_endpoints_unavailable() -> None:
             code="MEMORY_UNAVAILABLE",
             retryable=True,
         )
+        _assert_error_envelope(
+            client.post("/api/memory/review"),
+            status=503,
+            code="MEMORY_UNAVAILABLE",
+            retryable=True,
+        )
 
 
 def test_http_enabled_without_service_returns_unavailable_envelope() -> None:
@@ -1618,6 +1726,12 @@ def test_http_enabled_without_service_returns_unavailable_envelope() -> None:
         )
         _assert_error_envelope(
             client.post("/api/memory/vectorize"),
+            status=503,
+            code="MEMORY_UNAVAILABLE",
+            retryable=True,
+        )
+        _assert_error_envelope(
+            client.post("/api/memory/review"),
             status=503,
             code="MEMORY_UNAVAILABLE",
             retryable=True,
@@ -1802,6 +1916,7 @@ def test_build_memory_components_disabled_wires_domain_router_lifecycle(
         "read_wiki_page",
         "save_memory",
         "search_conversation",
+        "search_wiki",
     )
     assert len(domain.prompt_contexts) == 1
     index_context = domain.prompt_contexts[0]
@@ -1822,12 +1937,14 @@ def test_build_memory_components_disabled_wires_domain_router_lifecycle(
         "/api/memory/pages/{page_id}",
         "/api/memory/extract",
         "/api/memory/vectorize",
+        "/api/memory/review",
     }
     assert "GET" in routes["/api/memory/status"]
     assert "GET" in routes["/api/memory/pages"]
     assert "GET" in routes["/api/memory/pages/{page_id}"]
     assert "POST" in routes["/api/memory/extract"]
     assert "POST" in routes["/api/memory/vectorize"]
+    assert "POST" in routes["/api/memory/review"]
 
     lifecycle = components.lifecycle
     assert callable(getattr(lifecycle, "attach", None))
@@ -1859,6 +1976,7 @@ def test_disabled_lifecycle_attach_clears_service_and_tools_report_disabled() ->
         ("read_wiki_page", {"page_id": "mem_page_001"}),
         ("save_memory", {"content": "喜欢金庸早期作品"}),
         ("search_conversation", {"query": "周伯通 离开 大理"}),
+        ("search_wiki", {"query": "周伯通 离开 大理"}),
     ):
         error = _tool_error(tools[name], args, context)
         assert error.code == "MEMORY_UNAVAILABLE"
@@ -1884,6 +2002,7 @@ def test_build_memory_components_disabled_black_box_tools_context_and_router(
         ("read_wiki_page", {"page_id": "mem_page_001"}),
         ("save_memory", {"content": "喜欢金庸早期作品"}),
         ("search_conversation", {"query": "周伯通 离开 大理"}),
+        ("search_wiki", {"query": "周伯通 离开 大理"}),
     ):
         error = _tool_error(tools[name], args, context)
         assert error.code == "MEMORY_UNAVAILABLE"
@@ -1906,6 +2025,12 @@ def test_build_memory_components_disabled_black_box_tools_context_and_router(
         )
         _assert_error_envelope(
             client.post("/api/memory/extract", json={}),
+            status=503,
+            code="MEMORY_UNAVAILABLE",
+            retryable=True,
+        )
+        _assert_error_envelope(
+            client.post("/api/memory/review"),
             status=503,
             code="MEMORY_UNAVAILABLE",
             retryable=True,
