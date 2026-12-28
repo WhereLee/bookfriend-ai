@@ -1209,6 +1209,44 @@
         "tests/test_local_sessions_recovery.py",
         "tests/test_local_errors_parity.py"
       ]
+    },
+    {
+      "id": "MEMORY-SPEC-V2",
+      "title": "书友记忆系统 Spec v2 受控实现契约（PG+pgvector 双作用域 wiki + 混合检索）",
+      "owner": "书友域/记忆",
+      "doc": "docs/architecture.md",
+      "heading": "6.1 书友记忆系统（受控实现 · Spec v2：第二层 wiki + 第三层 RAG）",
+      "tags": [
+        "memory",
+        "pgvector",
+        "wiki",
+        "rag",
+        "onnx",
+        "bm25",
+        "双作用域",
+        "explicit",
+        "user",
+        "book",
+        "no-canon",
+        "BOOKFRIEND_MEMORY",
+        "M0",
+        "M1"
+      ],
+      "code": [
+        "docs/memory-coding-spec.md",
+        "docs/memory-development-plan.md",
+        "src/bookfriend/local/errors.py",
+        "pyproject.toml",
+        ".github/workflows/python-ci.yml",
+        "src/bookfriend/novel_app/memory/*.py",
+        "src/bookfriend/novel_app/feature.py",
+        "src/bookfriend/novel_app/policy.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_p1*_contracts.py",
+        "tests/test_local_errors_parity.py",
+        "tests/test_memory_runtime_regressions.py"
+      ]
     }
   ]
 }

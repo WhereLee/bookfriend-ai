@@ -1,6 +1,6 @@
 # 架构与工程地图
 
-面向后续开发者/Agent 的当前实现说明。书友域细则见 [novel.md](novel.md)，记忆系统当前未实现（旧 v2 已拆除；后续讨论记录见 [memory-system-design.md](memory-system-design.md)），数字与默认值见 [harness-standards.md](harness-standards.md)，最近验证快照见 [verification.md](verification.md)，前端开发见 [../frontend/README.md](../frontend/README.md)。带日期的旧方案/审查/实施任务卡已删除（需要历史时查 git）。
+面向后续开发者/Agent 的当前实现说明。书友域细则见 [novel.md](novel.md)，记忆系统已按 Spec v2 实现（第二层 wiki + 第三层 RAG，实现契约见 [memory-coding-spec.md](memory-coding-spec.md)，背景讨论见 [memory-system-design.md](memory-system-design.md)），数字与默认值见 [harness-standards.md](harness-standards.md)，最近验证快照见 [verification.md](verification.md)，前端开发见 [../frontend/README.md](../frontend/README.md)。带日期的旧方案/审查/实施任务卡已删除（需要历史时查 git）。
 
 ## 1. 总览与依赖方向
 
@@ -23,6 +23,7 @@ bookfriend.composition.create_app()          # 生产组合根；bookfriend.__ma
 | `novel` | stdlib + `bookfriend.novel.*` | `local`、`harness`、`novel_app` |
 | `local` | stdlib、FastAPI/Uvicorn/Pydantic、`harness`、`local` | `novel`、`novel_app`、旧 `local/novel_*` 模块 |
 | `novel_app` | `local`、`harness`、`novel` | 被 `local`/`harness`/`novel` 反向 import |
+| `novel_app/memory` | 同 `novel_app`；唯一例外可用 5 个已批准第三方包 `psycopg[binary]`、`onnxruntime`、`tokenizers`、`jieba`、`rank_bm25`（见 `harness-standards.md` §12） | `harness/`、`novel/`、`local/` 不得 import memory 或上述包 |
 | 前端通用层 | React/DOM/通用组件/`api/client.ts`、`api/types.ts` | `features/novel`、`api/novel` 及任何 novel 模块 |
 
 `harness` 目录代码保持无注释/docstring 风格（靠命名/类型/测试）。旧 DAO/旧 `bookfriend-web`/Java platform/quota/projection 模块均不在本树。
@@ -45,7 +46,7 @@ bookfriend.composition.create_app()          # 生产组合根；bookfriend.__ma
   - `runtime is None`：用 settings/features domains/policy 新建 `LocalRuntime`；`runtime` 注入：必须 `LocalRuntime`，`settings`（若给）必须等于 `runtime.settings`，每个 feature domain 必须已按同一实例绑定（`runtime._domains.get(id) is domain`），policy 必须同一对象；否则 `ValueError` fail-fast，不创建任何新库；
   - 最后检查 feature router 的 `(method,path)` 不与框架已有路由冲突；默认无 feature 即无 novel 的通用 app；
   - lifespan：安装 SIGINT/SIGTERM 链式信号处理器（仅主线程），退出时恢复并置 `shutdown` 事件、调用幂等 `runtime.close()`；`app.state.runtime`、`app.state.shutdown_event` 暴露给嵌入方。`LocalServer(uvicorn.Server)` 重写 `shutdown()`，在等连接前调用 `request_shutdown(app)`（沿 `app` 链找 `state.shutdown_event` 置位）；CLI 非 reload 与 E2E fixture 使用 `LocalServer`，直接 `uvicorn --factory` 信号关停可靠、仅程序化 `should_exit` 且无 timeout 仍可能等 SSE。
-- production 组合根 `composition.create_app()`：`LocalSettings.from_env()` → `build_novel_feature(settings)` → `local.server.create_app(settings=..., features=(novel_feature,))`。记忆系统旧 v2 已拆除，当前无 memory feature/后台 worker/记忆 API。E2E `frontend/e2e/fixture_server.py` 同样调用 `build_novel_feature` 并注入脚本化 LLM 与额外 fixture domain。
+- production 组合根 `composition.create_app()`：`LocalSettings.from_env()` → `build_novel_feature(settings)` → `local.server.create_app(settings=..., features=(novel_feature,))`。记忆系统已按 Spec v2 实现 P1.1–P1.5（`novel_app/memory/` 18 个模块），`build_novel_feature` 装配 memory `DomainPack`（3 工具 + 目录上下文）、`/api/memory` router 与 `MemoryFeatureLifecycle`（disabled 时显式短路，enabled 时 fail-fast 连 PG/建 schema/加载并自检本地 ONNX 模型/启动后台 worker）。E2E `frontend/e2e/fixture_server.py` 同样调用 `build_novel_feature` 并注入脚本化 LLM 与额外 fixture domain；CI 默认 job 与 E2E 显式设 `BOOKFRIEND_MEMORY_ENABLED=false`。
 
 ## 3. 会话事件模型与读模型（`harness/session/`）
 
@@ -105,9 +106,16 @@ bookfriend.composition.create_app()          # 生产组合根；bookfriend.__ma
 - `NovelSessionPolicy`：metadata `bookId`（`validate_book` 预校验，缺书 `BOOK_NOT_FOUND` 404、非法输入 400；旧 `mode` 键被忽略并从新会话 metadata 移除）、`view_fields` 返回 `{bookId}`、`tool_filter` 始终隐藏子代理/任务工具（保留 4 个小说只读工具）；绑定 registry 后动态过滤。通用 harness 仍保留 subagent 运行能力，书友会话不接入。
 - 阅读体验：书友统一为“边说边查”的连续反馈（主 agent 直接用 `search_text/list_chapters/read_chapter`，注入 `NOVEL_BASE_GUIDANCE` + `NOVEL_READING_GUIDANCE`）；旧带 `mode` 元数据的会话按同一体验处理。提示词全文在 `novel_app/domain.py`，不含回答字数/轮次/次数硬限制。
 
-### 6.1 书友记忆系统（当前未实现）
+### 6.1 书友记忆系统（受控实现 · Spec v2：第二层 wiki + 第三层 RAG）
 
-旧 v2 记忆系统已从当前工作树拆除（`novel_app/memory`、`harness/memory`、前端记忆弹窗/API、相关测试、备份 memory 快照与 `.env` 配置项均已删除）。当前运行时不提供记忆 feature、`/api/memory/*`、`memory-context` prompt context 或 `recall_memory` 工具。后续记忆方案讨论记录见 [memory-system-design.md](memory-system-design.md)，尚未定稿，讨论确认前不实现。
+旧 v2 记忆系统已从当前工作树拆除（`harness/memory`、`local/memory`、`novel/memory`、前端记忆弹窗/API、旧 schema/公式与配置模板均不得恢复）。Spec v2 已按 [memory-coding-spec.md](memory-coding-spec.md) 与 [memory-development-plan.md](memory-development-plan.md) 在 `src/bookfriend/novel_app/memory/` 完成 P1.1–P1.5 实现（18 个文件；不改 `harness/`、`novel/`、`local/` 业务逻辑；仅 `local/errors.py` 在 M0 登记 5 个记忆错误码；`feature.py`/`policy.py` 最小接线；默认 `tests/` 356 例记忆验收 + `tests_pg/` 真实 PG 测试全绿，真实模型 25 轮对谈冒烟通过，见 [verification.md](verification.md) §0）。
+
+- **存储边界（统一 PG + pgvector）**：独立 PostgreSQL 库 `bookfriend_memory`（PG 集成测试独立库 `bookfriend_memory_test`；本机其他项目库绝不连接），`memory_conversations` 行内保存干净对话原话与 `memory_processed 0/1` 与 `embedding vector(1792)`；`memory_wiki_pages`/`memory_wiki_revisions`/`memory_ingest_cursors`/`memory_batches_state`/`memory_meta` 同库。会话 `.jsonl` 仍是唯一权威对话源，`ConversationProjector` 按游标（初始 `-1`、`seq > last_seq`）增量对账写入 PG，subagent 会话跳过、内部注入消息与工具/reasoning 不落库；B 的 wiki 变更与本批精确消息 `0→1` 翻转在同一 PG 事务内提交（乐观锁 `version` 冲突/显式页保护整批回滚）。
+- **模型与检索边界**：向量与重排用本机 ONNX int8 模型（`ritrieve-zh-v1-onnx-int8` 输出 1792 维、`bge-reranker-v2-m3-onnx-int8`，`CPUExecutionProvider`，只传 `input_ids`/`attention_mask`），BM25 用 Python `jieba` + `rank_bm25`（按 `corpus_version` 重建、先按书过滤再取 Top K）；`search_conversation` 混合检索为 pgvector HNSW 向量 Top 20 + BM25 Top 20 → RRF `k=60` 取前 30 → rerank 精排取前 `limit`（默认 5、上限 10）。BM25 索引仅为 PG 权威语料的只读内存派生缓存。自动测试不加载真实模型/不连真实 PG，由 `tests/`（`InMemoryMemoryRepo` + 假模型）与 `tests_pg/`（真 PG 临时 schema）分层覆盖。
+- **双作用域与 A/B 分工**：`user` 页（`book_id IS NULL`，跨书偏好/约定）与 `book` 页（绑定当前 `bookId`，读者对本书的看法/分歧/心结，不是 canon）。A 优先级：当轮用户原话 > 当前书 `book` 页 > 跨书 `user` 默认。后台 B（仅 `turn_threshold` 默认 10 或手动触发；本期不接 0.8 压缩边界）只做 create/update/retire 且经严格校验，**永不自动修改/废止 `origin='explicit'` 页**（`save_memory` 写过的页升级为 `explicit`）；`save_memory` 同步写入不调 LLM；`read_wiki_page` 跨书/废止页返回 `MEMORY_PAGE_NOT_FOUND`。
+- **尾部目录快照**：`PromptContext(name="memory-wiki-index", order=25, channel="wiki-index", interpolate=False, required=False)` 在上下文尾部输出 `<user_wiki_index>` 与 `<book_wiki_index>`（硬上限：user 20 条/book 30 条/总 6000 字符，固定“以本份为准”首行与工具名 `read_wiki_page`/`search_conversation`）。目录从有变空或读取失败时必须返回非空“以本份为准”覆盖/告警文本（绝不返回空串导致旧目录残留）；subagent 会话不渲染；记忆未启用或无条目且从未发过快照时返回空串。
+- **空结果 ≠ 服务不可用**：`search_conversation` 真实无匹配返回空 `hits` 并如实带 `vectorHits`/`bm25Hits` 计数；存储/模型/生命周期未就绪故障必须抛 `ToolRuntimeError`/HTTP `LocalError`（`MEMORY_UNAVAILABLE` 503 retryable）并记日志，绝不伪装空数组/“没有记忆”。启动期 `MemoryFeatureLifecycle.attach` 对缺 PG 密码、连库/建 schema 失败、模型目录/自检失败 fail-fast 阻止启动（`BOOKFRIEND_MEMORY_ENABLED=false` 才显式关闭）；`/api/memory/status`、`/api/memory/pages` 等只读接口暴露 `stats`/`ingestErrors`/`cooldown`/`worker_error`/`lastEmbeddingError`（模型只给目录名，不泄露完整路径/密码）。
+- **不变量**：记忆只记录读者对话产生的信息，**绝不对小说原文/章节/人物设定/书内事实（canon）建记忆**；原著事实继续走 `search_text`/`read_chapter`；记忆不实现记忆曲线/打分衰减/自动遗忘删除。任何任务包不得修改 `tests/acceptance/**`、`tests_pg/**` 的验收断言。
 
 ## 7. 前端架构（`frontend/`）
 
@@ -124,7 +132,7 @@ bookfriend.composition.create_app()          # 生产组合根；bookfriend.__ma
 
 - Python（`tests/`，`test_*.py` + conftest/support）与前端测试文件、最近结果、已知缺口只维护在 [verification.md](verification.md)；不在本文件复制测试清单或计数。测试分层与独立出题纪律见 `AGENTS.md`。
 - 前端：`frontend/tests/`（Vitest + jsdom + Testing Library；测试文件 + setup/support）；`frontend/e2e/`（Playwright spec + `fixture_server.py` + helpers + teardown；fixture 用真实 FastAPI/LocalRuntime/SSE/`build_novel_feature` + 脚本化 LLM + 可切浏览器）。具体用例与最近结果见 `docs/verification.md`。
-- CI（`.github/workflows/python-ci.yml`）：`backend`（Ubuntu + Python 3.12；ruff、`coverage run -m pytest` + `coverage report` 覆盖率门禁 `fail_under=70`、compileall；ruff/compileall/pytest 含 `tools/` 与项目认知验收）、`backend-windows`（Windows + Python 3.13；ruff/pytest/compileall，覆盖 `LockFileEx` 与路径差异）；`knowledge`（Ubuntu + Python 3.12；`python -m tools.project_knowledge check` 校验契约/决策/文档链接/生成物新鲜度/理解基准）；`frontend`（pnpm lint/typecheck/test/format:check/build + `git diff --exit-code -- ../src/bookfriend/local/web` 新鲜度检查）；`e2e`（Chromium + `PLAYWRIGHT_CHANNEL=chromium`，始终上传报告/结果）。
+- CI（`.github/workflows/python-ci.yml`）：`backend`（Ubuntu + Python 3.12；ruff、`coverage run -m pytest` + `coverage report` 覆盖率门禁 `fail_under=70`、compileall；ruff/compileall/pytest 含 `tools/` 与项目认知验收）、`backend-windows`（Windows + Python 3.13；ruff/pytest/compileall，覆盖 `LockFileEx` 与路径差异）；`postgres-integration`（Ubuntu + `pgvector/pgvector:pg17` service + `BOOKFRIEND_MEMORY_ENABLED=false` + `BOOKFRIEND_TEST_PG_DSN` 指向 `bookfriend_memory_test`，运行 `pytest tests_pg -q`，无 PG 环境不 skip）；`knowledge`（Ubuntu + Python 3.12；`python -m tools.project_knowledge check` 校验契约/决策/文档链接/生成物新鲜度/理解基准）；`frontend`（pnpm lint/typecheck/test/format:check/build + `git diff --exit-code -- ../src/bookfriend/local/web` 新鲜度检查）；`e2e`（Chromium + `PLAYWRIGHT_CHANNEL=chromium`，始终上传报告/结果）。`backend`/`backend-windows`/`e2e` 显式设 `BOOKFRIEND_MEMORY_ENABLED=false`（runner 无本机 PG/ONNX 模型，避免记忆启动 fail-fast）。
 - 测试/构建规模、运行时间与最近结果只在 `docs/verification.md` 记录并更新；不要在其他文档复制具体计数。
 
 ## 9. 跨层不变量（修改前对照）
@@ -139,7 +147,7 @@ bookfriend.composition.create_app()          # 生产组合根；bookfriend.__ma
 8. 前端通用层保持 feature-agnostic；安全 Markdown/URL 白名单/无原始 HTML；构建产物随源码重建。
 9. 自动测试不访问真实付费 LLM/外网，不读取 `.env`/`data/`；真实模型证据单独记录。
 10. 会话消息窗口/游标分页与刷新合并不丢旧页也不重复：`messages` 带 `anchorSeq`，`refresh` 保留仍有效的旧页、compaction 失效前缀时重置；`hasEarlierMessages/nextBefore/messageWindow` 是前后端分页契约。
-11. 记忆系统保持拆除状态：`harness/memory`、`local/memory`、`novel/memory`、`novel_app/memory` 均不存在；任何生产代码不得 import 已删除的 memory 模块或定义/使用 `InMemoryMemoryStore`；未来讨论定稿前不恢复记忆 feature/API/前端入口。
+11. 记忆系统按 Spec v2 受控实现：仅允许在 `src/bookfriend/novel_app/memory/` 与任务包白名单内实现第二层 wiki 与第三层 RAG；不得恢复旧 v2（`harness/memory`、`local/memory`、`novel/memory` 不存在，不得 import 旧 memory 模块或定义/使用 `InMemoryMemoryStore`），`harness/` 零改动零新增依赖；记忆只存读者/书友历史对话，绝不存小说 canon；`user`/`book` 双作用域隔离、`explicit` 页 B 永不自动改删、故障显式 `MEMORY_UNAVAILABLE` 不伪装空结果；验收/测试只由 Lead/verifier 写，编码 agent 不得改验收断言。
 12. **禁止静默降级与静默状态替换**：跨模型回退与熔断跳路由必须持久化 `llm/fallback` 事件并在 `SessionView.lastFallback` 与前端实时/常驻提示暴露；压缩暖前缀不可用时显式报错（仅显式 `warm_prefix=False` 允许扁平 transcript），绝不静默改写角色或丢消息；协议在启动期归一 fail-fast 且不做自动协议替换；模型选择持久化先写盘后改内存，读坏文件显式告警、写失败原路由不变；规则删除先全量预检再提交（坏书不静默跳过、不留悬空 `rulesUsed`）；会话列表坏数据经 `errors` 显式上报，状态投影/子代理/任务读取失败走统一错误信封而非伪装空态/`missing`；SSE 无法解析帧前端显式提示并重同步；分页游标失效显式标 `cursorStale` 并由前端重置窗口；删除会话时父子归属解析失败显式报错拒绝删除（不按 `[session_id]` 静默继续），artifacts 归属目录不做有损名称映射（防前缀截断/路径清洗跨会话误删），目录回收失败显式报可重试错误且保留父日志。
 
 ## 10. 项目认知基础设施（开发工具，非运行时）

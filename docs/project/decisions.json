@@ -782,6 +782,86 @@
       ],
       "supersedes": [],
       "supersededBy": null
+    },
+    {
+      "id": "DEC-021",
+      "title": "记忆系统 Spec v2：独立 PG+pgvector 统一承载第二层 wiki 与第三层对话混合检索，双作用域与 explicit 保护，M0 先红验收冻结",
+      "status": "accepted",
+      "recordedOn": "2026-12-28",
+      "context": "用户拍板记忆系统第二层 wiki 与第三层 RAG 一起做，存储用本机 PostgreSQL+pgvector、本地 ONNX 向量/重排模型与 BM25，并下达开工指令；要求 Lead 完成 M0、独立 verifier 先出题先红、Codex 只按单张任务包卡片编码。旧 v2（SQLite/旧 schema/旧 tools）已拆除不得恢复；Codex 实测在收到 5 卡模板合集时会纠结任务范围并出现纯文本预告式早停。",
+      "decision": "采用 Spec v2：独立 PG 库 bookfriend_memory（测试库 bookfriend_memory_test）统一承载 memory_conversations（embedding vector(1792) + memory_processed 0/1）、memory_wiki_pages/revisions/ingest_cursors/batches_state/meta；JSONL 为权威源按游标增量对账（turn_index 跨轮次单调，DEFAULT last_seq=-1）；B 抽取与消息 0→1 同事务，explicit 页永不自动改删；双作用域 user/book 且记忆不存小说 canon；第三层向量 HNSW Top20 + jieba/rank_bm25 BM25 Top20 → RRF k=60 → 本地 ONNX rerank 精排；故障显式 MEMORY_UNAVAILABLE 不伪装空结果。唯一批准的运行时依赖例外 5 个包仅限 novel_app/memory 使用。Lead 在 M0 完成 AGENTS.md 4 处冲突修订、依赖/环境/CI/错误码/owner 文档/调度器与独立验收测试先红冻结（test_memory_p11..p15 + tests_pg），提示词禁止整份模板下发并加入禁止预告式早停硬规则。",
+      "consequences": [
+        "M1 严格按 P1.1→P1.5 单卡串行派发 Codex，每包前 Lead 核对白名单与冻结测试 SHA-256，验收通过才发下一包。",
+        "默认 tests/ 当前包含 356 个先红记忆验收用例（模块未实现），M1 实现前全量默认 pytest 预期红；CI 默认 job 设 BOOKFRIEND_MEMORY_ENABLED=false，新增 postgres-integration 仅在实现后转绿。",
+        "harness 零改动零新增依赖；任何代码不得索引小说原文/canon 或恢复旧 v2。"
+      ],
+      "contracts": [
+        "MEMORY-SPEC-V2"
+      ],
+      "code": [
+        "docs/memory-coding-spec.md",
+        "docs/memory-development-plan.md",
+        "docs/memory-codex-prompt.md"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_p11_foundation_contracts.py",
+        "tests/acceptance/test_memory_p12_wiki_contracts.py",
+        "tests/acceptance/test_memory_p13_extract_worker_contracts.py",
+        "tests/acceptance/test_memory_p14_retrieval_contracts.py",
+        "tests/acceptance/test_memory_p15_surface_contracts.py"
+      ],
+      "tags": [
+        "memory",
+        "pgvector",
+        "dual-scope",
+        "explicit",
+        "onnx",
+        "bm25",
+        "hybrid-search",
+        "M0",
+        "no-canon",
+        "TDD"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-022",
+      "title": "记忆 M1 真实对谈冒烟修复：B 推理预算与 prepared 配置镜像、待向量统计口径、显式写入审批与作用域观测",
+      "status": "accepted",
+      "recordedOn": "2026-12-28",
+      "context": "M1 按 Spec v2 完成 P1.1–P1.5 后，用隔离数据目录 + 独立 PG 库 + 本机 ONNX 模型 + 真实主模型进行 25 轮虚拟书友对谈（含显式 save_memory、回忆 search_conversation、read_wiki_page、B 自动整理与 explicit 保护）。实测发现三类真实问题：①B 真实调用路径 GenerateOptions 未镜像 prepared.config 的 temperature/stop/reasoning_effort，触发 INVALID_PREPARED_CALL；②B_LLM_MAX_TOKENS=4096 在推理模型 hy4-flash 的 54 消息批次被 reasoning 耗尽（finish=length、content 为空，两轮重试后进入 300s 冷却）；③stats.unembedded_messages 统计所有 embedding IS NULL 行，把永不向量化的 progress 行计为永久积压。另观测到 save_memory 为非只读工具会走本地审批卡片，模型在“以后……”类长期偏好表达上会主动调用 save_memory，作用域 user/book 区分与 explicit 页保护符合预期。",
+      "decision": "①extractor 真实 LLM 路径把 prepared.config.reasoning_effort/temperature/max_tokens/stop 原样传入 GenerateOptions，并加 loopback 回归测试防再犯；②B_LLM_MAX_TOKENS 由 4096 调为 32768（覆盖推理模型 reasoning + JSON 正文，不增加未使用成本），同步 Spec/standards/验收字面量；③repo.py 与 pg_repo.py 的 unembedded_messages 仅统计 kind IN ('user','reply') AND embedding IS NULL，新增内存与真实 PG 回归测试；④保留 save_memory 非只读审批行为（本地默认写工具审批边界，不绕过），记录到验证快照；⑤tokenize_zh 对未登录连续单字中文合并与 _PositiveIdfBM25 恒正 idf 变体按冻结测试与真实 BM25 排序需要保留。",
+      "consequences": [
+        "真实对谈 25 轮后 54 条消息批次 B 在 49.2s 内全部处理完成（unprocessed 0），自动新增 3 个 book 作用域 wiki 页，8 个 explicit 页零改动；incremental 3 条消息 10.6s 处理完成。",
+        "默认测试与 tests_pg 新增回归测试守卫以上修复；后续若更换非推理模型仍可用 32768 上限且不增加实际消耗。",
+        "explicit 写入会弹本地审批卡片属于当前通用安全策略；若未来要免审批需单独改 local 审批策略并登记契约。"
+      ],
+      "contracts": [
+        "MEMORY-SPEC-V2"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/memory/constants.py",
+        "src/bookfriend/novel_app/memory/extractor.py",
+        "src/bookfriend/novel_app/memory/repo.py",
+        "src/bookfriend/novel_app/memory/pg_repo.py",
+        "src/bookfriend/novel_app/memory/retrieval.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_p11_foundation_contracts.py",
+        "tests/test_memory_runtime_regressions.py"
+      ],
+      "tags": [
+        "memory",
+        "M1",
+        "real-smoke",
+        "reasoning-model",
+        "prepared-call",
+        "stats",
+        "explicit"
+      ],
+      "supersedes": [],
+      "supersededBy": null
     }
   ]
 }

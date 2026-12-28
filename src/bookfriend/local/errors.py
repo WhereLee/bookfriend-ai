@@ -52,6 +52,11 @@ ERROR_CATALOG: dict[str, ErrorSpec] = {
     "MODEL_SELECTION_PERSIST_FAILED": ErrorSpec(500, retryable=True),
     "STATE_READ_FAILED": ErrorSpec(500, retryable=True),
     "SESSION_DELETE_FAILED": ErrorSpec(500, retryable=True),
+    "MEMORY_UNAVAILABLE": ErrorSpec(503, retryable=True),
+    "MEMORY_PAGE_NOT_FOUND": ErrorSpec(404),
+    "MEMORY_CONFLICT": ErrorSpec(409, retryable=True),
+    "MEMORY_INVALID_INPUT": ErrorSpec(400),
+    "MEMORY_CONFIG_INVALID": ErrorSpec(500),
     "UNKNOWN": ErrorSpec(500),
     "AGENT_ERROR": ErrorSpec(500),
 }

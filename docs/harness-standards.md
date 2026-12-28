@@ -94,7 +94,7 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 - **`ArtifactStore` 归属目录命名与删除安全契约（禁止有损名称映射与静默删除失败）**：合法会话 ID（`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`，与 `jsonl.py` session ID 规则一致、上限引用 `SESSION_ID_MAX_CHARS`）的 artifact 目录名**就是该 ID 原字符串**（`root/<session_id>`，不做 `_` 替换、不去首尾字符、**不截断到 80 位**——避免前 80 位相同的两个不同长 ID 共用目录互相误删），临时文件名内部组件（工具名/callId 清洗）规则不变；无归属溢写（仅 `session_id is None`）落 `root/_unowned/`（`_` 开头不可能是合法 session ID，零碰撞）。`delete_session(session_id)` 对非合法会话 ID（如 `"../escape"`、`"../session-b"`、`"a/b"`、`""`、`".."`、`None`）一律**返回 `0` 且不触碰任何目录**（绝不把 `"../session-b"` 清洗映射成 `"session-b"` 而跨会话误删）；合法 ID 目录不存在时返回 `0`（幂等），目录存在但删除（`shutil.rmtree`）抛 `OSError` 时**直接上抛不吞**（成功后才清 `_entries` 索引）。`write(session_id, ...)` 对 `session_id is None` 写 `_unowned`；对非 `None` 但非合法 session ID 返回 `(None, "spill write failed: invalid session id")` 不落盘。`cleanup_orphans(known_sessions)` 只把合法 session ID 原名（及显式 `_unowned` 若传入）视为已知目录，删除其余子目录（不跟随 symlink）并保留根目录平铺文件。
 - **`delete_session` 两阶段预检与可重试提交契约（禁止静默吞错/半清理）**：`DELETE /api/sessions/{id}`（`runtime.delete_session`）分三阶段：① **预检（零副作用、零内存状态变更）**：在 `_states.pop`/`_deleting` 标记/取消 agent 之前解析归属 ID 列表 `[session_id, ...catalog childId]`——会话在内存则从 `state.handle.session.events`、不在内存则用 `persistence.open(session_id, access="read")` 读取事件经 `_catalog_entries` 提取（handle 在 `finally` 关闭）；父会话正文损坏/IO 失败抛 `CorruptSessionError`（HTTP **422 `SESSION_CORRUPT`**）、格式版本不支持抛 `UnsupportedSessionVersionError`（HTTP **422 `SESSION_VERSION_UNSUPPORTED`**）、文件不存在抛 `SessionNotFoundError`（HTTP **404 `SESSION_NOT_FOUND`**）、catalog 含非合法会话 ID 的 `childId` 抛 `CorruptSessionError`（422 `SESSION_CORRUPT`，固定无路径文案），**预检阶段抛出的 `CorruptSessionError`（不含需单独放行的 `UnsupportedSessionVersionError` 子类）统一转为固定无文件路径文案的 `CorruptSessionError` 再输出（原始异常 `exc_info` 只记服务端日志），保证 422 响应 `message`/`detail` 不含 `data_dir` 路径**，**预检失败不删任何文件、不改 `_states`/`_deleting`、不取消 agent、父 `.jsonl` 与主/子 artifacts 目录全部保留**；子会话自身 header `origin=="subagent"` 仍按既有顺序返回 `409 SUBAGENT_SESSION_READ_ONLY`。② **提交（保持生命周期 lease 安全顺序，先回收 artifacts 后删父日志）**：完成既有的 `_deleting`/`closing` 标记、`wait_for_leases`、取消/清理 agent（`keep_inbox=False`）与关闭 handle 后，**先对所有 `artifact_owners` 调 `artifacts.delete_session(owner_id)` 回收 artifacts 目录，最后才 `unlink` 父会话 `.jsonl`**；任一 artifacts 目录删除抛 `OSError` 时记服务端 `log.warning`（含 `exc_info`，可含内部诊断但不上抛路径）并抛 `LocalError`（code **`SESSION_DELETE_FAILED`**，HTTP **500**，`retryable=true`，中文无路径文案“会话临时文件清理失败，请稍后重试删除。”），此时**父 `.jsonl` 保留未删**，撤销故障后重试 `DELETE` 幂等收敛（已删目录返回 `0` 跳过，继续删剩余 artifacts 与父 `.jsonl`）；父 `.jsonl` `unlink` 失败仍按既有契约抛 `LocalError(code="AGENT_ERROR", 500)`（重试同样幂等）。③ **父子 `.jsonl` 保留边界不变**：单独 `DELETE` 子会话返回 `409 SUBAGENT_SESSION_READ_ONLY`；删除父会话只删父 `.jsonl`，**子会话 `.jsonl` 按既有契约保留且字节不变**（只读子记录）；正因子 `.jsonl` 保留而启动 `cleanup_orphans` 以 `sessions/*.jsonl` 存在判定已知目录，删父时**必须完整回收全部 catalog 子会话的 artifacts 目录**，不得漏删后依赖启动清理兜底。
 - 展示：`callView`（`generic/terminal/diff`）与 `resultView`（`generic/terminal/diff/search matches/search paths/read/web`）在 `tool/call`/`tool/result` 事件中可选持久化；校验失败降级为 `None`。前端 `ToolViews` 消费各卡片类型，不安全 URL 仅作纯文本。
-- 本地错误码表 `local/errors.py::ERROR_CATALOG`：如 `MODEL_NOT_CONFIGURED`(503)、`AGENT_BUSY`(409, retryable)、`PENDING_INPUTS`(409)、`COMPACTION_*`、`APPROVAL_NOT_PENDING`(409)、`SUBAGENT_SESSION_READ_ONLY`(409)、`SUBAGENT_NOT_FOUND`/`JOB_NOT_FOUND`/`SESSION_NOT_FOUND`/`BOOK_NOT_FOUND`(404)、`JOB_FOREIGN_SESSION`(403)、`HOST_NOT_ALLOWED`(421)、`CROSS_SITE_BLOCKED`/`ORIGIN_NOT_ALLOWED`(403)、`REQUEST_TOO_LARGE`(413)、`SSE_OVERFLOW`(503, retryable)、`MODEL_SELECTION_PERSIST_FAILED`(500, retryable=true)、`STATE_READ_FAILED`(500, retryable=true)、`SESSION_DELETE_FAILED`(500, retryable=true)、`AGENT_ERROR`(500)、`NOT_FOUND`(404)/`METHOD_NOT_ALLOWED`(405)、`SESSION_CORRUPT`/`SESSION_VERSION_UNSUPPORTED`(422)。`local` 所有显式抛出的运行时状态/持久化异常统一走 `LocalError`/会话异常处理器输出标准 JSON 错误信封，不得退化为纯文本 `Internal Server Error`。novel 专属码表在 `novel_app/errors.py`；`local/errors.py` 中的 `BOOK_NOT_FOUND`(404) 仅用于 `SessionPolicy` 把 `NovelError` 跨层映射为统一信封。
+- 本地错误码表 `local/errors.py::ERROR_CATALOG`：如 `MODEL_NOT_CONFIGURED`(503)、`AGENT_BUSY`(409, retryable)、`PENDING_INPUTS`(409)、`COMPACTION_*`、`APPROVAL_NOT_PENDING`(409)、`SUBAGENT_SESSION_READ_ONLY`(409)、`SUBAGENT_NOT_FOUND`/`JOB_NOT_FOUND`/`SESSION_NOT_FOUND`/`BOOK_NOT_FOUND`(404)、`JOB_FOREIGN_SESSION`(403)、`HOST_NOT_ALLOWED`(421)、`CROSS_SITE_BLOCKED`/`ORIGIN_NOT_ALLOWED`(403)、`REQUEST_TOO_LARGE`(413)、`SSE_OVERFLOW`(503, retryable)、`MODEL_SELECTION_PERSIST_FAILED`(500, retryable=true)、`STATE_READ_FAILED`(500, retryable=true)、`SESSION_DELETE_FAILED`(500, retryable=true)、`AGENT_ERROR`(500)、`NOT_FOUND`(404)/`METHOD_NOT_ALLOWED`(405)、`SESSION_CORRUPT`/`SESSION_VERSION_UNSUPPORTED`(422)。`local` 所有显式抛出的运行时状态/持久化异常统一走 `LocalError`/会话异常处理器输出标准 JSON 错误信封，不得退化为纯文本 `Internal Server Error`。novel 专属码表在 `novel_app/errors.py`；`local/errors.py` 中的 `BOOK_NOT_FOUND`(404) 仅用于 `SessionPolicy` 把 `NovelError` 跨层映射为统一信封。记忆域 5 个错误码（`MEMORY_UNAVAILABLE` 503 retryable、`MEMORY_PAGE_NOT_FOUND` 404、`MEMORY_CONFLICT` 409 retryable、`MEMORY_INVALID_INPUT` 400、`MEMORY_CONFIG_INVALID` 500）见 §12。
 
 ## 5. 指令、上下文与会话/恢复
 
@@ -158,3 +158,72 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 
 - 修改标准/压缩/模型路由/工具/恢复/安全行为时先跑对应测试再跑全量：`python -m pytest tests -q`、`ruff check src/bookfriend tests`、`python -m compileall -q src tests`、`cd frontend && pnpm lint && pnpm typecheck && pnpm test && pnpm format:check && pnpm build && pnpm e2e`。
 - 测试文件职责与最近一次结果、真实模型/浏览器验证、未覆盖边界见 [verification.md](verification.md)。自动测试只使用 fake/scripted adapter、本机回环假 provider 或前端 fixture server，不调用真实付费 LLM/外网。
+
+## 12. 记忆域标准（`novel_app/memory/constants.py`、`docs/memory-coding-spec.md`）
+
+记忆系统（Spec v2：第二层 wiki + 第三层 RAG）运行时数字集中登记在 `src/bookfriend/novel_app/memory/constants.py`，业务代码内禁止散落未登记魔数；本表与 [memory-coding-spec.md](memory-coding-spec.md) §4.2 同步维护。存储介质为独立 PostgreSQL 库 `bookfriend_memory`（PG 集成测试用 `bookfriend_memory_test`，绝不连接本机其他项目库）+ pgvector `0.8.2`，六张 `memory_*` 表（`memory_meta`、`memory_conversations` 含 `embedding vector(1792)`、`memory_wiki_pages`、`memory_wiki_revisions`、`memory_ingest_cursors`、`memory_batches_state`）。唯一经用户批准的运行时依赖例外为 `psycopg[binary]`、`onnxruntime`、`tokenizers`、`jieba`、`rank_bm25`，仅限 `src/bookfriend/novel_app/memory/` 使用；`harness/` 保持纯 stdlib。记忆只索引读者与书友的历史对话原话，不索引小说原文/canon；检索无匹配返回空结果，存储/模型故障必须显式报 `MEMORY_UNAVAILABLE`（不得伪装成“没说过”）。
+
+| 常量名 | 值 | 说明 |
+|---|---|---|
+| `MEMORY_SCHEMA_VERSION` | `1` | PG `memory_meta` 中 `schema_version` 值 |
+| `MEMORY_DEFAULT_PG_HOST` | `"127.0.0.1"` | 环境变量未配时的默认 PG host |
+| `MEMORY_DEFAULT_PG_PORT` | `5432` | 默认 PG 端口 |
+| `MEMORY_DEFAULT_PG_DB` | `"bookfriend_memory"` | 默认数据库名 |
+| `MEMORY_DEFAULT_PG_USER` | `"postgres"` | 默认 PG 用户 |
+| `MEMORY_PG_CONNECT_TIMEOUT_S` | `5` | `psycopg.connect` 连接超时秒数（int） |
+| `MEMORY_PG_STATEMENT_TIMEOUT_MS` | `15000` | PG 连接 `options` 中 `-c statement_timeout=15000` |
+| `MEMORY_DEFAULT_TURN_THRESHOLD` | `10` | 未处理闭合回合达 10 触发 B（env 可覆盖） |
+| `MEMORY_DEFAULT_ENABLED` | `True` | 默认开启记忆 feature（env `BOOKFRIEND_MEMORY_ENABLED` 可覆盖） |
+| `B_BATCH_MAX_MESSAGES` | `80` | 单批送入 B 的最大消息条数（含一并翻 1 的 progress 条） |
+| `B_BATCH_USER_PROMPT_MAX_CHARS` | `48000` | 组批后 `<dialogue_batch>` 内对话文本总字符硬上限 |
+| `B_SINGLE_MESSAGE_PROMPT_CHARS` | `6000` | 单条对话送入 B prompt 时的展示字符上限（入库原文不截断） |
+| `B_RETIRE_REASON_MAX_CHARS` | `300` | `retire` 操作 `reason` 最大字符数 |
+| `B_MIN_CANDIDATE_FILL` | `3` | 候选页关键词零/少命中时的最小保底补足页数 |
+| `MEMORY_INGEST_INTERVAL_S` | `5.0` | 后台自动从 JSONL 增量对账的时间间隔秒数（float） |
+| `SAVE_MEMORY_AUTO_TITLE_CHARS` | `24` | `save_memory` 未传 `title` 时自动截取 `content` 前多少字符作标题 |
+| `B_MAX_CANDIDATE_PAGES` | `12` | 预筛候选 wiki 页最大数量 |
+| `B_CANDIDATE_FULL_MAX_CHARS` | `24000` | `<candidate_pages_full>` 中候选页正文总字符硬上限 |
+| `B_SUMMARY_MAX_CHARS` | `120` | wiki `summary` 最大字符数 |
+| `B_BODY_MAX_CHARS` | `6000` | wiki `body_markdown` 最大字符数 |
+| `B_TITLE_MAX_CHARS` | `40` | wiki `title` 最大字符数 |
+| `B_LLM_MAX_TOKENS` | `32768` | B 调用 `GenerateOptions.max_tokens`（覆盖推理模型 reasoning + JSON 正文） |
+| `B_LLM_TIMEOUT_BUDGET_S` | `120.0` | B 单次 LLM 调用总时间预算秒数（float） |
+| `B_MAX_ATTEMPTS_PER_RUN` | `2` | 单批次在一次执行周期内的最大尝试次数 |
+| `B_FAILURE_COOLDOWN_S` | `300.0` | 同一批次达到最大尝试仍失败后的冷却期秒数 |
+| `B_REQUEST_TIMEOUT_S` | `60.0` | `GenerateOptions.request_timeout_s` |
+| `B_STREAM_IDLE_TIMEOUT_S` | `30.0` | `GenerateOptions.stream_idle_timeout_s` |
+| `MEMORY_PROMPT_VERSION` | `"memory-b-v0.1"` | B 提示词版本标识 |
+| `WIKI_INDEX_MAX_USER_ITEMS` | `20` | 目录中 `user` 组最大条数 |
+| `WIKI_INDEX_MAX_BOOK_ITEMS` | `30` | 目录中 `book` 组最大条数 |
+| `WIKI_INDEX_MAX_CHARS` | `6000` | 目录快照最大总字符数（超限截尾部条目并加省略说明） |
+| `EMBEDDING_DIM` | `1792` | `ritrieve-zh-v1-onnx-int8` 实测输出维度，DDL `vector(1792)` 一致 |
+| `EMBEDDING_MAX_TOKENS` | `512` | 向量输入 token 截断长度 |
+| `EMBEDDING_BATCH_SIZE` | `16` | 单次批量算向量的行数上限 |
+| `EMBEDDING_POLL_INTERVAL_S` | `2.0` | worker 检查待算向量行的空闲轮询间隔秒数 |
+| `RERANK_MAX_TOKENS` | `512` | 重排 pair 编码最大 token 数 |
+| `RERANK_BATCH_SIZE` | `16` | 单次重排 `session.run` 的最大 pair 数 |
+| `RAG_VECTOR_TOP_K` | `20` | 向量通道召回 Top K |
+| `RAG_BM25_TOP_K` | `20` | BM25 通道召回 Top K |
+| `RAG_BM25_MIN_SCORE` | `0.0` | BM25 分数必须 `> 0.0` 才进入召回 |
+| `RAG_RRF_K` | `60` | RRF 常数 k（`1 / (k + rank)`） |
+| `RAG_RERANK_TOP_N` | `30` | 进入重排的候选条数上限 |
+| `RAG_FINAL_LIMIT_DEFAULT` | `5` | `search_conversation` 默认返回条数 |
+| `RAG_FINAL_LIMIT_MAX` | `10` | `search_conversation` 入参 `limit` 上限 |
+| `RAG_ITEM_MAX_CHARS` | `1200` | 单条返回片段最大字符数 |
+| `RAG_TOOL_TIMEOUT_S` | `30.0` | `search_conversation` 工具 `timeout_s` |
+| `MEMORY_HTTP_LIST_DEFAULT_LIMIT` | `50` | HTTP 列表接口默认分页条数 |
+| `MEMORY_HTTP_LIST_MAX_LIMIT` | `200` | HTTP 列表接口最大分页条数 |
+| `EMBEDDING_MODEL_DIR_DEFAULT` | `r"D:\Models\onnx-int8\ritrieve-zh-v1-onnx-int8"` | 默认向量模型目录（`BOOKFRIEND_MEMORY_EMBEDDING_MODEL_DIR` 可覆盖） |
+| `RERANK_MODEL_DIR_DEFAULT` | `r"D:\Models\onnx-int8\bge-reranker-v2-m3-onnx-int8"` | 默认重排模型目录（`BOOKFRIEND_MEMORY_RERANK_MODEL_DIR` 可覆盖） |
+
+环境变量统一前缀 `BOOKFRIEND_MEMORY_`（`ENABLED`、`PG_HOST`、`PG_PORT`、`PG_DB`、`PG_USER`、`PG_PASSWORD`、`TURN_THRESHOLD`、`EMBEDDING_MODEL_DIR`、`RERANK_MODEL_DIR`）；密码只存本地 `.env`，不写入源码默认值、文档示例真实值或日志。HTTP 错误码由 `local/errors.py::ERROR_CATALOG` 登记（`tests/test_local_errors_parity.py` 字面量同步）：
+
+| code | http_status | retryable | 触发场景 |
+|---|---|---|---|
+| `MEMORY_UNAVAILABLE` | `503` | `true` | 记忆未启用、生命周期未就绪、后台存储或模型推理服务临时故障 |
+| `MEMORY_PAGE_NOT_FOUND` | `404` | `false` | HTTP 查询不存在/跨书/已废止页 |
+| `MEMORY_CONFLICT` | `409` | `true` | 乐观锁版本冲突 |
+| `MEMORY_INVALID_INPUT` | `400` | `false` | HTTP 参数越界/非法枚举/空 query |
+| `MEMORY_CONFIG_INVALID` | `500` | `false` | HTTP 查询到配置异常或管理端重配异常（启动期配置错误直接抛异常阻止启动） |
+
+工具层 `ToolRuntimeError` 使用独立字符串 code（`INVALID_ARGS`、`MEMORY_CONFLICT`、`MEMORY_PAGE_NOT_FOUND`、`MEMORY_UNAVAILABLE`），由工具框架渲染为工具错误结果。记忆实现契约与任务包白名单见 [memory-coding-spec.md](memory-coding-spec.md) 与 [memory-development-plan.md](memory-development-plan.md)。

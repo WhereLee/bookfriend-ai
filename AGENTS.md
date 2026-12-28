@@ -15,7 +15,7 @@
 | 前端协议、组件结构、样式、测试 | [frontend/README.md](frontend/README.md) |
 | 最新验证、测试地图、已知边界 | [docs/verification.md](docs/verification.md) §0 |
 | 项目认知、契约/决策账本、影响分析与更新纪律 | [docs/project/README.md](docs/project/README.md)（生成地图：[docs/project/generated/repo-map.md](docs/project/generated/repo-map.md)） |
-| 记忆系统（仅未定稿讨论记录，未实现） | [docs/memory-system-design.md](docs/memory-system-design.md) |
+| 记忆系统（受控实现阶段，Spec v2） | [docs/memory-coding-spec.md](docs/memory-coding-spec.md)（实现契约）、[docs/memory-development-plan.md](docs/memory-development-plan.md)（开发流程与任务包白名单）；背景与提示词依据见 [docs/memory-system-design.md](docs/memory-system-design.md) |
 | 产品概念基线 | [docs/设计概念.md](docs/设计概念.md) |
 | harness 子目录局部规则 | [src/bookfriend/harness/AGENTS.md](src/bookfriend/harness/AGENTS.md) |
 
@@ -28,9 +28,9 @@
 
 ## 当前状态与禁区
 
-- **记忆系统未实现**：旧 v2 已从仓库移除（`harness/memory`、`novel_app/memory`、前端记忆管理、测试、备份、配置模板均已删除；当前无 memory feature/API/工具/prompt context）。[docs/memory-system-design.md](docs/memory-system-design.md) 只是未定稿讨论记录；**定稿前不实现记忆功能、不恢复旧 v2、不按未定稿内容改代码/数据**。本机旧环境残留已清理（`.env` 无 `HARNESS_MEMORY_*`、`data/memory/` 已删、旧 PostgreSQL `bookfriend_memory` 已 DROP；见 `docs/verification.md` §0/§4）。
+- **记忆系统已按 Spec v2 受控实现（第二层 wiki + 第三层 RAG，P1.1–P1.5 落地）**：后续改动仍须按 [docs/memory-coding-spec.md](docs/memory-coding-spec.md) 与 [docs/memory-development-plan.md](docs/memory-development-plan.md) 的契约/白名单执行；**禁止恢复旧 v2 代码/schema/公式**（旧 v2 的 `harness/memory`、前端记忆管理、测试、备份、配置模板均已删除）；编码 agent 只做 Lead 下发任务卡白名单内文件。本机环境：旧残留已清理（旧 `HARNESS_MEMORY_*` 与 `data/memory/` 已删）；已按 Spec 新建本机独立 PG 库 `bookfriend_memory`（应用）与 `bookfriend_memory_test`（测试），**绝不连接/读写本机其他项目数据库**；见 `docs/verification.md` §0/§4。原始备份 `.workbuddy/backups/memory-system-design.原始备份.md` 只读不改；不提交 `.env`/密钥/`data/`/日志/临时报告。
 - **不恢复已裁撤方向**：调研模式、链式编排、分组 handoff、旧难题链式评测、M2 阅读器/overlay/`?view=novel`、旧 `bookfriend-web`/书库/V1-06 契约、`docs/开发讨论.md` 中的旧方向（历史查 git）。
-- **书友边界**：书友是读书讨论伙伴，不是虚拟女友/恋爱养成；不做亲密度/好感度数值、角色扮演、自动 `persona`/`relationship`/`affect`/反思晋升。未来若实现记忆：只记读者对话产生的信息，不对小说原文/章节/人物设定/书内事实（canon）建记忆；`bookId` 只作不透明作用域字符串；不把原文检索改成向量记忆。
+- **书友边界**：书友是读书讨论伙伴，不是虚拟女友/恋爱养成；不做亲密度/好感度数值、角色扮演、自动 `persona`/`relationship`/`affect`/反思晋升。记忆系统（见 [docs/memory-coding-spec.md](docs/memory-coding-spec.md)）只记读者对话产生的信息，不对小说原文/章节/人物设定/书内事实（canon）建记忆；`bookId` 只作不透明作用域字符串；小说原著检索（`search_text`/`read_chapter` 查 canon）保持现有方式，不改为向量检索；记忆第三层向量库仅索引读者与书友的历史对话原话（不索引小说原文）。
 - **当前产品形态**：书架 → 单本对话；统一“边说边查、持续反馈”的连续阅读体验；书友会话不接入子代理/任务工具（通用 harness 保留能力，书友策略隐藏其工具）。
 
 ## 硬红线（易违反；细则见 owner 文档与静态守卫）
@@ -41,7 +41,7 @@
 - **数字登记**：新增/修改限制数字先在 `harness/standards.py` / `local/config.py`（或域模块）登记默认值/来源/校验，再更新 `docs/harness-standards.md` 与测试；不得留未登记魔数。
 - **前端**：`src/bookfriend/local/web/` 是构建产物，**禁止手改**；改 `frontend/` 必须 `pnpm build` 并提交产物。Markdown 用 `react-markdown` + `remark-gfm`；**禁用 `rehype-raw`/`dangerouslySetInnerHTML`，启用 `skipHtml` 丢弃原始 HTML**；URL 只允许 `http/https/mailto/tel/#` 与受控 `cite:` 引用协议；远程图片仅渲染为链接；不引入远程字体/CDN/遥测；保持中性安静界面、辅助字号 ≥12px、零 console/page error；E2E axe serious/critical=0（次数只在 `docs/verification.md`）。
 - **安全边界**：仅监听 loopback；Host/Origin/`Sec-Fetch-Site` 校验；请求体上限、统一错误信封、关闭 `/docs`/`/redoc`/`/openapi.json`；不泄露数据目录/密钥/指令正文。不要通过反向代理暴露。
-- **范围/依赖**：不改未授权范围；不新增运行时依赖（dev 工具依赖明确需要再登记）；不动 `main`/其他分支/生产；不提交 `.env`、密钥、`data/`、日志/临时报告；除用户明确要求不 commit/push（授权时只推 `origin` 当前分支）。
+- **范围/依赖**：不改未授权范围；不新增运行时依赖（dev 工具依赖明确需要再登记）——**唯一经用户批准的运行时依赖例外**：记忆系统 5 个包 `psycopg[binary]`、`onnxruntime`、`tokenizers`、`jieba`、`rank_bm25`（仅限 `src/bookfriend/novel_app/memory/` 使用；`pyproject.toml` 与安装由 Lead 在 M0 统一完成，编码 agent 不得新增其他依赖或修改 `pyproject.toml`；`harness/` 保持纯 stdlib 不变）；不动 `main`/其他分支/生产；不提交 `.env`、密钥、`data/`、日志/临时报告；除用户明确要求不 commit/push（授权时只推 `origin` 当前分支）。
 
 ## 测试纪律（独立出题，避免“出题人=考生”）
 
@@ -66,7 +66,7 @@
 3. 改完按“测试分层”跑检查；前端改动 `pnpm build` 同步产物；契约/数字变化同步 owner 文档；测试/构建计数与最近验证只回填 `docs/verification.md` §0（写明树状态/日期）。
 4. **每次编码之后必须同步认知资产**：行为/契约/决策/测试变化 → 更新对应 owner 文档、`docs/project/contracts.json`、`docs/project/decisions.json`、验收/回归测试与 `docs/verification.md`；随后运行 `python -m tools.project_knowledge update`（重建生成物并全量校验）与 `check`。`docs/project/generated/` 禁止手改；`impact --changed`/`context --task` 可定位受影响契约、决策与测试。细节与边界见 [docs/project/README.md](docs/project/README.md) §6。
 5. 每次编码修改（含运行时配置）结束前按“本地服务收尾”重启；纯文档/测试/开发工具改动不强制重启（但会影响下次启动加载的指令，需在交付中说明）。
-6. 不修改未授权范围；不新增运行时依赖；不动 `main`/其他分支/生产；不提交 `.env`/密钥/`data/`/日志/临时报告；除用户明确要求不 commit/push。
+6. 不修改未授权范围；不新增运行时依赖（唯一例外为记忆系统 5 个包 `psycopg[binary]`、`onnxruntime`、`tokenizers`、`jieba`、`rank_bm25`，仅限 `src/bookfriend/novel_app/memory/` 使用，由 Lead 在 M0 登记并安装，见上方硬红线）；不动 `main`/其他分支/生产；不提交 `.env`/密钥/`data/`/日志/临时报告；除用户明确要求不 commit/push。
 
 ## 常用命令
 

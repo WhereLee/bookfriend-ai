@@ -14,6 +14,9 @@ NOVEL_TOOL_NAMES = (
     "list_chapters",
     "read_chapter",
     "search_text",
+    "read_wiki_page",
+    "save_memory",
+    "search_conversation",
 )
 NOVEL_HIDDEN_TOOL_NAMES = frozenset(
     {
