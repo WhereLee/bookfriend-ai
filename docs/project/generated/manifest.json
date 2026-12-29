@@ -4,16 +4,16 @@
     "name": "project-knowledge",
     "version": 1
   },
-  "sourceFingerprint": "6d4aa559b11378087d909d26b44104782bcd8003def3b8f60a1c26a365b7c621",
+  "sourceFingerprint": "9df1c9cc40fb352fbb8f65bcf90f5d9edc4278dac854ec4cb450664527c3874f",
   "inputs": {
-    "count": 374
+    "count": 377
   },
   "artifacts": {
     "index.json": {
-      "sha256": "4558c1781ae64e2e37294ab7075a0a3dbe98fa5811995c04b0997f7605c3429c"
+      "sha256": "7a522bceb270165d0cf880050fdbf0d9473e23c6252d9f1d9f5b0adc78fd7f1e"
     },
     "repo-map.md": {
-      "sha256": "85eb6be82d7032b2237aaea8f1cff3baf9f9d8bd4f893804949816bbba084be4"
+      "sha256": "08cc8cb711a04d7c6f7f1ef3ca1439f46f08a8a6a19f4b1df99c2fb707641417"
     }
   }
 }

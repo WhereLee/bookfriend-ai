@@ -4,22 +4,22 @@
     "name": "project-knowledge",
     "version": 1
   },
-  "sourceFingerprint": "6d4aa559b11378087d909d26b44104782bcd8003def3b8f60a1c26a365b7c621",
+  "sourceFingerprint": "9df1c9cc40fb352fbb8f65bcf90f5d9edc4278dac854ec4cb450664527c3874f",
   "inputs": {
-    "count": 374
+    "count": 377
   },
   "stats": {
-    "pythonModules": 169,
+    "pythonModules": 171,
     "frontendModules": 78,
-    "modules": 247,
-    "symbols": 3095,
-    "calls": 5723,
+    "modules": 249,
+    "symbols": 3111,
+    "calls": 5756,
     "routes": 38,
     "tools": 29,
-    "tests": 109,
-    "testCases": 889,
-    "contracts": 51,
-    "decisions": 35,
+    "tests": 110,
+    "testCases": 893,
+    "contracts": 52,
+    "decisions": 36,
     "benchmarkCases": 16
   },
   "modules": [
@@ -1586,6 +1586,28 @@
       "lineCount": 47
     },
     {
+      "id": "py:bookfriend.mcp_server",
+      "language": "python",
+      "path": "src/bookfriend/mcp_server.py",
+      "name": "bookfriend.mcp_server",
+      "imports": [
+        "py:bookfriend",
+        "py:bookfriend.harness.tools",
+        "py:bookfriend.novel.service",
+        "py:bookfriend.novel_app.domain",
+        "py:bookfriend.novel_app.memory.config",
+        "py:bookfriend.novel_app.memory.db",
+        "py:bookfriend.novel_app.memory.lifecycle",
+        "py:bookfriend.novel_app.memory.read_service",
+        "py:bookfriend.novel_app.memory.retrieval",
+        "py:bookfriend.novel_app.memory.sqlite_repo",
+        "py:bookfriend.novel_app.memory.tools",
+        "py:bookfriend.novel_app.memory.wiki_search",
+        "py:bookfriend.novel_app.shared_contracts"
+      ],
+      "lineCount": 314
+    },
+    {
       "id": "py:bookfriend.novel",
       "language": "python",
       "path": "src/bookfriend/novel/__init__.py",
@@ -1877,16 +1899,15 @@
         "py:bookfriend.novel_app.memory.constants",
         "py:bookfriend.novel_app.memory.extractor",
         "py:bookfriend.novel_app.memory.ingest",
-        "py:bookfriend.novel_app.memory.point_search",
+        "py:bookfriend.novel_app.memory.read_service",
         "py:bookfriend.novel_app.memory.repo",
         "py:bookfriend.novel_app.memory.retrieval",
         "py:bookfriend.novel_app.memory.review",
-        "py:bookfriend.novel_app.memory.wiki_search",
         "py:bookfriend.novel_app.memory.wiki_store",
         "py:bookfriend.novel_app.memory.worker",
         "py:bookfriend.novel_app.shared_contracts"
       ],
-      "lineCount": 1263
+      "lineCount": 1167
     },
     {
       "id": "py:bookfriend.novel_app.memory.http",
@@ -1959,6 +1980,21 @@
         "py:bookfriend.novel_app.memory.repo"
       ],
       "lineCount": 467
+    },
+    {
+      "id": "py:bookfriend.novel_app.memory.read_service",
+      "language": "python",
+      "path": "src/bookfriend/novel_app/memory/read_service.py",
+      "name": "bookfriend.novel_app.memory.read_service",
+      "imports": [
+        "py:bookfriend.novel_app.memory",
+        "py:bookfriend.novel_app.memory.constants",
+        "py:bookfriend.novel_app.memory.point_search",
+        "py:bookfriend.novel_app.memory.repo",
+        "py:bookfriend.novel_app.memory.retrieval",
+        "py:bookfriend.novel_app.memory.wiki_search"
+      ],
+      "lineCount": 139
     },
     {
       "id": "py:bookfriend.novel_app.memory.repo",
@@ -26105,6 +26141,146 @@
       "endLine": 44
     },
     {
+      "id": "py:bookfriend.mcp_server:_tool_context",
+      "name": "_tool_context",
+      "qualified": "_tool_context",
+      "module": "py:bookfriend.mcp_server",
+      "kind": "function",
+      "path": "src/bookfriend/mcp_server.py",
+      "line": 58,
+      "endLine": 64
+    },
+    {
+      "id": "py:bookfriend.mcp_server:_novel_read_tools",
+      "name": "_novel_read_tools",
+      "qualified": "_novel_read_tools",
+      "module": "py:bookfriend.mcp_server",
+      "kind": "function",
+      "path": "src/bookfriend/mcp_server.py",
+      "line": 67,
+      "endLine": 70
+    },
+    {
+      "id": "py:bookfriend.mcp_server:_memory_read_tools",
+      "name": "_memory_read_tools",
+      "qualified": "_memory_read_tools",
+      "module": "py:bookfriend.mcp_server",
+      "kind": "function",
+      "path": "src/bookfriend/mcp_server.py",
+      "line": 73,
+      "endLine": 88
+    },
+    {
+      "id": "py:bookfriend.mcp_server:build_readonly_tools",
+      "name": "build_readonly_tools",
+      "qualified": "build_readonly_tools",
+      "module": "py:bookfriend.mcp_server",
+      "kind": "function",
+      "path": "src/bookfriend/mcp_server.py",
+      "line": 91,
+      "endLine": 107
+    },
+    {
+      "id": "py:bookfriend.mcp_server:McpServer",
+      "name": "McpServer",
+      "qualified": "McpServer",
+      "module": "py:bookfriend.mcp_server",
+      "kind": "class",
+      "path": "src/bookfriend/mcp_server.py",
+      "line": 110,
+      "endLine": 226
+    },
+    {
+      "id": "py:bookfriend.mcp_server:McpServer.__init__",
+      "name": "__init__",
+      "qualified": "McpServer.__init__",
+      "module": "py:bookfriend.mcp_server",
+      "kind": "method",
+      "path": "src/bookfriend/mcp_server.py",
+      "line": 113,
+      "endLine": 120
+    },
+    {
+      "id": "py:bookfriend.mcp_server:McpServer._tool_list",
+      "name": "_tool_list",
+      "qualified": "McpServer._tool_list",
+      "module": "py:bookfriend.mcp_server",
+      "kind": "method",
+      "path": "src/bookfriend/mcp_server.py",
+      "line": 122,
+      "endLine": 130
+    },
+    {
+      "id": "py:bookfriend.mcp_server:McpServer._call_tool",
+      "name": "_call_tool",
+      "qualified": "McpServer._call_tool",
+      "module": "py:bookfriend.mcp_server",
+      "kind": "method",
+      "path": "src/bookfriend/mcp_server.py",
+      "line": 132,
+      "endLine": 155
+    },
+    {
+      "id": "py:bookfriend.mcp_server:McpServer.handle",
+      "name": "handle",
+      "qualified": "McpServer.handle",
+      "module": "py:bookfriend.mcp_server",
+      "kind": "method",
+      "path": "src/bookfriend/mcp_server.py",
+      "line": 157,
+      "endLine": 226
+    },
+    {
+      "id": "py:bookfriend.mcp_server:_result_response",
+      "name": "_result_response",
+      "qualified": "_result_response",
+      "module": "py:bookfriend.mcp_server",
+      "kind": "function",
+      "path": "src/bookfriend/mcp_server.py",
+      "line": 229,
+      "endLine": 230
+    },
+    {
+      "id": "py:bookfriend.mcp_server:_error_response",
+      "name": "_error_response",
+      "qualified": "_error_response",
+      "module": "py:bookfriend.mcp_server",
+      "kind": "function",
+      "path": "src/bookfriend/mcp_server.py",
+      "line": 233,
+      "endLine": 238
+    },
+    {
+      "id": "py:bookfriend.mcp_server:serve_stdio",
+      "name": "serve_stdio",
+      "qualified": "serve_stdio",
+      "module": "py:bookfriend.mcp_server",
+      "kind": "function",
+      "path": "src/bookfriend/mcp_server.py",
+      "line": 241,
+      "endLine": 267
+    },
+    {
+      "id": "py:bookfriend.mcp_server:_build_parser",
+      "name": "_build_parser",
+      "qualified": "_build_parser",
+      "module": "py:bookfriend.mcp_server",
+      "kind": "function",
+      "path": "src/bookfriend/mcp_server.py",
+      "line": 270,
+      "endLine": 290
+    },
+    {
+      "id": "py:bookfriend.mcp_server:main",
+      "name": "main",
+      "qualified": "main",
+      "module": "py:bookfriend.mcp_server",
+      "kind": "function",
+      "path": "src/bookfriend/mcp_server.py",
+      "line": 293,
+      "endLine": 310
+    },
+    {
       "id": "py:bookfriend.novel.cache:BookTextEntry",
       "name": "BookTextEntry",
       "qualified": "BookTextEntry",
@@ -29321,8 +29497,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 53,
-      "endLine": 69
+      "line": 52,
+      "endLine": 68
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:_cooldown_payload",
@@ -29331,8 +29507,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 72,
-      "endLine": 80
+      "line": 71,
+      "endLine": 79
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:_admin_page_accessible",
@@ -29341,8 +29517,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 88,
-      "endLine": 96
+      "line": 87,
+      "endLine": 95
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_id",
@@ -29351,8 +29527,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 99,
-      "endLine": 102
+      "line": 98,
+      "endLine": 101
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
@@ -29361,8 +29537,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 105,
-      "endLine": 108
+      "line": 104,
+      "endLine": 107
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
@@ -29371,8 +29547,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 111,
-      "endLine": 121
+      "line": 110,
+      "endLine": 120
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:_admin_clean_text",
@@ -29381,8 +29557,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 124,
-      "endLine": 132
+      "line": 123,
+      "endLine": 131
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:_admin_clean_importance",
@@ -29391,8 +29567,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 135,
-      "endLine": 144
+      "line": 134,
+      "endLine": 143
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:_admin_point_accessible",
@@ -29401,8 +29577,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 147,
-      "endLine": 155
+      "line": 146,
+      "endLine": 154
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:_admin_clean_point_id",
@@ -29411,8 +29587,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 158,
-      "endLine": 161
+      "line": 157,
+      "endLine": 160
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:_admin_point_not_found",
@@ -29421,8 +29597,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 164,
-      "endLine": 165
+      "line": 163,
+      "endLine": 164
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:_admin_page_not_found",
@@ -29431,8 +29607,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 168,
-      "endLine": 169
+      "line": 167,
+      "endLine": 168
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:_join_budgeted_lines",
@@ -29441,8 +29617,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 177,
-      "endLine": 201
+      "line": 176,
+      "endLine": 200
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_updates",
@@ -29451,8 +29627,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 204,
-      "endLine": 228
+      "line": 203,
+      "endLine": 227
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:_admin_resolve_target_scope",
@@ -29461,8 +29637,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 231,
-      "endLine": 253
+      "line": 230,
+      "endLine": 252
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_updates",
@@ -29471,8 +29647,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 256,
-      "endLine": 280
+      "line": 255,
+      "endLine": 279
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:_admin_resolve_target_scope",
@@ -29481,8 +29657,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 283,
-      "endLine": 305
+      "line": 282,
+      "endLine": 304
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade",
@@ -29491,8 +29667,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "class",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 308,
-      "endLine": 1258
+      "line": 307,
+      "endLine": 1162
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.__init__",
@@ -29501,18 +29677,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 311,
-      "endLine": 338
-    },
-    {
-      "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._now_ms",
-      "name": "_now_ms",
-      "qualified": "MemoryServiceFacade._now_ms",
-      "module": "py:bookfriend.novel_app.memory.facade",
-      "kind": "method",
-      "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 340,
-      "endLine": 343
+      "line": 310,
+      "endLine": 339
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_list_pages",
@@ -29521,8 +29687,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 347,
-      "endLine": 399
+      "line": 343,
+      "endLine": 395
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_read_page",
@@ -29531,8 +29697,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 401,
-      "endLine": 412
+      "line": 397,
+      "endLine": 408
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_page",
@@ -29541,8 +29707,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 414,
-      "endLine": 498
+      "line": 410,
+      "endLine": 494
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
@@ -29551,8 +29717,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 500,
-      "endLine": 603
+      "line": 496,
+      "endLine": 599
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_page",
@@ -29561,8 +29727,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 605,
-      "endLine": 624
+      "line": 601,
+      "endLine": 620
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_page",
@@ -29571,8 +29737,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 626,
-      "endLine": 645
+      "line": 622,
+      "endLine": 641
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_page",
@@ -29581,8 +29747,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 647,
-      "endLine": 669
+      "line": 643,
+      "endLine": 665
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_list_points",
@@ -29591,8 +29757,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 673,
-      "endLine": 712
+      "line": 669,
+      "endLine": 708
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_read_point",
@@ -29601,8 +29767,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 714,
-      "endLine": 725
+      "line": 710,
+      "endLine": 721
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_point",
@@ -29611,8 +29777,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 727,
-      "endLine": 775
+      "line": 723,
+      "endLine": 771
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_point",
@@ -29621,8 +29787,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 777,
-      "endLine": 796
+      "line": 773,
+      "endLine": 792
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_point",
@@ -29631,8 +29797,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 798,
-      "endLine": 817
+      "line": 794,
+      "endLine": 813
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_point",
@@ -29641,38 +29807,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 819,
-      "endLine": 841
-    },
-    {
-      "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.read_page",
-      "name": "read_page",
-      "qualified": "MemoryServiceFacade.read_page",
-      "module": "py:bookfriend.novel_app.memory.facade",
-      "kind": "method",
-      "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 845,
-      "endLine": 848
-    },
-    {
-      "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.read_page_evidence",
-      "name": "read_page_evidence",
-      "qualified": "MemoryServiceFacade.read_page_evidence",
-      "module": "py:bookfriend.novel_app.memory.facade",
-      "kind": "method",
-      "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 850,
-      "endLine": 853
-    },
-    {
-      "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.search_wiki",
-      "name": "search_wiki",
-      "qualified": "MemoryServiceFacade.search_wiki",
-      "module": "py:bookfriend.novel_app.memory.facade",
-      "kind": "method",
-      "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 855,
-      "endLine": 881
+      "line": 815,
+      "endLine": 837
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.explicit_save",
@@ -29681,8 +29817,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 883,
-      "endLine": 906
+      "line": 841,
+      "endLine": 864
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.render_index",
@@ -29691,18 +29827,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 908,
-      "endLine": 911
-    },
-    {
-      "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.search_conversation",
-      "name": "search_conversation",
-      "qualified": "MemoryServiceFacade.search_conversation",
-      "module": "py:bookfriend.novel_app.memory.facade",
-      "kind": "method",
-      "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 915,
-      "endLine": 938
+      "line": 866,
+      "endLine": 869
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.trigger_extract",
@@ -29711,8 +29837,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 942,
-      "endLine": 960
+      "line": 875,
+      "endLine": 893
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.trigger_review",
@@ -29721,8 +29847,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 962,
-      "endLine": 966
+      "line": 895,
+      "endLine": 899
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.book_prompt_for",
@@ -29731,8 +29857,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 972,
-      "endLine": 974
+      "line": 905,
+      "endLine": 907
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.book_prompt_payload",
@@ -29741,8 +29867,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 976,
-      "endLine": 1010
+      "line": 909,
+      "endLine": 943
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.revert_book_prompt",
@@ -29751,8 +29877,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 1012,
-      "endLine": 1022
+      "line": 945,
+      "endLine": 955
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.render_user_profile",
@@ -29761,8 +29887,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 1024,
-      "endLine": 1048
+      "line": 957,
+      "endLine": 981
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.render_memory_points",
@@ -29771,18 +29897,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 1050,
-      "endLine": 1083
-    },
-    {
-      "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.search_memory_points",
-      "name": "search_memory_points",
-      "qualified": "MemoryServiceFacade.search_memory_points",
-      "module": "py:bookfriend.novel_app.memory.facade",
-      "kind": "method",
-      "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 1085,
-      "endLine": 1112
+      "line": 983,
+      "endLine": 1016
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.profile_items_payload",
@@ -29791,8 +29907,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 1114,
-      "endLine": 1131
+      "line": 1018,
+      "endLine": 1035
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.extract_jobs_payload",
@@ -29801,8 +29917,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 1133,
-      "endLine": 1157
+      "line": 1037,
+      "endLine": 1061
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.status_payload",
@@ -29811,8 +29927,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 1159,
-      "endLine": 1195
+      "line": 1063,
+      "endLine": 1099
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._pending_ingest_sessions",
@@ -29821,8 +29937,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 1197,
-      "endLine": 1202
+      "line": 1101,
+      "endLine": 1106
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.pages_payload",
@@ -29831,8 +29947,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 1204,
-      "endLine": 1221
+      "line": 1108,
+      "endLine": 1125
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.page_payload",
@@ -29841,8 +29957,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 1223,
-      "endLine": 1254
+      "line": 1127,
+      "endLine": 1158
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._find_page",
@@ -29851,8 +29967,8 @@
       "module": "py:bookfriend.novel_app.memory.facade",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/facade.py",
-      "line": 1256,
-      "endLine": 1258
+      "line": 1160,
+      "endLine": 1162
     },
     {
       "id": "py:bookfriend.novel_app.memory.http:_disabled_status_payload",
@@ -30493,6 +30609,86 @@
       "path": "src/bookfriend/novel_app/memory/prompts.py",
       "line": 448,
       "endLine": 459
+    },
+    {
+      "id": "py:bookfriend.novel_app.memory.read_service:MemoryReadService",
+      "name": "MemoryReadService",
+      "qualified": "MemoryReadService",
+      "module": "py:bookfriend.novel_app.memory.read_service",
+      "kind": "class",
+      "path": "src/bookfriend/novel_app/memory/read_service.py",
+      "line": 25,
+      "endLine": 136
+    },
+    {
+      "id": "py:bookfriend.novel_app.memory.read_service:MemoryReadService.__init__",
+      "name": "__init__",
+      "qualified": "MemoryReadService.__init__",
+      "module": "py:bookfriend.novel_app.memory.read_service",
+      "kind": "method",
+      "path": "src/bookfriend/novel_app/memory/read_service.py",
+      "line": 28,
+      "endLine": 39
+    },
+    {
+      "id": "py:bookfriend.novel_app.memory.read_service:MemoryReadService._now_ms",
+      "name": "_now_ms",
+      "qualified": "MemoryReadService._now_ms",
+      "module": "py:bookfriend.novel_app.memory.read_service",
+      "kind": "method",
+      "path": "src/bookfriend/novel_app/memory/read_service.py",
+      "line": 41,
+      "endLine": 44
+    },
+    {
+      "id": "py:bookfriend.novel_app.memory.read_service:MemoryReadService.read_page",
+      "name": "read_page",
+      "qualified": "MemoryReadService.read_page",
+      "module": "py:bookfriend.novel_app.memory.read_service",
+      "kind": "method",
+      "path": "src/bookfriend/novel_app/memory/read_service.py",
+      "line": 46,
+      "endLine": 49
+    },
+    {
+      "id": "py:bookfriend.novel_app.memory.read_service:MemoryReadService.read_page_evidence",
+      "name": "read_page_evidence",
+      "qualified": "MemoryReadService.read_page_evidence",
+      "module": "py:bookfriend.novel_app.memory.read_service",
+      "kind": "method",
+      "path": "src/bookfriend/novel_app/memory/read_service.py",
+      "line": 51,
+      "endLine": 54
+    },
+    {
+      "id": "py:bookfriend.novel_app.memory.read_service:MemoryReadService.search_wiki",
+      "name": "search_wiki",
+      "qualified": "MemoryReadService.search_wiki",
+      "module": "py:bookfriend.novel_app.memory.read_service",
+      "kind": "method",
+      "path": "src/bookfriend/novel_app/memory/read_service.py",
+      "line": 56,
+      "endLine": 82
+    },
+    {
+      "id": "py:bookfriend.novel_app.memory.read_service:MemoryReadService.search_conversation",
+      "name": "search_conversation",
+      "qualified": "MemoryReadService.search_conversation",
+      "module": "py:bookfriend.novel_app.memory.read_service",
+      "kind": "method",
+      "path": "src/bookfriend/novel_app/memory/read_service.py",
+      "line": 84,
+      "endLine": 107
+    },
+    {
+      "id": "py:bookfriend.novel_app.memory.read_service:MemoryReadService.search_memory_points",
+      "name": "search_memory_points",
+      "qualified": "MemoryReadService.search_memory_points",
+      "module": "py:bookfriend.novel_app.memory.read_service",
+      "kind": "method",
+      "path": "src/bookfriend/novel_app/memory/read_service.py",
+      "line": 109,
+      "endLine": 136
     },
     {
       "id": "py:bookfriend.novel_app.memory.repo:MemoryServiceError",
@@ -52021,6 +52217,210 @@
       "source": "python-ast"
     },
     {
+      "from": "py:bookfriend.mcp_server:McpServer.__init__",
+      "to": "py:bookfriend.mcp_server:_tool_context",
+      "line": 120,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:McpServer.handle",
+      "to": "py:bookfriend.mcp_server:_error_response",
+      "line": 159,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:McpServer.handle",
+      "to": "py:bookfriend.mcp_server:_error_response",
+      "line": 166,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:McpServer.handle",
+      "to": "py:bookfriend.mcp_server:_result_response",
+      "line": 183,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:McpServer.handle",
+      "to": "py:bookfriend.mcp_server:_result_response",
+      "line": 192,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:McpServer.handle",
+      "to": "py:bookfriend.mcp_server:McpServer._tool_list",
+      "line": 194,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:McpServer.handle",
+      "to": "py:bookfriend.mcp_server:_result_response",
+      "line": 194,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:McpServer.handle",
+      "to": "py:bookfriend.mcp_server:_error_response",
+      "line": 198,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:McpServer.handle",
+      "to": "py:bookfriend.mcp_server:_error_response",
+      "line": 205,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:McpServer.handle",
+      "to": "py:bookfriend.mcp_server:_error_response",
+      "line": 214,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:McpServer.handle",
+      "to": "py:bookfriend.mcp_server:_result_response",
+      "line": 219,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:McpServer.handle",
+      "to": "py:bookfriend.mcp_server:McpServer._call_tool",
+      "line": 220,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:McpServer.handle",
+      "to": "py:bookfriend.mcp_server:_error_response",
+      "line": 222,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:_memory_read_tools",
+      "to": "py:bookfriend.novel_app.memory.config:MemorySettings.with_data_dir",
+      "line": 76,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:_memory_read_tools",
+      "to": "py:bookfriend.novel_app.memory.config:check_runtime_ready",
+      "line": 77,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:_memory_read_tools",
+      "to": "py:bookfriend.novel_app.memory.db:db_connection",
+      "line": 78,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:_memory_read_tools",
+      "to": "py:bookfriend.novel_app.memory.db:ensure_schema",
+      "line": 79,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:_memory_read_tools",
+      "to": "py:bookfriend.novel_app.memory.lifecycle:MemoryRuntimeBox",
+      "line": 80,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:_memory_read_tools",
+      "to": "py:bookfriend.novel_app.memory.tools:build_memory_tools",
+      "line": 81,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:_memory_read_tools",
+      "to": "py:bookfriend.novel_app.memory.sqlite_repo:SqliteMemoryRepo",
+      "line": 82,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:_memory_read_tools",
+      "to": "py:bookfriend.novel_app.memory.read_service:MemoryReadService",
+      "line": 83,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:_memory_read_tools",
+      "to": "py:bookfriend.novel_app.memory.retrieval:ConversationRecallEngine",
+      "line": 85,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:_memory_read_tools",
+      "to": "py:bookfriend.novel_app.memory.wiki_search:WikiBrowseEngine",
+      "line": 86,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:_novel_read_tools",
+      "to": "py:bookfriend.novel.service:NovelLibrary",
+      "line": 68,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:_novel_read_tools",
+      "to": "py:bookfriend.novel_app.domain:create_novel_domain",
+      "line": 68,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:build_readonly_tools",
+      "to": "py:bookfriend.novel_app.memory.config:MemorySettings.from_mapping",
+      "line": 97,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:build_readonly_tools",
+      "to": "py:bookfriend.mcp_server:_novel_read_tools",
+      "line": 98,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:build_readonly_tools",
+      "to": "py:bookfriend.mcp_server:_memory_read_tools",
+      "line": 106,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:main",
+      "to": "py:bookfriend.mcp_server:_build_parser",
+      "line": 303,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:main",
+      "to": "py:bookfriend.mcp_server:build_readonly_tools",
+      "line": 308,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:main",
+      "to": "py:bookfriend.mcp_server:McpServer",
+      "line": 309,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:main",
+      "to": "py:bookfriend.mcp_server:serve_stdio",
+      "line": 310,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:serve_stdio",
+      "to": "py:bookfriend.mcp_server:_error_response",
+      "line": 256,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.mcp_server:serve_stdio",
+      "to": "py:bookfriend.mcp_server:McpServer.handle",
+      "line": 260,
+      "source": "python-ast"
+    },
+    {
       "from": "py:bookfriend.novel.cli:_ArgumentParser.error",
       "to": "py:bookfriend.novel.cli:_UsageError",
       "line": 29,
@@ -56319,31 +56719,37 @@
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_list_pages",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 358,
+      "line": 354,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_list_pages",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 365,
+      "line": 361,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_list_pages",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 371,
+      "line": 367,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_list_pages",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 374,
+      "line": 370,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_list_pages",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 376,
+      "line": 372,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_list_pages",
+      "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
+      "line": 378,
       "source": "python-ast"
     },
     {
@@ -56359,21 +56765,21 @@
       "source": "python-ast"
     },
     {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_list_pages",
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_list_points",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 390,
+      "line": 679,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_list_points",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 683,
+      "line": 686,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_list_points",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 690,
+      "line": 692,
       "source": "python-ast"
     },
     {
@@ -56389,21 +56795,21 @@
       "source": "python-ast"
     },
     {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_list_points",
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 704,
+      "line": 510,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 514,
+      "line": 515,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 519,
+      "line": 520,
       "source": "python-ast"
     },
     {
@@ -56415,31 +56821,31 @@
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 528,
+      "line": 529,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 533,
+      "line": 532,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 536,
+      "line": 535,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 539,
+      "line": 541,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 545,
+      "line": 546,
       "source": "python-ast"
     },
     {
@@ -56451,853 +56857,805 @@
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 554,
+      "line": 555,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 559,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
-      "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 564,
+      "line": 560,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_text",
-      "line": 566,
+      "line": 562,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_text",
-      "line": 569,
+      "line": 565,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_text",
+      "line": 568,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_importance",
       "line": 572,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_importance",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
       "line": 576,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
-      "line": 580,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_page_accessible",
-      "line": 585,
+      "line": 581,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_page_not_found",
-      "line": 586,
+      "line": 582,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_merge_pages",
-      "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._now_ms",
-      "line": 602,
+      "to": "py:bookfriend.novel_app.memory.read_service:MemoryReadService._now_ms",
+      "line": 598,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_read_page",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_id",
-      "line": 404,
+      "line": 400,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_read_page",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_page_accessible",
-      "line": 406,
+      "line": 402,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_read_page",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_page_not_found",
-      "line": 407,
+      "line": 403,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_read_point",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_point_id",
-      "line": 717,
+      "line": 713,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_read_point",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_point_accessible",
-      "line": 719,
+      "line": 715,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_read_point",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_point_not_found",
-      "line": 720,
+      "line": 716,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_page",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_id",
+      "line": 630,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_page",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
+      "line": 631,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_page",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
+      "line": 632,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_page",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_page_accessible",
       "line": 634,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_page",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_page_not_found",
       "line": 635,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_page",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
-      "line": 636,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_page",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_page_accessible",
-      "line": 638,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_page",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_page_not_found",
-      "line": 639,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_page",
-      "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._now_ms",
-      "line": 644,
+      "to": "py:bookfriend.novel_app.memory.read_service:MemoryReadService._now_ms",
+      "line": 640,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_point",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_point_id",
+      "line": 802,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_point",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
+      "line": 803,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_point",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
+      "line": 804,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_point",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_point_accessible",
       "line": 806,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_point",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_point_not_found",
       "line": 807,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_point",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
-      "line": 808,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_point",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_point_accessible",
-      "line": 810,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_point",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_point_not_found",
-      "line": 811,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_restore_point",
-      "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._now_ms",
-      "line": 816,
+      "to": "py:bookfriend.novel_app.memory.read_service:MemoryReadService._now_ms",
+      "line": 812,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_page",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_id",
+      "line": 609,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_page",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
+      "line": 610,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_page",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
+      "line": 611,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_page",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_page_accessible",
       "line": 613,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_page",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_page_not_found",
       "line": 614,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_page",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
-      "line": 615,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_page",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_page_accessible",
-      "line": 617,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_page",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_page_not_found",
-      "line": 618,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_page",
-      "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._now_ms",
-      "line": 623,
+      "to": "py:bookfriend.novel_app.memory.read_service:MemoryReadService._now_ms",
+      "line": 619,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_point",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_point_id",
+      "line": 781,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_point",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
+      "line": 782,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_point",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
+      "line": 783,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_point",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_point_accessible",
       "line": 785,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_point",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_point_not_found",
       "line": 786,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_point",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
-      "line": 787,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_point",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_point_accessible",
-      "line": 789,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_point",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_point_not_found",
-      "line": 790,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_retire_point",
-      "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._now_ms",
-      "line": 795,
+      "to": "py:bookfriend.novel_app.memory.read_service:MemoryReadService._now_ms",
+      "line": 791,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_page",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_id",
-      "line": 656,
+      "line": 652,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_page",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
+      "line": 653,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_page",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
+      "line": 654,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_page",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
+      "line": 655,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_page",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_page_accessible",
       "line": 657,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_page",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_page_not_found",
       "line": 658,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_page",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
-      "line": 659,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_page",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_page_accessible",
-      "line": 661,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_page",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_page_not_found",
-      "line": 662,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_page",
-      "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._now_ms",
-      "line": 668,
+      "to": "py:bookfriend.novel_app.memory.read_service:MemoryReadService._now_ms",
+      "line": 664,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_point",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_point_id",
-      "line": 828,
+      "line": 824,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_point",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
+      "line": 825,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_point",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
+      "line": 826,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_point",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
+      "line": 827,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_point",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_point_accessible",
       "line": 829,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_point",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_point_not_found",
       "line": 830,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_point",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
-      "line": 831,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_point",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_point_accessible",
-      "line": 833,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_point",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_point_not_found",
-      "line": 834,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_revert_point",
-      "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._now_ms",
-      "line": 840,
+      "to": "py:bookfriend.novel_app.memory.read_service:MemoryReadService._now_ms",
+      "line": 836,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_page",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_id",
-      "line": 428,
+      "line": 424,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_page",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
-      "line": 429,
+      "line": 425,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_page",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
-      "line": 430,
+      "line": 426,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_page",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 435,
+      "line": 431,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_page",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 437,
+      "line": 433,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_page",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_updates",
-      "line": 440,
+      "line": 436,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_page",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_resolve_target_scope",
-      "line": 442,
+      "line": 438,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_page",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_page_accessible",
-      "line": 447,
+      "line": 443,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_page",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_page_not_found",
-      "line": 448,
+      "line": 444,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_page",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryRepoConflictError",
-      "line": 450,
+      "line": 446,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_page",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 485,
+      "line": 481,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_page",
-      "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._now_ms",
-      "line": 497,
+      "to": "py:bookfriend.novel_app.memory.read_service:MemoryReadService._now_ms",
+      "line": 493,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_point",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_point_id",
-      "line": 737,
+      "line": 733,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_point",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
-      "line": 738,
+      "line": 734,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_point",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
-      "line": 739,
+      "line": 735,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_point",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 741,
+      "line": 737,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_point",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_text",
+      "line": 740,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_point",
+      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_importance",
       "line": 744,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_point",
-      "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_importance",
-      "line": 748,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_point",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_point_accessible",
-      "line": 753,
+      "line": 749,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_point",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_point_not_found",
-      "line": 754,
+      "line": 750,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_point",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryRepoConflictError",
-      "line": 756,
+      "line": 752,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_point",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 767,
+      "line": 763,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.admin_update_point",
-      "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._now_ms",
-      "line": 774,
+      "to": "py:bookfriend.novel_app.memory.read_service:MemoryReadService._now_ms",
+      "line": 770,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.book_prompt_payload",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 981,
+      "line": 914,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.explicit_save",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 894,
+      "line": 852,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.explicit_save",
-      "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._now_ms",
-      "line": 897,
+      "to": "py:bookfriend.novel_app.memory.read_service:MemoryReadService._now_ms",
+      "line": 855,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.explicit_save",
       "to": "py:bookfriend.novel_app.memory.wiki_store:WikiStore.explicit_save",
-      "line": 898,
+      "line": 856,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.page_payload",
-      "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._now_ms",
-      "line": 1224,
+      "to": "py:bookfriend.novel_app.memory.read_service:MemoryReadService._now_ms",
+      "line": 1128,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.page_payload",
       "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._find_page",
-      "line": 1225,
+      "line": 1129,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.page_payload",
       "to": "py:bookfriend.novel_app.memory.facade:_page_summary_payload",
-      "line": 1230,
+      "line": 1134,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.pages_payload",
-      "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._now_ms",
-      "line": 1212,
+      "to": "py:bookfriend.novel_app.memory.read_service:MemoryReadService._now_ms",
+      "line": 1116,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.pages_payload",
       "to": "py:bookfriend.novel_app.memory.facade:_page_summary_payload",
-      "line": 1217,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.read_page",
-      "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._now_ms",
-      "line": 847,
+      "line": 1121,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.render_index",
       "to": "py:bookfriend.novel_app.memory.wiki_store:WikiStore.render_index",
-      "line": 911,
+      "line": 869,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.render_memory_points",
       "to": "py:bookfriend.novel_app.memory.facade:_join_budgeted_lines",
-      "line": 1074,
+      "line": 1007,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.render_user_profile",
       "to": "py:bookfriend.novel_app.memory.facade:_join_budgeted_lines",
-      "line": 1042,
+      "line": 975,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.revert_book_prompt",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 1015,
+      "line": 948,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.revert_book_prompt",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 1017,
+      "line": 950,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.revert_book_prompt",
-      "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._now_ms",
-      "line": 1019,
+      "to": "py:bookfriend.novel_app.memory.read_service:MemoryReadService._now_ms",
+      "line": 952,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.revert_book_prompt",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 1021,
+      "line": 954,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.revert_book_prompt",
       "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.book_prompt_payload",
-      "line": 1022,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.search_conversation",
-      "to": "py:bookfriend.novel_app.memory.retrieval:ConversationRecallEngine.browse",
-      "line": 928,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.search_memory_points",
-      "to": "py:bookfriend.novel_app.memory.point_search:MemoryPointBrowseEngine",
-      "line": 1094,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.search_memory_points",
-      "to": "py:bookfriend.novel_app.memory.point_search:MemoryPointBrowseEngine.browse",
-      "line": 1095,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.search_memory_points",
-      "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._now_ms",
-      "line": 1102,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.search_wiki",
-      "to": "py:bookfriend.novel_app.memory.repo:MemoryConfigError",
-      "line": 866,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.search_wiki",
-      "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._now_ms",
-      "line": 874,
+      "line": 955,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.status_payload",
       "to": "py:bookfriend.novel_app.memory.worker:MemoryWorker.status_snapshot",
-      "line": 1160,
+      "line": 1064,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.status_payload",
       "to": "py:bookfriend.novel_app.memory.ingest:ConversationProjector.last_errors",
-      "line": 1172,
+      "line": 1076,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.status_payload",
       "to": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade._pending_ingest_sessions",
-      "line": 1181,
+      "line": 1085,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.status_payload",
       "to": "py:bookfriend.novel_app.memory.facade:_cooldown_payload",
-      "line": 1184,
+      "line": 1088,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.trigger_extract",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 946,
+      "line": 879,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.trigger_extract",
       "to": "py:bookfriend.local.errors:LocalError",
-      "line": 949,
+      "line": 882,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.trigger_extract",
       "to": "py:bookfriend.novel_app.memory.ingest:ConversationProjector.reconcile_all",
-      "line": 953,
+      "line": 886,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.trigger_extract",
       "to": "py:bookfriend.novel_app.memory.ingest:ConversationProjector.last_errors",
-      "line": 954,
+      "line": 887,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.trigger_extract",
       "to": "py:bookfriend.local.errors:LocalError",
-      "line": 955,
+      "line": 888,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.trigger_extract",
       "to": "py:bookfriend.novel_app.memory.worker:MemoryWorker.request_manual_extract",
-      "line": 960,
+      "line": 893,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:MemoryServiceFacade.trigger_review",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryConfigError",
-      "line": 965,
+      "line": 898,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_importance",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 139,
+      "line": 138,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_id",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 101,
+      "line": 100,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_updates",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_text",
-      "line": 211,
+      "line": 210,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_updates",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_text",
-      "line": 216,
+      "line": 215,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_updates",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_text",
-      "line": 221,
+      "line": 220,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_updates",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_importance",
-      "line": 226,
+      "line": 225,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_updates",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_text",
-      "line": 263,
+      "line": 262,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_updates",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_text",
-      "line": 268,
+      "line": 267,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_updates",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_text",
-      "line": 273,
+      "line": 272,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_page_updates",
       "to": "py:bookfriend.novel_app.memory.facade:_admin_clean_importance",
-      "line": 278,
+      "line": 277,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_point_id",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 160,
+      "line": 159,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_positive_version",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 107,
+      "line": 106,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 113,
+      "line": 112,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 116,
+      "line": 115,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_reason",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 118,
+      "line": 117,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_text",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 126,
+      "line": 125,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_text",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 129,
+      "line": 128,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_clean_text",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 131,
+      "line": 130,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_page_not_found",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryPageNotFoundError",
-      "line": 169,
+      "line": 168,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_point_not_found",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryPointNotFoundError",
-      "line": 165,
+      "line": 164,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_resolve_target_scope",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 239,
+      "line": 238,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_resolve_target_scope",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 242,
+      "line": 241,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_resolve_target_scope",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 245,
+      "line": 244,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_resolve_target_scope",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 252,
+      "line": 251,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_resolve_target_scope",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 291,
+      "line": 290,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_resolve_target_scope",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 294,
+      "line": 293,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_resolve_target_scope",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 297,
+      "line": 296,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_admin_resolve_target_scope",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryInvalidInputError",
-      "line": 304,
+      "line": 303,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.facade:_page_summary_payload",
       "to": "py:bookfriend.novel_app.memory.review:page_strength",
-      "line": 68,
+      "line": 67,
       "source": "python-ast"
     },
     {
@@ -58180,6 +58538,42 @@
       "from": "py:bookfriend.novel_app.memory.prompts:render_page_selection_user_prompt",
       "to": "py:bookfriend.novel_app.memory.prompts:_one_line",
       "line": 231,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.read_service:MemoryReadService.read_page",
+      "to": "py:bookfriend.novel_app.memory.read_service:MemoryReadService._now_ms",
+      "line": 48,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.read_service:MemoryReadService.search_memory_points",
+      "to": "py:bookfriend.novel_app.memory.point_search:MemoryPointBrowseEngine",
+      "line": 118,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.read_service:MemoryReadService.search_memory_points",
+      "to": "py:bookfriend.novel_app.memory.point_search:MemoryPointBrowseEngine.browse",
+      "line": 119,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.read_service:MemoryReadService.search_memory_points",
+      "to": "py:bookfriend.novel_app.memory.read_service:MemoryReadService._now_ms",
+      "line": 126,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.read_service:MemoryReadService.search_wiki",
+      "to": "py:bookfriend.novel_app.memory.repo:MemoryConfigError",
+      "line": 67,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.read_service:MemoryReadService.search_wiki",
+      "to": "py:bookfriend.novel_app.memory.read_service:MemoryReadService._now_ms",
+      "line": 75,
       "source": "python-ast"
     },
     {
@@ -70360,6 +70754,17 @@
       ]
     },
     {
+      "path": "tests/test_mcp_server_contracts.py",
+      "language": "python",
+      "kind": "unit",
+      "cases": [
+        "test_mcp_handshake_and_tool_list_is_readonly_reads_only",
+        "test_mcp_reads_novel_and_memory_with_bound_book",
+        "test_mcp_book_id_binding_and_clear_tool_errors",
+        "test_mcp_hides_memory_tools_when_memory_disabled"
+      ]
+    },
+    {
       "path": "tests/test_memory_runtime_regressions.py",
       "language": "python",
       "kind": "unit",
@@ -72049,6 +72454,26 @@
     {
       "test": "tests/test_local_web_ui.py",
       "module": "py:bookfriend.local.server"
+    },
+    {
+      "test": "tests/test_mcp_server_contracts.py",
+      "module": "py:bookfriend.novel.service"
+    },
+    {
+      "test": "tests/test_mcp_server_contracts.py",
+      "module": "py:bookfriend.novel_app.memory.config"
+    },
+    {
+      "test": "tests/test_mcp_server_contracts.py",
+      "module": "py:bookfriend.novel_app.memory.db"
+    },
+    {
+      "test": "tests/test_mcp_server_contracts.py",
+      "module": "py:bookfriend.novel_app.memory.repo"
+    },
+    {
+      "test": "tests/test_mcp_server_contracts.py",
+      "module": "py:bookfriend.novel_app.memory.sqlite_repo"
     },
     {
       "test": "tests/test_memory_runtime_regressions.py",

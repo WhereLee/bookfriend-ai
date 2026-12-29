@@ -36,10 +36,9 @@ from .repo import (
     MemoryRepoConflictError,
     WikiPage,
 )
-from .retrieval import ConversationRecallEngine, ConversationRecallOutcome
+from .read_service import MemoryReadService
+from .retrieval import ConversationRecallEngine
 from .review import ReviewReport, page_strength
-from .point_search import MemoryPointBrowseEngine, MemoryPointBrowseOutcome
-from .wiki_search import WikiBrowseOutcome
 from .wiki_store import WikiStore
 from .worker import MemoryWorker
 
@@ -305,7 +304,7 @@ def _admin_resolve_target_scope(
     return "book", cleaned_target_book
 
 
-class MemoryServiceFacade:
+class MemoryServiceFacade(MemoryReadService):
     """A 侧工具与 HTTP 接口的唯一调用入口，全部转发真实存储/模型/后台组件。"""
 
     def __init__(
@@ -324,23 +323,20 @@ class MemoryServiceFacade:
         clock_ms: Callable[[], int] | None = None,
         book_exists: Callable[[str], bool] | None = None,
     ) -> None:
+        super().__init__(
+            repo=repo,
+            search_engine=search_engine,
+            wiki_search_engine=wiki_search_engine,
+            clock_ms=clock_ms,
+        )
         self._settings = settings
-        self._repo = repo
         self._wiki_store = wiki_store
         self._extractor = extractor
         self._worker = worker
-        self._search_engine = search_engine
         self._projector = projector
         self._list_session_ids = list_session_ids
-        self._wiki_search_engine = wiki_search_engine
         self._review_engine = review_engine
-        self._clock_ms = clock_ms
         self._book_exists = book_exists
-
-    def _now_ms(self) -> int:
-        if self._clock_ms is not None:
-            return int(self._clock_ms())
-        return int(time.time() * 1000)
 
     # -- 记忆管理员门面（§5.1 / §5.3） ---------------------------------
 
@@ -842,44 +838,6 @@ class MemoryServiceFacade:
 
     # -- 第二层 wiki ---------------------------------------------------
 
-    def read_page(self, page_id: str, *, current_book_id: str | None) -> WikiPage:
-        page = self._repo.get_page(page_id, current_book_id=current_book_id)
-        self._repo.touch_page_access(page_id=page.id, now_ms=self._now_ms())
-        return page
-
-    def read_page_evidence(
-        self, page_id: str, *, version: int | None = None
-    ) -> list[MemoryEvidence]:
-        return self._repo.list_page_evidence(page_id=page_id, version=version)
-
-    def search_wiki(
-        self,
-        *,
-        current_book_id: str | None,
-        scope: str = "context",
-        status: str = "active",
-        cursor: str | None = None,
-        limit: int = constants.RECALL_WIKI_LIMIT_DEFAULT,
-    ) -> WikiBrowseOutcome:
-        engine = self._wiki_search_engine
-        if engine is None:
-            raise MemoryConfigError("记忆 wiki 浏览能力未配置")
-        outcome = engine.browse(
-            current_book_id=current_book_id,
-            scope=scope,
-            status=status,
-            cursor=cursor,
-            limit=limit,
-        )
-        now_ms = self._now_ms()
-        for hit in outcome.hits:
-            page_id = hit["pageId"]
-            if hit.get("status") == "dormant":
-                self._repo.revive_page(page_id=page_id, now_ms=now_ms)
-            else:
-                self._repo.touch_page_access(page_id=page_id, now_ms=now_ms)
-        return outcome
-
     def explicit_save(
         self,
         *,
@@ -911,31 +869,6 @@ class MemoryServiceFacade:
         return self._wiki_store.render_index(current_book_id, book_title)
 
     # -- 第三层 RAG ----------------------------------------------------
-
-    def search_conversation(
-        self,
-        *,
-        current_book_id: str | None,
-        scope: str = "book",
-        session_id: str | None = None,
-        role: str | None = None,
-        kind: str | None = None,
-        after_ms: int | None = None,
-        before_ms: int | None = None,
-        cursor: str | None = None,
-        limit: int = constants.RECALL_CONVERSATION_LIMIT_DEFAULT,
-    ) -> ConversationRecallOutcome:
-        return self._search_engine.browse(
-            current_book_id=current_book_id,
-            scope=scope,
-            session_id=session_id,
-            role=role,
-            kind=kind,
-            after_ms=after_ms,
-            before_ms=before_ms,
-            cursor=cursor,
-            limit=limit,
-        )
 
     # -- 后台任务触发 --------------------------------------------------
 
@@ -1081,35 +1014,6 @@ class MemoryServiceFacade:
                 "可调用 search_memory_points 翻阅）"
             ),
         )
-
-    def search_memory_points(
-        self,
-        *,
-        current_book_id: str | None,
-        scope: str = "context",
-        status: str = "active",
-        cursor: str | None = None,
-        limit: int = constants.RECALL_POINT_LIMIT_DEFAULT,
-    ) -> MemoryPointBrowseOutcome:
-        engine = MemoryPointBrowseEngine(self._repo)
-        outcome = engine.browse(
-            current_book_id=current_book_id,
-            scope=scope,
-            status=status,
-            cursor=cursor,
-            limit=limit,
-        )
-        now_ms = self._now_ms()
-        for hit in outcome.hits:
-            point_id = hit["pointId"]
-            if hit.get("status") == "dormant":
-                try:
-                    self._repo.revive_point(point_id=point_id, now_ms=now_ms)
-                except MemoryRepoConflictError:
-                    pass
-            else:
-                self._repo.touch_point_access(point_id=point_id, now_ms=now_ms)
-        return outcome
 
     def profile_items_payload(self) -> dict[str, Any]:
         items = list(self._repo.list_profile_items(status="active"))

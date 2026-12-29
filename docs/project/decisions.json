@@ -1517,6 +1517,48 @@
       ],
       "supersedes": [],
       "supersededBy": null
+    },
+    {
+      "id": "DEC-036",
+      "title": "按招聘要求收尾：只读 MCP server + 只读记忆基类抽取 + 对外展示包（README/截图/portfolio/LICENSE）",
+      "status": "accepted",
+      "recordedOn": "2026-12-30",
+      "context": "用户以 OpenHex 软件工程师（26 届）招聘要求为基准，要求对项目做最后一批合适优化/修复并准备简历：选方案 II（展示包 + 真实只读 MCP server），仓库元信息与仓库文件同步更新，简历素材只做项目条目。",
+      "decision": "①抽取 MemoryReadService（read_page/read_page_evidence/search_wiki/search_conversation/search_memory_points）到 memory/read_service.py，MemoryServiceFacade 继承复用，读取语义单一实现。②新增 bookfriend/mcp_server.py（纯 stdlib + 现有工具定义）：stdio 换行分隔 JSON-RPC 2.0，支持 initialize/ping/tools/list/tools/call，暴露原著 4 只读 + 记忆 4 只读（不含 save_memory/管理员工具），--data-dir/--book-id，记忆关闭时不暴露记忆工具且不触碰 DB；pyproject 增加 bookfriend-mcp 入口。③新增 tests/test_mcp_server_contracts.py 4 例（握手与白名单/真实绑定读取/未绑定与错误码/记忆关闭）。④重写 README（修复 Schema v4/FTS5 过期矛盾，补截图/架构图/MCP/取舍/边界/真实数据），新增 docs/assets/screenshots 7 张（fixture 服务真实界面）、docs/portfolio.md（设计取舍、踩坑、重做、简历项目条目）、docs/mcp-server.md、MIT LICENSE（Copyright 2026 WhereLee）。不改 Next.js/Node/PostgreSQL/向量 RAG 等不匹配栈。",
+      "consequences": [
+        "MCP 客户端（Claude Desktop/Cursor 等）可只读访问原著与记忆工具，无写入面、无需 LLM Key；不改变主 HTTP 服务或记忆生命周期。",
+        "facade 的只读方法委托给 MemoryReadService，行为由既有 260 条记忆读取/管理/生命周期契约与全量 959 例回归保护。",
+        "仓库对外展示补齐：作品向 README、截图、架构图、取舍说明与简历项目条目；README 不再出现 Schema v4/FTS5 等过期表述。",
+        "未做的事：不迁移到 Next.js/Node/PostgreSQL/小程序/Docker/向量 RAG；不新增真实多 Agent 产品功能（保持现有独立记忆管理员 Agent + 内核 jobs/subagent 边界）；提示词遵循偏差（书友回复作证据）仍待后续修订；本批未重跑真模型校准。"
+      ],
+      "contracts": [
+        "MCP-READONLY-SERVER-V1"
+      ],
+      "code": [
+        "src/bookfriend/mcp_server.py",
+        "src/bookfriend/novel_app/memory/read_service.py",
+        "src/bookfriend/novel_app/memory/facade.py",
+        "pyproject.toml",
+        "README.md",
+        "LICENSE",
+        "docs/mcp-server.md",
+        "docs/portfolio.md",
+        "docs/architecture.md",
+        "AGENTS.md"
+      ],
+      "tests": [
+        "tests/test_mcp_server_contracts.py"
+      ],
+      "tags": [
+        "mcp",
+        "agent",
+        "portfolio",
+        "readme",
+        "log",
+        "remediation"
+      ],
+      "supersedes": [],
+      "supersededBy": null
     }
   ]
 }

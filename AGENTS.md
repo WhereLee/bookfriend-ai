@@ -17,6 +17,7 @@
 | 项目认知、契约/决策账本、影响分析与更新纪律 | [docs/project/README.md](docs/project/README.md)（生成地图：[docs/project/generated/repo-map.md](docs/project/generated/repo-map.md)） |
 | 记忆系统（Spec v2 + V3） | [docs/memory-coding-spec.md](docs/memory-coding-spec.md)、[docs/memory-architecture-v3.md](docs/memory-architecture-v3.md)；设计背景见 [docs/memory-system-design.md](docs/memory-system-design.md)、里程碑见 [docs/memory-development-plan.md](docs/memory-development-plan.md) |
 | 记忆管理员（独立 Agent / 记忆管理 v1 / Schema v3） | [docs/memory-admin-architecture.md](docs/memory-admin-architecture.md) |
+| 只读 MCP server（stdio，8 个只读工具） | [docs/mcp-server.md](docs/mcp-server.md) |
 | 产品概念基线 | [docs/设计概念.md](docs/设计概念.md) |
 | harness 子目录局部规则 | [src/bookfriend/harness/AGENTS.md](src/bookfriend/harness/AGENTS.md) |
 

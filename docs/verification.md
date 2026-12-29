@@ -4,13 +4,13 @@
 
 ## 0. 当前验证快照
 
-快照日期：2026-12-30（T0-1/T1-1 + T2-1 检索路线重定 + T2-2/T2-3/T3-1–T3-7/T4-1/T4-2 实施 + T3-8 mimo-only 校准 + T3-8 收口：Schema v8 独立记忆点 / 书本提示词反哺去时间门槛 / B 提示词 v0.6 + AI 编码审查整改 DEC-032 / 暂缓项施工 DEC-033 / 剩余候选清零与吞错审计 DEC-034 / 全仓 ≥120 行函数清零 DEC-035 后工作树）。
+快照日期：2026-12-30（T0-1/T1-1 + T2-1 检索路线重定 + T2-2/T2-3/T3-1–T3-7/T4-1/T4-2 实施 + T3-8 mimo-only 校准 + T3-8 收口：Schema v8 独立记忆点 / 书本提示词反哺去时间门槛 / B 提示词 v0.6 + AI 编码审查整改 DEC-032 / 暂缓项施工 DEC-033 / 剩余候选清零与吞错审计 DEC-034 / 全仓 ≥120 行函数清零 DEC-035 / 招聘对照收尾：只读 MCP server + 对外展示包 DEC-036 后工作树）。
 
-- **后端全量（T3-8 收口 + 四轮 AI 编码审查整改后）**：`BOOKFRIEND_MEMORY_ENABLED=false python -m pytest tests -q` → **955 用例全部通过**（949 基线 + 首轮整改 4 例：`tests/test_meter_surface_fold_contracts.py` 2 例单份 surface 折叠契约、`tests/acceptance/test_memory_repo_parity_contracts.py` 2 例内存/SQLite 仓储一致性契约；+ 暂缓项施工 2 例：`test_memory_sqlite_contracts.py` 抽取事务跨段回滚护栏）；`ruff check src/bookfriend tests tools`、`python -m compileall -q src/bookfriend tests tools` 通过。
-- **测试层规模**：`tests/acceptance/` 与常规层全量 955 用例通过（含两轮整改新增 2 个测试文件 / 6 例）；内存参考实现与冷却替身已迁至 `tests/support/{memory_inmemory,memory_doubles}.py`，生产包不再包含测试替身；`tests_pg/` 已随 PostgreSQL 移除删除。
+- **后端全量（T3-8 收口 + 四轮 AI 编码审查整改 + 招聘对照收尾后）**：`BOOKFRIEND_MEMORY_ENABLED=false python -m pytest tests -q` → **959 用例全部通过**（949 基线 + 首轮整改 4 例：`tests/test_meter_surface_fold_contracts.py` 2 例单份 surface 折叠契约、`tests/acceptance/test_memory_repo_parity_contracts.py` 2 例内存/SQLite 仓储一致性契约；+ 暂缓项施工 2 例：`test_memory_sqlite_contracts.py` 抽取事务跨段回滚护栏；+ 只读 MCP server 4 例：`tests/test_mcp_server_contracts.py` 握手/白名单、真实绑定读取、未绑定与错误码、记忆关闭不暴露）；`ruff check src/bookfriend tests tools`、`python -m compileall -q src/bookfriend tests tools` 通过。
+- **测试层规模**：`tests/acceptance/` 与常规层全量 959 用例通过（含两轮整改新增 2 个测试文件 / 6 例与只读 MCP 契约 4 例）；内存参考实现与冷却替身已迁至 `tests/support/{memory_inmemory,memory_doubles}.py`，生产包不再包含测试替身；`tests_pg/` 已随 PostgreSQL 移除删除。只读 MCP server 复用 `create_novel_domain`/`build_memory_tools` 只读定义与 `memory/read_service.py::MemoryReadService`（`MemoryServiceFacade` 只读基类），`pyproject.toml` 增加 `bookfriend-mcp` 入口。
 - **静态检查**：`ruff check src/bookfriend tests tools`、`python -m compileall -q src/bookfriend tests tools` 全仓通过。
 - **前端**：`pnpm lint`、`pnpm typecheck`、`pnpm test`（**36 文件 / 187 passed**，新增记忆点工具标签与审批预览断言）、`pnpm build` 通过；改动文件 Prettier 检查通过（全仓 `format:check` 仍含既有 CRLF 基线，不属本次改动）；构建产物更新为 `index-CGLSjZWr.css`（54.40 kB）、`index-_kaoWxLV.js`（953.45 kB）、`index.html`（1.28 kB）；未重跑 Playwright E2E。
-- **项目认知**：`python -m tools.project_knowledge update` / `check` → 0 错误；**51 契约 / 35 决策 / 16/16 基准 case / 247 模块 / 3,095 符号 / 38 路由 / 29 工具 / 109 测试文件 / 889 静态用例**；`indexFresh=true`、`generatedFresh=true`。
+- **项目认知**：`python -m tools.project_knowledge update` / `check` → 0 错误；**52 契约 / 36 决策 / 16/16 基准 case / 249 模块 / 3,111 符号 / 38 路由 / 29 工具 / 110 测试文件 / 893 静态用例**；`indexFresh=true`、`generatedFresh=true`。
 - **真实模型验收（T3-8 mimo 校准已完成；本收口未重跑真模型）**：校准两轮（Schema v7 / B 提示词 v0.3→v0.4）仅用 `mimo-v2.6-flash`（隔离临时目录、单端点无 fallback/third、context 65536 / max_output 16384 / summary cap 16384 / compact ratio 0.35、无步骤上限、threshold=50），3 个由旧会话真人原话种子组成的回合全部 completed：r1 发现用户画像漏抽、书本提示词混入书友未表态观点与单轮习惯推断；v0.4 修订后 r2（全新目录）画像 1 条并注入回合3、书本提示词按读者侧边界重新生成、显式 `save_memory` 经本地审批落 explicit 页。完整证据与来源甄别见 [设计报告-v1.md](设计报告-v1.md) §7 与仓库外 `bookfriend-calib-t38/{r1,r2}`。**2026-12-29 后续收口**（Schema v8/提示词 v0.5→v0.6：独立记忆点 + 反哺去 6h 时间门槛 + 管理员记忆点工具 + 档 1 去重）已由确定性契约测试覆盖（17 例先红后绿 + 全量 955 用例），并已于 2026-12-30 用 mimo-v2.6-flash 真模型重跑 r3 通过（3 回合 completed 合计 1259.7s；8 次压缩/8 个任务 applied；wiki 4、画像 2、独立记忆点 3、书本提示词 v3；turn2 注入 book-prompt/memory-points/wiki-index，turn3 注入四类上下文；遗留发现：周伯通页证据链引用了一条书友正式回复 msg7 而非读者原话）；思考模型无步骤上限时的长工具循环属通用 harness 能力，不在记忆系统范围。
 - **本次变更与决策**：T0-1 冷却存储 SQLite 化、T1-1 事件驱动摄入 + Schema v5、T2-1 Schema v6 去 FTS5/jieba 结构化翻阅、T2-2/T2-3/T3-1–T3-7 Schema v7 画像/书本提示词反哺/压缩任务/删除清理/改名、T4-1 harness 等待事件化、T4-2 文档重写、T3-8 mimo-only 校准（DEC-030）、T3-8 收口 Schema v8 独立记忆点 + 反哺去时间门槛 + 提示词 v0.5 + 管理员 15 工具白名单（DEC-031）；详见 [memory-sqlite-migration.md](memory-sqlite-migration.md) §10–§14、决策 [DEC-027](project/decisions.json)/DEC-028/DEC-029/DEC-030/DEC-031、[设计报告-v1.md](设计报告-v1.md) §7；AI 编码审查整改（surface 折叠单一实现、仓储协议直调、测试替身出生产包、宽泛捕获收窄、魔数登记、测试去盲睡/去宽断言）见 [ai-coding-review.md](ai-coding-review.md) §2.7 与 DEC-032；暂缓项施工（抽取事务拆编排器、create_novel_domain/register_*_tools/create_app 拆构建与注册函数、工具助手合并、JSON 解析统一、B 提示词档 1 去重升 v0.6）见 §2.8、[ai-coding-remediation-plan.md](ai-coding-remediation-plan.md) §9 与 DEC-033；剩余候选清零（`_admin_call`、worker 报告直读、渲染预算合并、去盲睡）与 61 处 `except …: pass` 审计（43 处补日志、18 处受控惯用法登记）见 [ai-coding-review.md](ai-coding-review.md) §2.9 与 DEC-034。全仓 ≥120 行函数清零（43→0，最长 119 行）见 [ai-coding-review.md](ai-coding-review.md) §2.10 与 DEC-035。真模型已于 2026-12-30 以 mimo-v2.6-flash 重跑 r3（v0.6/Schema v8）通过，详见 [设计报告-v1.md](设计报告-v1.md) §7 末行与仓库外 `bookfriend-calib-t38/r3`；前端本轮未改动、未复跑；提示词档 2 未做；工作树未提交。
 
@@ -23,7 +23,7 @@
 
 ## 2. 测试地图
 
-### Python（`tests/`，58 文件 = 36 常规 + 22 独立验收；987 用例）
+### Python（`tests/`，65 文件 = 38 常规 + 27 独立验收；959 用例）
 
 - **独立验收层 `tests/acceptance/`（22 文件 / 775 用例）**：
   - 记忆（SQLite Schema v8，独立记忆点 + 结构化翻阅）：`test_memory_p11_foundation_contracts.py`（常量/配置/异常/InMemory 仓储/对账）、`test_memory_p12_wiki_contracts.py`（WikiStore 与事务）、`test_memory_p13_extract_worker_contracts.py`（校验器/提示词/extractor/worker）、`test_memory_p14_retrieval_contracts.py`（结构化翻阅契约 ConversationRecallEngine/WikiBrowseEngine，按 InMemory 与 SQLite 双实现参数化）、`test_memory_p15_surface_contracts.py`（工具/目录/HTTP/装配）、`test_memory_sqlite_contracts.py`（SQLite schema/约束/FK/事务/显式保护/复习候选）。
@@ -32,7 +32,7 @@
 - **常规层**：架构边界（`test_architecture_boundaries.py`：依赖方向、`shared_contracts` 纯 stdlib 叶子、PEP 562 懒加载子进程断言等）、harness 边界、standards/config、事件修复、读模型、压缩不变量、agent 生命周期、工具审批/预算、LLM 恢复与适配器、本地 HTTP/SSE/安全/会话生命周期、备份/artifacts、书友域导入/规则/搜索缓存/跨进程锁/CLI/API/评测/验收、`test_memory_runtime_regressions.py` 等。
 - **SQLite 集成/契约层**（`tests/acceptance/test_memory_sqlite_contracts.py` + `test_memory_production_path_contracts.py` + `test_memory_event_driven_ingest_contracts.py`）：schema v5 七表+两 FTS 虚表、v4→v5 迁移、CHECK/FK 约束、`schema_version` 守卫、事务回滚、游标幂等/偏移增量/截断回退、事件驱动 worker/lifecycle 监听、默认 SQLite 冷却存储与端到端阈值抽取、抽取原子性、explicit 保护、管理员 7 操作、复习候选窗口、FTS 同步。
 
-### 前端 Vitest（`frontend/tests/`，35 文件 / 181 用例）
+### 前端 Vitest（`frontend/tests/`，36 文件 / 187 用例）
 
 - API/纯逻辑：`api/{client,novel,sessionList}`、`lib/{citations,errorGuidance,helpers,sessionExport,sessionState,stream,threadPagingReducer,threadReducer}`。
 - 通用组件/壳/交互：`components/{Markdown,ToolViews}`、`features/{AppFlows,Composer,ContextUsage,DegradationVisibility,Inspector,ModelSelect,Sidebar,Thread,ThreadPaging,ThreadConnection,ToolCard,Topbar,useStickToBottom,WorkspaceExport}`。

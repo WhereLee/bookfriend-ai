@@ -1679,6 +1679,31 @@
         "tests/acceptance/test_memory_p13_extract_worker_contracts.py",
         "tests/acceptance/test_eval_case_contracts.py"
       ]
+    },
+    {
+      "id": "MCP-READONLY-SERVER-V1",
+      "title": "只读 MCP stdio server：8 个只读工具、只读记忆基类、协议与错误映射",
+      "owner": "外层适配器/MCP",
+      "doc": "docs/mcp-server.md",
+      "heading": "2. 协议与工具契约",
+      "tags": [
+        "mcp",
+        "agent",
+        "tool-use",
+        "readonly",
+        "stdio",
+        "jsonrpc",
+        "adapter"
+      ],
+      "code": [
+        "src/bookfriend/mcp_server.py",
+        "src/bookfriend/novel_app/memory/read_service.py",
+        "src/bookfriend/novel_app/memory/facade.py",
+        "pyproject.toml"
+      ],
+      "tests": [
+        "tests/test_mcp_server_contracts.py"
+      ]
     }
   ]
 }
