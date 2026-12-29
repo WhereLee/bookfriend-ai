@@ -58,7 +58,7 @@ from bookfriend.local.server import LocalServer, create_app
 from bookfriend.novel_app.feature import build_novel_feature
 from bookfriend.novel_app.memory.repo import MemoryPageNotFoundError, WikiPage
 from bookfriend.novel_app.memory.review import ReviewReport
-from bookfriend.novel_app.memory.wiki_search import WikiSearchOutcome
+from bookfriend.novel_app.memory.wiki_search import WikiBrowseOutcome
 from types import SimpleNamespace
 
 PROVIDER = "fixture"
@@ -330,7 +330,16 @@ class _FakeMemoryService:
         self._record_history(reverted)
         return reverted
 
-    def search_wiki(self, *, query, current_book_id, scope="context", limit=5):
+    def search_wiki(
+        self,
+        *,
+        current_book_id,
+        scope="context",
+        status="active",
+        cursor=None,
+        limit=5,
+    ):
+        del cursor
         hits = [
             {
                 "pageId": "mem_fixture_001",
@@ -338,9 +347,10 @@ class _FakeMemoryService:
                 "bookId": current_book_id or "book-fixture",
                 "title": "对郭靖的看法",
                 "summary": "从太木转向最早想明白侠",
-                "snippet": "郭靖不是不聪明，而是不肯用聪明绕开该不该负人。",
                 "updatedAtMs": 1700000000000,
                 "importance": 4,
+                "status": "active",
+                "version": 3,
             },
             {
                 "pageId": "mem_fixture_user",
@@ -348,12 +358,20 @@ class _FakeMemoryService:
                 "bookId": None,
                 "title": "阅读偏好",
                 "summary": "人物动机自洽",
-                "snippet": "读武侠最看重人物前后自洽。",
                 "updatedAtMs": 1700000001000,
                 "importance": 5,
+                "status": "active",
+                "version": 1,
             },
         ]
-        return WikiSearchOutcome(hits=hits[:limit])
+        if scope == "user":
+            hits = [hit for hit in hits if hit["scope"] == "user"]
+        hits = [hit for hit in hits if hit["status"] == status]
+        return WikiBrowseOutcome(
+            hits=hits[:limit],
+            total=len(hits),
+            next_cursor=None,
+        )
 
     def explicit_save(
         self,
@@ -549,7 +567,11 @@ class FixtureAdapter(LlmAdapter):
         if WIKI_SEARCH_TRIGGER in text:
             call_id = f"call-{uuid.uuid4().hex[:10]}"
             yield BlockStart(index=0, block_type="tool-call")
-            for chunk in ('{"que', 'ry":"郭靖', ' 侠"}'):
+            for chunk in (
+                '{"scop',
+                'e":"context","status":"active"',
+                ',"limit":5}',
+            ):
                 time.sleep(0.35)
                 yield ToolCallDelta(
                     index=0,
@@ -562,7 +584,7 @@ class FixtureAdapter(LlmAdapter):
                 block=ToolCallBlock(
                     id=call_id,
                     name="search_wiki",
-                    arguments='{"query":"郭靖 侠"}',
+                    arguments='{"scope":"context","status":"active","limit":5}',
                 ),
             )
             yield FinishChunk(ToolCalls())

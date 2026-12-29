@@ -14,7 +14,7 @@ async function expandCard(card: Locator): Promise<Locator> {
 }
 
 test.describe("记忆工具界面", () => {
-  test("search_wiki 准备态中文标题、只读免审批、结果卡与记忆文本渲染", async ({
+  test("search_wiki 准备态中文标题、只读免审批、结构化浏览结果卡与记忆文本渲染", async ({
     page,
     request,
   }) => {
@@ -34,12 +34,12 @@ test.describe("记忆工具界面", () => {
     const card = page.locator(".tool-card").last();
     await expect(card).toBeVisible({ timeout: 15_000 });
     await expandCard(card);
-    await expect(card).toContainText("检索长期记忆");
-    await expect(card).toContainText("当前书及跨书通用记忆页中检索");
+    await expect(card).toContainText("浏览记忆页");
+    await expect(card).toContainText("按结构化条件列出记忆页（status=active）");
+    await expect(card).toContainText("本页 2 条 / 共 2 条");
     await expect(card).toContainText("mem_fixture_001");
     await expect(card).toContainText("对郭靖的看法");
     await expect(card).toContainText("跨书通用");
-    await expect(card).toContainText("向量命中 2 / 关键词命中 1");
 
     await waitForIdle(page);
     await expect(page.locator("article.message.assistant:not(.streaming)").last()).toContainText(
