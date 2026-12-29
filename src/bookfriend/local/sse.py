@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import logging
 import queue
 import threading
 from typing import Any, Callable
+
+log = logging.getLogger(__name__)
 
 
 class SubscriptionBuffer:
@@ -22,8 +25,10 @@ class SubscriptionBuffer:
         if wake is not None:
             try:
                 wake()
-            except Exception:
-                pass
+            except Exception as exc:
+                log.warning(
+                    "sse wake callback failed: %s", type(exc).__name__, exc_info=True
+                )
 
     def put_nowait(self, item: dict[str, Any]) -> None:
         self._queue.put_nowait(item)

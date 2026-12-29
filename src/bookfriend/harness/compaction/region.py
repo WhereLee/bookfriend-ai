@@ -424,82 +424,23 @@ def compact_region(
 
     closed = False
     try:
-        input_messages = tuple(
-            entry.message
-            for entry in range_.entries
-            if isinstance(entry.message, dict)
+        output, blocks, framed = _summarize_region(
+            session, range_, summarize, evidence_budget_chars
         )
-        header = _latest_header(session)
-        input_ = SummaryInput(
-            messages=input_messages,
-            tools=tuple(header.get("tools") or ()) if header else (),
-        )
-        output = summarize(input_)
-        blocks = tuple(output.blocks)
-        framed = frame_summary(blocks)
-        framed_tokens = estimate_message(
-            {"role": "user", "content": list(framed)}
-        )
-        fitted = _with_tool_evidence(
-            blocks,
-            range_.entries,
-            range_.shadowed_token_count,
-            evidence_budgets(evidence_budget_chars)
-            if evidence_budget_chars is not None
-            else (),
-        )
-        if fitted is not None:
-            blocks, framed = fitted
-            framed_tokens = estimate_message(
-                {"role": "user", "content": list(framed)}
-            )
-        if framed_tokens >= range_.shadowed_token_count:
-            raise CompactionError(
-                "summary is not smaller than the shadowed span", code="summary"
-            )
         _stability_check(
             session,
             range_,
             stability=stability,
             prepared_surface=prepared_surface,
         )
-        summary_event = session.append(
-            "compaction/summary",
-            compaction_summary_data(
-                compaction_id,
-                summary=list(blocks),
-                shadowed_range=(range_.start_seq, range_.end_seq),
-                shadowed_seqs=list(range_.shadowed_seqs),
-                shadowed_token_count=range_.shadowed_token_count,
-                provider=output.provider,
-                model=output.model,
-                max_tokens=output.max_tokens,
-                usage=output.usage,
-                usage_estimated=output.usage_estimated,
-                raw_output=(
-                    list(output.raw_output)
-                    if output.raw_output is not None
-                    else None
-                ),
-                llm_stream_call=output.llm_stream_call,
-            ),
-        )
-        sources = tuple(
-            dict.fromkeys(
-                (range_.start_seq, summary_event.seq, *range_.shadowed_seqs)
-            )
-        )
-        message_event = session.append(
-            "user/message",
-            compaction_checkpoint_data(framed, compaction_id),
-            surface_op=SurfaceOp(
-                "replace", range_.start_seq, range_.end_seq
-            ),
-            source_event_seqs=sources,
-        )
-        end_event = session.append(
-            "compaction/end",
-            compaction_end_data(compaction_id, owner),
+        summary_seq, message_seq, end_seq = _commit_compaction_events(
+            session,
+            compaction_id=compaction_id,
+            owner=owner,
+            range_=range_,
+            blocks=blocks,
+            framed=framed,
+            output=output,
         )
         closed = True
         if flush is not None:
@@ -512,9 +453,9 @@ def compact_region(
                 ) from error
         return CompactionResult(
             compaction_id=compaction_id,
-            start_seq=message_event.seq,
-            summary_seq=summary_event.seq,
-            end_seq=end_event.seq,
+            start_seq=message_seq,
+            summary_seq=summary_seq,
+            end_seq=end_seq,
             summary=framed,
             shadowed_range=(range_.start_seq, range_.end_seq),
             shadowed_seqs=range_.shadowed_seqs,
@@ -536,6 +477,99 @@ def compact_region(
         raise ManualCompactionError(str(error), code=code) from error
     finally:
         _clear_active_compaction(session, compaction_id)
+
+
+def _summarize_region(
+    session: Session,
+    range_: SelectedRange,
+    summarize: Callable[[SummaryInput], SummaryOutput],
+    evidence_budget_chars: int | None,
+) -> tuple[SummaryOutput, tuple[Any, ...], tuple[Any, ...]]:
+    input_messages = tuple(
+        entry.message
+        for entry in range_.entries
+        if isinstance(entry.message, dict)
+    )
+    header = _latest_header(session)
+    input_ = SummaryInput(
+        messages=input_messages,
+        tools=tuple(header.get("tools") or ()) if header else (),
+    )
+    output = summarize(input_)
+    blocks = tuple(output.blocks)
+    framed = frame_summary(blocks)
+    framed_tokens = estimate_message(
+        {"role": "user", "content": list(framed)}
+    )
+    fitted = _with_tool_evidence(
+        blocks,
+        range_.entries,
+        range_.shadowed_token_count,
+        evidence_budgets(evidence_budget_chars)
+        if evidence_budget_chars is not None
+        else (),
+    )
+    if fitted is not None:
+        blocks, framed = fitted
+        framed_tokens = estimate_message(
+            {"role": "user", "content": list(framed)}
+        )
+    if framed_tokens >= range_.shadowed_token_count:
+        raise CompactionError(
+            "summary is not smaller than the shadowed span", code="summary"
+        )
+    return output, blocks, framed
+
+
+def _commit_compaction_events(
+    session: Session,
+    *,
+    compaction_id: str,
+    owner: int | None,
+    range_: SelectedRange,
+    blocks: tuple[Any, ...],
+    framed: tuple[Any, ...],
+    output: SummaryOutput,
+) -> tuple[int, int, int]:
+    summary_event = session.append(
+        "compaction/summary",
+        compaction_summary_data(
+            compaction_id,
+            summary=list(blocks),
+            shadowed_range=(range_.start_seq, range_.end_seq),
+            shadowed_seqs=list(range_.shadowed_seqs),
+            shadowed_token_count=range_.shadowed_token_count,
+            provider=output.provider,
+            model=output.model,
+            max_tokens=output.max_tokens,
+            usage=output.usage,
+            usage_estimated=output.usage_estimated,
+            raw_output=(
+                list(output.raw_output)
+                if output.raw_output is not None
+                else None
+            ),
+            llm_stream_call=output.llm_stream_call,
+        ),
+    )
+    sources = tuple(
+        dict.fromkeys(
+            (range_.start_seq, summary_event.seq, *range_.shadowed_seqs)
+        )
+    )
+    message_event = session.append(
+        "user/message",
+        compaction_checkpoint_data(framed, compaction_id),
+        surface_op=SurfaceOp(
+            "replace", range_.start_seq, range_.end_seq
+        ),
+        source_event_seqs=sources,
+    )
+    end_event = session.append(
+        "compaction/end",
+        compaction_end_data(compaction_id, owner),
+    )
+    return summary_event.seq, message_event.seq, end_event.seq
 
 
 def _latest_header(session: Session) -> dict | None:

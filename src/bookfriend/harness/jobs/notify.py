@@ -31,16 +31,6 @@ def _retain_head(text: str, max_bytes: int) -> str:
     return raw[:end].decode(_BYTES)
 
 
-def _retain_tail(text: str, max_bytes: int) -> str:
-    raw = text.encode(_BYTES)
-    if len(raw) <= max_bytes:
-        return text
-    start = len(raw) - max_bytes
-    while start < len(raw) and (raw[start] & 0xC0) == 0x80:
-        start += 1
-    return raw[start:].decode(_BYTES)
-
-
 def bound_context_summary(summary: str) -> str:
     return (
         summary

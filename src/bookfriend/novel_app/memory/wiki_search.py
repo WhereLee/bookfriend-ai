@@ -1,246 +1,89 @@
-"""第二层 wiki 混合检索：向量 + BM25 + RRF 融合 + 重排（V3 §5.2）。
+"""记忆 wiki 结构化浏览（无 FTS5、无向量、无预标签）。
 
-只检索 `user` + 当前书 `book` 页（起草由仓储 scope 过滤保证，绝不返回他书页）；
-`dormant` 页可被检索（`include_dormant=True`），命中后的唤醒/访问强化由
-`MemoryServiceFacade` 负责。任何参数非法在调用外部依赖前抛 `MemoryInvalidInputError`。
+模型理解问题后按客观条件（scope/status/游标分页）翻阅当前作用域记忆页的
+结构化清单（id/scope/bookId/title/summary/updatedAtMs/importance/status/version），
+自行判断是否调用 read_wiki_page 读正文。命中页的唤醒/访问强化由 facade 负责。
 """
 
 from __future__ import annotations
 
-import math
-import re
-import threading
 from dataclasses import dataclass
 from typing import Any
 
-from rank_bm25 import BM25Okapi
-
 from . import constants
-from .repo import MemoryInvalidInputError, MemoryRepo, WikiPage
-from .retrieval import tokenize_zh
+from .repo import MemoryInvalidInputError
 
-_WHITESPACE_RE = re.compile(r"\s+")
-
-
-def _normalize_whitespace(text: str) -> str:
-    return _WHITESPACE_RE.sub(" ", text).strip()
-
-
-class _PositiveIdfBM25(BM25Okapi):
-    """BM25Okapi 的恒正 idf 变体（与 retrieval.Bm25Index 口径一致）。
-
-    rank_bm25 默认 idf 在 ``df >= N / 2``（单文档语料/查询词覆盖全部文档）时 <= 0，
-    会把真实命中过滤掉；改用 ``log(1 + (N - df + 0.5) / (df + 0.5))`` 保持恒正。
-    """
-
-    def _calc_idf(self, nd: dict[str, int]) -> None:
-        self.idf = {}
-        for word, df in nd.items():
-            self.idf[word] = math.log(
-                1.0 + (self.corpus_size - df + 0.5) / (df + 0.5)
-            )
-        self.average_idf = (
-            sum(self.idf.values()) / len(self.idf) if self.idf else 0.0
-        )
+_SCOPES = ("context", "user")
+_STATUSES = ("active", "dormant")
 
 
 @dataclass(frozen=True)
-class WikiSearchOutcome:
+class WikiBrowseOutcome:
     hits: list[dict[str, Any]]
-    vector_hits: int
-    bm25_hits: int
+    total: int
+    next_cursor: str | None
 
 
-def _page_document(page: WikiPage) -> str:
-    return f"{page.title}\n{page.summary}\n{page.body_markdown}"
+def _parse_cursor(cursor: Any) -> int:
+    if cursor is None:
+        return 0
+    if not isinstance(cursor, str) or not cursor.strip().isdigit():
+        raise MemoryInvalidInputError("cursor 必须是上一页返回的 nextCursor")
+    return int(cursor.strip())
 
 
-class _WikiBm25Cache:
-    """按已过滤页列表的 (page_id, version) 有序签名缓存 BM25 索引。"""
+class WikiBrowseEngine:
+    """wiki 页结构化翻阅引擎（客观条件过滤 + 分页）。"""
 
-    def __init__(self, pages: list[WikiPage]) -> None:
-        self.signature = tuple((page.id, page.version) for page in pages)
-        self.page_ids = [page.id for page in pages]
-        self.bm25: BM25Okapi | None = None
-        if pages:
-            corpus = [
-                tokenize_zh(
-                    f"{page.title} {page.summary} {page.body_markdown}"
-                )
-                for page in pages
-            ]
-            self.bm25 = _PositiveIdfBM25(corpus)
-
-
-class WikiSearchEngine:
-    """wiki 混合检索引擎（向量 HNSW + BM25 → RRF → rerank）。"""
-
-    def __init__(self, repo: MemoryRepo, embedder: Any, reranker: Any) -> None:
+    def __init__(self, repo: Any) -> None:
         self.repo = repo
-        self.embedder = embedder
-        self.reranker = reranker
-        self._lock = threading.Lock()
-        self._bm25_cache: _WikiBm25Cache | None = None
 
-    def search(
+    def browse(
         self,
         *,
-        query: str,
         current_book_id: str | None,
         scope: str = "context",
-        limit: int = constants.WIKI_RAG_FINAL_LIMIT_DEFAULT,
-    ) -> WikiSearchOutcome:
-        if not isinstance(query, str) or not query.strip():
-            raise MemoryInvalidInputError("query 必须是非空字符串")
-        if not isinstance(scope, str) or scope not in ("context", "user"):
+        status: str = "active",
+        cursor: str | None = None,
+        limit: int = constants.RECALL_WIKI_LIMIT_DEFAULT,
+    ) -> WikiBrowseOutcome:
+        if not isinstance(scope, str) or scope not in _SCOPES:
             raise MemoryInvalidInputError("scope 只能是 context 或 user")
+        if not isinstance(status, str) or status not in _STATUSES:
+            raise MemoryInvalidInputError("status 只能是 active 或 dormant")
         if type(limit) is not int or not (
-            1 <= limit <= constants.WIKI_RAG_FINAL_LIMIT_MAX
+            1 <= limit <= constants.RECALL_WIKI_LIMIT_MAX
         ):
             raise MemoryInvalidInputError(
-                f"limit 必须是 1 到 {constants.WIKI_RAG_FINAL_LIMIT_MAX} 之间的整数"
+                f"limit 必须是 1 到 {constants.RECALL_WIKI_LIMIT_MAX} 之间的整数"
             )
-        cleaned_query = query.strip()
-
-        query_vector = self.embedder.encode([cleaned_query])[0]
-        vec_hits = self.repo.search_vector_wiki_pages(
-            query_vector=query_vector,
+        offset = _parse_cursor(cursor)
+        rows, total = self.repo.browse_wiki_pages(
             current_book_id=current_book_id,
             scope=scope,
-            include_dormant=True,
-            limit=constants.WIKI_RAG_VECTOR_TOP_K,
+            status=status,
+            offset=offset,
+            limit=limit,
         )
-        pages = list(
-            self.repo.list_wiki_pages_for_scope(
-                current_book_id=current_book_id,
-                scope=scope,
-                include_dormant=True,
-            )
+        hits = [self._to_hit_dict(page) for page in rows]
+        next_cursor = (
+            str(offset + len(rows)) if offset + len(rows) < total else None
         )
-        bm_hits = self._bm25_search(cleaned_query, pages)
-        vector_hit_count = len(vec_hits)
-        bm25_hit_count = len(bm_hits)
-        if vector_hit_count == 0 and bm25_hit_count == 0:
-            return WikiSearchOutcome(hits=[], vector_hits=0, bm25_hits=0)
-
-        pages_by_id = {page.id: page for page in pages}
-        candidates = self._rrf_candidates(vec_hits, bm_hits, pages_by_id)
-        if not candidates:
-            return WikiSearchOutcome(
-                hits=[],
-                vector_hits=vector_hit_count,
-                bm25_hits=bm25_hit_count,
-            )
-        documents = [_page_document(entry["page"]) for entry in candidates]
-        rerank_scores = self.reranker.score(cleaned_query, documents)
-        if len(rerank_scores) != len(candidates):
-            raise RuntimeError("rerank score count mismatch")
-        ranked = [
-            (float(score), entry)
-            for score, entry in zip(rerank_scores, candidates)
-        ]
-        ranked.sort(
-            key=lambda item: (
-                -item[0],
-                -item[1]["page"].updated_at_ms,
-                item[1]["page"].id,
-            )
-        )
-        hits = [
-            self._to_hit_dict(entry, rerank_score)
-            for rerank_score, entry in ranked[:limit]
-        ]
-        return WikiSearchOutcome(
-            hits=hits,
-            vector_hits=vector_hit_count,
-            bm25_hits=bm25_hit_count,
-        )
-
-    def _bm25_search(
-        self, query: str, pages: list[WikiPage]
-    ) -> list[tuple[str, float]]:
-        if not pages:
-            with self._lock:
-                self._bm25_cache = None
-            return []
-        signature = tuple((page.id, page.version) for page in pages)
-        with self._lock:
-            cache = self._bm25_cache
-            if cache is None or cache.signature != signature:
-                cache = _WikiBm25Cache(pages)
-                self._bm25_cache = cache
-            bm25 = cache.bm25
-            page_ids = list(cache.page_ids)
-        if bm25 is None:
-            return []
-        scores = bm25.get_scores(tokenize_zh(query))
-        scored: list[tuple[str, float]] = []
-        for page_id, raw_score in zip(page_ids, scores):
-            score = float(raw_score)
-            if score <= 0.0:
-                continue
-            scored.append((page_id, score))
-        scored.sort(key=lambda item: (-item[1], item[0]))
-        return scored[: constants.WIKI_RAG_BM25_TOP_K]
+        return WikiBrowseOutcome(hits=hits, total=total, next_cursor=next_cursor)
 
     @staticmethod
-    def _rrf_candidates(
-        vec_hits: list[tuple[WikiPage, float]],
-        bm_hits: list[tuple[str, float]],
-        pages_by_id: dict[str, WikiPage],
-    ) -> list[dict[str, Any]]:
-        rrf_k = constants.WIKI_RAG_RRF_K
-        merged: dict[str, dict[str, Any]] = {}
-        for rank, (page, similarity) in enumerate(vec_hits, start=1):
-            if page.id not in pages_by_id:
-                continue
-            entry = merged.setdefault(
-                page.id,
-                {"page": pages_by_id[page.id], "rrf": 0.0, "similarity": None},
-            )
-            entry["rrf"] += 1.0 / (rrf_k + rank)
-            entry["similarity"] = float(similarity)
-        for rank, (page_id, _score) in enumerate(bm_hits, start=1):
-            if page_id not in pages_by_id:
-                continue
-            entry = merged.setdefault(
-                page_id,
-                {"page": pages_by_id[page_id], "rrf": 0.0, "similarity": None},
-            )
-            entry["rrf"] += 1.0 / (rrf_k + rank)
-        ordered = sorted(
-            merged.values(),
-            key=lambda entry: (-entry["rrf"], entry["page"].id),
-        )
-        return ordered[: constants.WIKI_RAG_RERANK_TOP_N]
-
-    @staticmethod
-    def _to_hit_dict(entry: dict[str, Any], rerank_score: float) -> dict[str, Any]:
-        page: WikiPage = entry["page"]
-        snippet_text = _normalize_whitespace(page.body_markdown)
-        max_chars = constants.WIKI_RAG_SNIPPET_MAX_CHARS
-        if len(snippet_text) > max_chars:
-            snippet = snippet_text[:max_chars] + "…"
-        else:
-            snippet = snippet_text
-        similarity = entry["similarity"]
+    def _to_hit_dict(page: Any) -> dict[str, Any]:
         return {
             "pageId": page.id,
             "scope": page.scope,
             "bookId": page.book_id,
             "title": page.title,
             "summary": page.summary,
-            "snippet": snippet,
             "updatedAtMs": page.updated_at_ms,
             "importance": page.importance,
-            "rerankScore": round(float(rerank_score), 4),
-            "similarity": (
-                None if similarity is None else round(float(similarity), 4)
-            ),
+            "status": page.status,
+            "version": page.version,
         }
 
 
-__all__ = [
-    "WikiSearchEngine",
-    "WikiSearchOutcome",
-]
+__all__ = ["WikiBrowseEngine", "WikiBrowseOutcome"]

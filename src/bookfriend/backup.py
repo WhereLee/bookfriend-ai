@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import argparse
 import hashlib
 import json
@@ -12,6 +13,8 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Sequence
+
+log = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
 MANIFEST_NAME = "manifest.json"
@@ -96,8 +99,10 @@ def export_data(
     finally:
         try:
             temp.unlink(missing_ok=True)
-        except OSError:
-            pass
+        except OSError as exc:
+            log.warning(
+                "backup temp file unlink failed: %s", type(exc).__name__, exc_info=True
+            )
     return {
         "archive": str(target),
         "files": len(entries),
@@ -154,70 +159,8 @@ def restore_data(
     staging = Path(
         tempfile.mkdtemp(prefix=".restore-", dir=str(target_dir.parent))
     )
-    restored: list[str] = []
     try:
-        with zipfile.ZipFile(archive_file, "r") as archive:
-            try:
-                manifest = json.loads(archive.read(MANIFEST_NAME).decode("utf-8"))
-            except KeyError as exc:
-                raise ValueError("archive is missing manifest.json") from exc
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                raise ValueError("archive manifest is corrupt") from exc
-            if not isinstance(manifest, dict) or manifest.get("schemaVersion") != SCHEMA_VERSION:
-                raise ValueError("unsupported archive schema")
-            records = manifest.get("files")
-            if not isinstance(records, list):
-                raise ValueError("archive manifest files must be a list")
-            expected: dict[str, tuple[int, str]] = {}
-            for record in records:
-                if not isinstance(record, dict):
-                    raise ValueError("archive manifest file entry is invalid")
-                relative = _safe_archive_path(record.get("path"))
-                size = record.get("size")
-                digest = record.get("sha256")
-                if (
-                    isinstance(size, bool)
-                    or not isinstance(size, int)
-                    or size < 0
-                    or not isinstance(digest, str)
-                    or len(digest) != 64
-                ):
-                    raise ValueError(f"invalid manifest metadata for {relative!r}")
-                if relative in expected:
-                    raise ValueError(f"duplicate manifest path: {relative!r}")
-                expected[relative] = (size, digest)
-            infos = archive.infolist()
-            names: set[str] = set()
-            for info in infos:
-                if info.is_dir():
-                    continue
-                name = info.filename
-                if name == MANIFEST_NAME:
-                    continue
-                _safe_archive_path(name)
-                if name not in expected:
-                    raise ValueError(f"archive contains unlisted file: {name!r}")
-                if stat.S_ISLNK((info.external_attr >> 16) & 0xFFFF):
-                    raise ValueError(f"archive contains symlink: {name!r}")
-                if name in names:
-                    raise ValueError(f"duplicate archive entry: {name!r}")
-                names.add(name)
-            missing = set(expected) - names
-            if missing:
-                raise ValueError(
-                    "archive is missing files listed in manifest: "
-                    + ", ".join(sorted(missing))
-                )
-            for relative in sorted(expected):
-                size, expected_digest = expected[relative]
-                data = archive.read(relative)
-                digest = hashlib.sha256(data).hexdigest()
-                if len(data) != size or digest != expected_digest:
-                    raise ValueError(f"checksum mismatch for {relative!r}")
-                destination = staging / relative
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                destination.write_bytes(data)
-                restored.append(relative)
+        restored = _extract_archive(archive_file, staging)
         if target_dir.exists():
             for child in target_dir.iterdir():
                 if child.is_file() or child.is_symlink():
@@ -231,14 +174,85 @@ def restore_data(
         if backup_dir is not None and not target_dir.exists():
             try:
                 backup_dir.rename(target_dir)
-            except OSError:
-                pass
+            except OSError as exc:
+                log.warning(
+                    "backup restore rollback rename failed: %s",
+                    type(exc).__name__,
+                    exc_info=True,
+                )
         raise
     return {
         "target": str(target_dir),
         "files": len(restored),
         "backup": str(backup_dir) if backup_dir is not None else None,
     }
+
+def _extract_archive(archive_file: Path, staging: Path) -> list[str]:
+    restored: list[str] = []
+    with zipfile.ZipFile(archive_file, "r") as archive:
+        try:
+            manifest = json.loads(archive.read(MANIFEST_NAME).decode("utf-8"))
+        except KeyError as exc:
+            raise ValueError("archive is missing manifest.json") from exc
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("archive manifest is corrupt") from exc
+        if not isinstance(manifest, dict) or manifest.get("schemaVersion") != SCHEMA_VERSION:
+            raise ValueError("unsupported archive schema")
+        records = manifest.get("files")
+        if not isinstance(records, list):
+            raise ValueError("archive manifest files must be a list")
+        expected: dict[str, tuple[int, str]] = {}
+        for record in records:
+            if not isinstance(record, dict):
+                raise ValueError("archive manifest file entry is invalid")
+            relative = _safe_archive_path(record.get("path"))
+            size = record.get("size")
+            digest = record.get("sha256")
+            if (
+                isinstance(size, bool)
+                or not isinstance(size, int)
+                or size < 0
+                or not isinstance(digest, str)
+                or len(digest) != 64
+            ):
+                raise ValueError(f"invalid manifest metadata for {relative!r}")
+            if relative in expected:
+                raise ValueError(f"duplicate manifest path: {relative!r}")
+            expected[relative] = (size, digest)
+        infos = archive.infolist()
+        names: set[str] = set()
+        for info in infos:
+            if info.is_dir():
+                continue
+            name = info.filename
+            if name == MANIFEST_NAME:
+                continue
+            _safe_archive_path(name)
+            if name not in expected:
+                raise ValueError(f"archive contains unlisted file: {name!r}")
+            if stat.S_ISLNK((info.external_attr >> 16) & 0xFFFF):
+                raise ValueError(f"archive contains symlink: {name!r}")
+            if name in names:
+                raise ValueError(f"duplicate archive entry: {name!r}")
+            names.add(name)
+        missing = set(expected) - names
+        if missing:
+            raise ValueError(
+                "archive is missing files listed in manifest: "
+                + ", ".join(sorted(missing))
+            )
+        for relative in sorted(expected):
+            size, expected_digest = expected[relative]
+            data = archive.read(relative)
+            digest = hashlib.sha256(data).hexdigest()
+            if len(data) != size or digest != expected_digest:
+                raise ValueError(f"checksum mismatch for {relative!r}")
+            destination = staging / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(data)
+            restored.append(relative)
+    return restored
+
 
 
 def build_parser() -> argparse.ArgumentParser:

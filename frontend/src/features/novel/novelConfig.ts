@@ -13,6 +13,7 @@ export const NOVEL_TOOL_LABELS: Readonly<Record<string, string>> = {
   save_memory: "正在准备保存长期记忆",
   search_conversation: "正在准备检索历史对话",
   search_wiki: "正在准备检索长期记忆",
+  search_memory_points: "正在准备翻阅记忆点",
 };
 
 export function novelWelcomeDescription(bookTitle: string): string {

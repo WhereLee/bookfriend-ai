@@ -6,7 +6,7 @@ import logging
 import random as random_module
 import uuid
 from dataclasses import dataclass, field
-from typing import Callable, Generator, Iterator
+from typing import Any, Callable, Generator, Iterator
 
 from .attempts import (
     AbortedOutcome,
@@ -240,8 +240,8 @@ class RetryExecutor:
                 if callable(close):
                     try:
                         close()
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        log.warning("retry attempt stream close failed: %s", type(exc).__name__, exc_info=True)
             if outcome is None:
                 return
             if isinstance(outcome, SuccessOutcome | AbortedOutcome):
@@ -252,34 +252,16 @@ class RetryExecutor:
                 return
             if cancel.cancelled:
                 return
-            if content_seen:
-                log.warning(
-                    "LLM stream failed after content provider=%s model=%s code=%s status=%s request_id=%s retry=%s: %s",
-                    provider, model, failure.code, failure.status,
-                    failure.request_id, current.retry, failure.message[:300],
-                )
+            effective_max = self._retry_allowance(
+                policy,
+                current,
+                failure,
+                content_seen=content_seen,
+                provider=provider,
+                model=model,
+            )
+            if effective_max is None:
                 return
-            effective_max = policy.max_retries
-            if policy.mode == "normal":
-                if failure.code not in policy.retryable_codes:
-                    log.warning(
-                        "LLM call failed provider=%s model=%s code=%s status=%s request_id=%s retry=%s: %s",
-                        provider, model, failure.code, failure.status,
-                        failure.request_id, current.retry, failure.message[:300],
-                    )
-                    return
-                if failure.code == TIMEOUT:
-                    effective_max = min(
-                        policy.max_retries, policy.timeout_max_retries
-                    )
-                if current.retry >= effective_max:
-                    log.warning(
-                        "LLM retries exhausted provider=%s model=%s code=%s status=%s request_id=%s retry=%s/%s: %s",
-                        provider, model, failure.code, failure.status,
-                        failure.request_id, current.retry, effective_max,
-                        failure.message[:300],
-                    )
-                    return
             retry = current.retry + 1
             retry_id = current.retry_id or uuid.uuid4().hex
             delay_ms = self._delay_ms(policy, failure, retry, random)
@@ -316,6 +298,46 @@ class RetryExecutor:
                 on_started(started)
             yield started
             current = RetryState(retry=retry, retry_id=retry_id)
+
+    def _retry_allowance(
+        self,
+        policy: RetryPolicy,
+        current: RetryState,
+        failure: Any,
+        *,
+        content_seen: bool,
+        provider: str,
+        model: str,
+    ) -> int | None:
+        if content_seen:
+            log.warning(
+                "LLM stream failed after content provider=%s model=%s code=%s status=%s request_id=%s retry=%s: %s",
+                provider, model, failure.code, failure.status,
+                failure.request_id, current.retry, failure.message[:300],
+            )
+            return
+        effective_max = policy.max_retries
+        if policy.mode == "normal":
+            if failure.code not in policy.retryable_codes:
+                log.warning(
+                    "LLM call failed provider=%s model=%s code=%s status=%s request_id=%s retry=%s: %s",
+                    provider, model, failure.code, failure.status,
+                    failure.request_id, current.retry, failure.message[:300],
+                )
+                return
+            if failure.code == TIMEOUT:
+                effective_max = min(
+                    policy.max_retries, policy.timeout_max_retries
+                )
+            if current.retry >= effective_max:
+                log.warning(
+                    "LLM retries exhausted provider=%s model=%s code=%s status=%s request_id=%s retry=%s/%s: %s",
+                    provider, model, failure.code, failure.status,
+                    failure.request_id, current.retry, effective_max,
+                    failure.message[:300],
+                )
+                return
+        return effective_max
 
     def _attempt(
         self,
@@ -388,8 +410,8 @@ class RetryExecutor:
             if callable(close):
                 try:
                     close()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log.warning("retry stream close failed: %s", type(exc).__name__, exc_info=True)
 
     @staticmethod
     def _settle_failure(

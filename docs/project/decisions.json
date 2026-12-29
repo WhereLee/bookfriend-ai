@@ -843,7 +843,7 @@
         "src/bookfriend/novel_app/memory/constants.py",
         "src/bookfriend/novel_app/memory/extractor.py",
         "src/bookfriend/novel_app/memory/repo.py",
-        "src/bookfriend/novel_app/memory/pg_repo.py",
+        "src/bookfriend/novel_app/memory/sqlite_repo.py",
         "src/bookfriend/novel_app/memory/retrieval.py"
       ],
       "tests": [
@@ -882,7 +882,7 @@
         "src/bookfriend/novel_app/memory/constants.py",
         "src/bookfriend/novel_app/memory/db.py",
         "src/bookfriend/novel_app/memory/repo.py",
-        "src/bookfriend/novel_app/memory/pg_repo.py",
+        "src/bookfriend/novel_app/memory/sqlite_repo.py",
         "src/bookfriend/novel_app/memory/review.py",
         "src/bookfriend/novel_app/memory/wiki_search.py",
         "src/bookfriend/novel_app/memory/prompts.py",
@@ -937,7 +937,7 @@
         "src/bookfriend/novel_app/memory/constants.py",
         "src/bookfriend/novel_app/memory/db.py",
         "src/bookfriend/novel_app/memory/repo.py",
-        "src/bookfriend/novel_app/memory/pg_repo.py",
+        "src/bookfriend/novel_app/memory/sqlite_repo.py",
         "src/bookfriend/novel_app/memory/lifecycle.py",
         "src/bookfriend/novel_app/memory/ingest.py",
         "src/bookfriend/novel_app/memory/context.py",
@@ -1029,6 +1029,491 @@
         "ports-and-adapters",
         "module-boundaries",
         "memory-admin"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-026",
+      "title": "记忆系统去 PostgreSQL/pgvector/ONNX，迁移到 SQLite + FTS5 关键词检索（Schema v4）",
+      "status": "accepted",
+      "recordedOn": "2026-12-29",
+      "context": "桌面应用面向普通读者：PostgreSQL 服务、pgvector 扩展与本地 ONNX 模型目录带来部署/运维负担。评估认为第三层对话检索的 query 由模型补全为关键词、对象是历史原话、数据量小、且有 wiki 目录与第二层检索兜底，向量语义召回的增量有限；embedding/rerank 模型是本地 ONNX 不产生 API token 成本，改造目标不是省 token 而是去掉重依赖。",
+      "decision": "①存储：单文件 SQLite（<data_dir>/memory.sqlite3，WAL + BEGIN IMMEDIATE + foreign_keys=ON；7 张 memory_* 表 + 2 张 FTS5 虚表，schema_version=4）；新增 sqlite_repo.py / text_index.py，删除 pg_repo.py 与 onnx_models.py；②检索：FTS5 关键词召回（jieba lcut_for_search 预分词，query 去重≤16 词、MATCH 加引号转义），search_conversation 仅 user/reply、search_wiki 覆盖 active/dormant 页；③接口：删除 /api/memory/vectorize、vectorHits/bm25Hits/similarity/rerankScore 与模型状态字段；save_memory content 受 B_BODY_MAX_CHARS 上限；④复习：改为 list_review_candidates（auto+active，COALESCE(last_accessed_at_ms, updated_at_ms) ASC）修复旧窗口只看最新 200 页的缺陷；⑤依赖：移除 psycopg[binary]/onnxruntime/tokenizers/rank_bm25，仅保留 jieba；CI 移除 postgres-integration job。",
+      "consequences": [
+        "记忆启用不再要求 PostgreSQL/pgvector/本地模型；数据备份=复制 data/memory.sqlite3 单文件。",
+        "检索由语义混合召回退化为关键词召回；同名/同义改写查询召回下降，主要由 wiki 目录、第二层检索与模型补全 query 兜底；后续如确需语义可加可选远端 embedding + numpy 余弦。",
+        "tests_pg/ 删除，改由 tests/acceptance/test_memory_sqlite_contracts.py 与重写的 test_memory_p14_retrieval_contracts.py 覆盖。",
+        "旧 PG 记忆数据不自动迁移（可选一次性导出脚本后续单列）。"
+      ],
+      "contracts": [
+        "MEMORY-SQLITE-FTS"
+      ],
+      "code": [
+        "docs/memory-sqlite-migration.md",
+        "src/bookfriend/novel_app/memory/*.py",
+        "src/bookfriend/novel_app/memory_admin/*.py",
+        "src/bookfriend/novel_app/feature.py",
+        "pyproject.toml",
+        ".env.example",
+        ".github/workflows/python-ci.yml",
+        "frontend/e2e/fixture_server.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_sqlite_contracts.py",
+        "tests/acceptance/test_memory_p14_retrieval_contracts.py",
+        "tests/acceptance/test_memory_v3_lifecycle_contracts.py"
+      ],
+      "tags": [
+        "memory",
+        "sqlite",
+        "fts5",
+        "migration",
+        "decision",
+        "记忆"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-027",
+      "title": "记忆摄入改为事件驱动 + 偏移游标（Schema v5），修复默认冷却存储并建立生产路径集成测试",
+      "status": "accepted",
+      "recordedOn": "2026-12-29",
+      "context": "审计发现默认抽取路径的冷却存储仍为 PG SQL（SQLite 下 get/set/clear 全抛 OperationalError），自动/手动抽取默认路径不可用而测试被 InMemory 冷却存储掩盖；同时记忆摄入依赖每 5 秒轮询 reconcile_all 且每次从头 json.loads 全文件扫描，违反“禁止以本地单用户/数据量小/毫秒级为由降级”的工程红线。用户要求：默认生产路径必须真实可用、摄入按标准事件驱动、删除 5 秒轮询与全量重扫。",
+      "decision": "①T0-1：SqliteCooldownStore 使用 ? 参数与 TEXT JSON，损坏 payload 显式抛 MemoryConfigError；MemoryExtractor 默认使用它；worker.status_snapshot 与 /api/memory/status 新增 cooldownError 字段显式暴露冷却读取失败。②T1-1：Schema v5 为 memory_ingest_cursors 增加 byte_offset/turn_counter（v4→v5 事务迁移保留数据）；仓储新增 IngestCursorState/get_ingest_cursor_state/commit_ingest_batch（消息+FTS+游标同事务，总是推进），删除旧 insert_messages_and_advance_cursor；Projector.project_session 按 byte_offset seek 增量读取（turn_index 由持久化 turn_counter 续接；未闭合不落库；截断回退全量重扫保留 last_seq 幂等）；MemoryWorker 删除 5 秒周期轮询，启动一次 reconcile_all catch-up，新增去重队列 notify_session 消费 project_session；MemoryFeatureLifecycle.attach 在 worker.start 前注册 runtime.add_session_event_listener（仅 turn/end），close 注销；删除 MEMORY_INGEST_INTERVAL_S。③新增 tests/acceptance/test_memory_production_path_contracts.py 与 test_memory_event_driven_ingest_contracts.py，先红后绿覆盖默认 SQLite 路径与事件驱动语义。",
+      "consequences": [
+        "自动/手动抽取默认路径恢复可用；冷却状态损坏、读取失败在 /api/memory/status 的 cooldownError 显式可见。",
+        "摄入不再有每 5 秒全量扫描；会话 turn/end 经事件监听入队后增量投影，启动一次 catch-up 兜底崩溃窗口。",
+        "Schema 版本升为 5；旧 v4 库首次打开自动迁移（byte_offset/turn_counter 默认 0，随后首轮按新语义重放并收敛）。",
+        "测试必须覆盖生产默认适配器（真实 SQLite/默认冷却存储），不得只用 InMemory fake 作为默认路径验证。"
+      ],
+      "contracts": [
+        "MEMORY-EVENT-INGEST-V5"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/memory/db.py",
+        "src/bookfriend/novel_app/memory/repo.py",
+        "src/bookfriend/novel_app/memory/sqlite_repo.py",
+        "src/bookfriend/novel_app/memory/ingest.py",
+        "src/bookfriend/novel_app/memory/worker.py",
+        "src/bookfriend/novel_app/memory/lifecycle.py",
+        "src/bookfriend/novel_app/memory/extractor.py",
+        "src/bookfriend/novel_app/memory/facade.py",
+        "src/bookfriend/novel_app/memory/constants.py",
+        "docs/memory-sqlite-migration.md",
+        "docs/设计报告-v1.md"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_production_path_contracts.py",
+        "tests/acceptance/test_memory_event_driven_ingest_contracts.py",
+        "tests/acceptance/test_memory_sqlite_contracts.py",
+        "tests/acceptance/test_memory_p11_foundation_contracts.py",
+        "tests/acceptance/test_memory_p13_extract_worker_contracts.py"
+      ],
+      "tags": [
+        "memory",
+        "ingest",
+        "event-driven",
+        "schema-v5",
+        "cooldown",
+        "decision",
+        "记忆"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-028",
+      "title": "检索路线重定：废止 FTS5 关键词索引与 embedding 方案，采用客观结构化字段 + 模型理解问题",
+      "status": "accepted",
+      "recordedOn": "2026-12-29",
+      "context": "用户审阅设计报告时明确指出：不保留 FTS5 关键词索引，也不恢复 embedding/向量混合检索，更不要预先给对话或记忆打“类型/实体/主题/标签”等语义分类字段（抽取模型分不清、批次间不一致）。用户原意是：对话/记忆按客观结构写入 SQLite，兜底回忆发生在需要时，由模型理解用户问题后到结构化记录中识别对应数据（类似其见过的结构化 JSON 案例）。此前 DEC-026 以“桌面/单用户/数据量小”为由移除了向量混合检索并保留 FTS5 关键词，属用户禁止的降级思路；其存储选择（SQLite 单文件）保留，检索选型被本决策取代。",
+      "decision": "① 不保留 FTS5：Schema v6 迁移删除 memory_conversations_fts / memory_wiki_pages_fts 虚表与写入同步，删除 text_index.py 关键词分词召回，移除 jieba 依赖；② 不引入 embedding/向量检索；③ 不预打语义分类标签，不新增此类字段作为检索前提；④ 写库只存客观结构化字段（id/session_id/seq/book_id/turn_index/role/kind/content/created_at_ms/memory_processed 与 wiki/修订/证据的结构化列与自然语言正文）；⑤ 回忆工具改为结构化翻阅（按 scope/会话/时间/角色/状态/游标等客观条件分页读取，无 query 关键词匹配参数），由模型阅读记录后判断/核对并可迭代，结果带完整溯源字段，空结果/故障显式；⑥ 抽取候选页改由模型基于结构化页面清单自行选择（T2-2），不再用 jieba 词重叠启发式；相关任务 T2-1/T2-2/T3-6 与设计报告 v2.1 §1.4 更新。",
+      "consequences": [
+        "不再存在关键词倒排索引或向量召回；回忆质量取决于模型对问题的理解与对结构化记录原文的阅读判断，以及工具返回结构的清晰度与分页可控性。",
+        "Schema 升至 v6；删除 jieba 依赖与 FTS 相关常量/测试（p14 等重写为结构化翻阅契约），p11/p15/v3/admin 与前端工具标签需同步。",
+        "此前 DEC-026 的检索（FTS5 关键词）部分被取代；SQLite 单文件存储与去 PG/ONNX 的方向保留。",
+        "用户已关闭原 GATE-1（不再讨论关键词 vs embedding 路线）。"
+      ],
+      "contracts": [],
+      "code": [
+        "src/bookfriend/novel_app/memory/db.py",
+        "src/bookfriend/novel_app/memory/sqlite_repo.py",
+        "src/bookfriend/novel_app/memory/repo.py",
+        "src/bookfriend/novel_app/memory/retrieval.py",
+        "src/bookfriend/novel_app/memory/wiki_search.py",
+        "src/bookfriend/novel_app/memory/wiki_store.py",
+        "src/bookfriend/novel_app/memory/tools.py",
+        "src/bookfriend/novel_app/memory/facade.py",
+        "src/bookfriend/novel_app/memory/constants.py",
+        "src/bookfriend/novel_app/policy.py",
+        "src/bookfriend/novel_app/domain.py",
+        "pyproject.toml",
+        "AGENTS.md",
+        "docs/设计报告-v1.md",
+        "docs/memory-sqlite-migration.md"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_p14_retrieval_contracts.py",
+        "tests/acceptance/test_memory_p15_surface_contracts.py",
+        "tests/acceptance/test_memory_sqlite_contracts.py",
+        "tests/acceptance/test_memory_v3_lifecycle_contracts.py"
+      ],
+      "tags": [
+        "memory",
+        "retrieval",
+        "fts5",
+        "embedding",
+        "structured-memory",
+        "decision",
+        "检索",
+        "决策"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-029",
+      "title": "按设计报告 v2 实施 T2-2/T2-3/T3-1–T3-7/T4-1：Schema v7 画像/书本提示词/压缩任务/删除清理/改名与事件等待",
+      "status": "accepted",
+      "recordedOn": "2026-12-29",
+      "context": "用户要求按设计报告任务板一次性完成实现，不再逐项停下询问。设计报告 GATE-2..GATE-6 我已在报告中给出建议方案（SQLite 独立表+修订、条目化画像、单次静态前缀四产物调用、删会话保留被证据引用消息写墓碑、删书事务清理保留 user 记忆、保留阈值兜底、单表确认），按建议默认实施并在本决策记录。",
+      "decision": "采纳建议：①Schema v7 新增 memory_book_prompts/book_prompt_revisions、memory_user_profile_items/revisions/evidence、memory_extract_jobs、memory_deleted_sessions；v4/v5/v6→v7 单事务迁移。②T2-2 候选页由模型基于结构化目录选择（B_PAGE_SELECTION_SYSTEM_PROMPT），未选页不塞正文，explicit 不可选。③T3-3 书本提示词以 prompt_feedback 输出，should_update 默认 false，自动反哺最小间隔 6h，修订+证据，可回退；book-prompt Context 注入书友会话。④T3-4 用户画像四类条目，profile_updates upsert/retire，user-profile Context 注入（20 条/4000 字）。⑤T3-5 compaction/summary|compaction/end 事件→worker.notify_compaction→memory_extract_jobs（去重键 compaction:session:seq）→立即抽取；保留 turn_threshold 与手动兜底；单次调用同时产出 wiki/画像/提示词反哺并在单事务提交（静态 system 前缀）。⑥T3-7 删会话写墓碑+删除未引用消息+保留证据消息隐藏；删书事务清理 book 数据保留 user 页与画像。⑦T3-1/T3-2 书籍元信息 PATCH 与原子写 book.json、会话改名持久化 session-titles.json 与 PATCH。⑧T4-1 移除固定短轮询，等待改为回调/完成事件/通知端口；⑨T4-2 重写记忆设计/编码规范文档并清理 PG/FTS 注释。",
+      "consequences": [
+        "GATE-2..GATE-7 视为按建议决策关闭；GATE-8 维持现红线（wiki 不记原著 canon）。",
+        "Schema 版本提升到 7，旧库首次打开自动迁移；旧测试 schema/常量/提示词版本断言同步更新。",
+        "harness ToolRuntimePolicy 移除 batch_poll_s/body_poll_s；JobOutputSource 新增必填 wait 通知端口；Registry 移除 pump_poll_ms 参数。",
+        "保留阈值兜底与手动 /api/memory/extract，均可按书作用域触发并记录任务。"
+      ],
+      "contracts": [
+        "MEMORY-V7-PIPELINE",
+        "HARNESS-EVENT-WAIT"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/memory/db.py",
+        "src/bookfriend/novel_app/memory/repo.py",
+        "src/bookfriend/novel_app/memory/sqlite_repo.py",
+        "src/bookfriend/novel_app/memory/validation.py",
+        "src/bookfriend/novel_app/memory/prompts.py",
+        "src/bookfriend/novel_app/memory/extractor.py",
+        "src/bookfriend/novel_app/memory/worker.py",
+        "src/bookfriend/novel_app/memory/lifecycle.py",
+        "src/bookfriend/novel_app/memory/context.py",
+        "src/bookfriend/novel_app/memory/facade.py",
+        "src/bookfriend/novel_app/memory/http.py",
+        "src/bookfriend/novel_app/memory/constants.py",
+        "src/bookfriend/novel/store.py",
+        "src/bookfriend/novel/service.py",
+        "src/bookfriend/novel_app/http.py",
+        "src/bookfriend/local/session_titles.py",
+        "src/bookfriend/local/runtime.py",
+        "src/bookfriend/local/runtime_index.py",
+        "src/bookfriend/local/runtime_views.py",
+        "src/bookfriend/local/server.py",
+        "src/bookfriend/harness/llm/transport.py",
+        "src/bookfriend/harness/subagent/runtime.py",
+        "src/bookfriend/harness/tools/pipeline.py",
+        "src/bookfriend/harness/tools/batch.py",
+        "src/bookfriend/harness/jobs/types.py",
+        "src/bookfriend/harness/jobs/pump.py",
+        "src/bookfriend/harness/jobs/registry.py",
+        "src/bookfriend/harness/standards.py",
+        "docs/memory-sqlite-migration.md",
+        "docs/memory-system-design.md",
+        "docs/memory-coding-spec.md"
+      ],
+      "tests": [
+        "tests/acceptance/test_redesign_v3_contracts.py",
+        "tests/acceptance/test_memory_p13_extract_worker_contracts.py",
+        "tests/acceptance/test_memory_p15_surface_contracts.py"
+      ],
+      "tags": [
+        "memory",
+        "schema-v7",
+        "profile",
+        "book-prompt",
+        "compaction",
+        "deletion",
+        "rename",
+        "harness",
+        "decision"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-030",
+      "title": "T3-8 mimo-only 真实校准：B 提示词 v0.4（画像与显式页同步、反哺只写读者侧）",
+      "status": "accepted",
+      "recordedOn": "2026-12-29",
+      "context": "T3-8 真实校准首轮（提示词 v0.3，三个种子回合、4 次自动压缩、4 个压缩抽取任务全 applied）跑通四产物与注入，但发现用户画像漏抽（跨书偏好只落显式 user wiki 页，memory_user_profile_items=0，memory-user-profile 注入从未触发）；书本提示词 v1 把书友尚未获读者表态的评价写成讨论约定并据单轮推断读者习惯；tools.py 残留两处被后文覆盖的旧关键词检索描述常量。",
+      "decision": "将 MEMORY_PROMPT_VERSION 由 memory-b-v0.3 升至 memory-b-v0.4：①B 系统提示 §七新增“跨书偏好必须同步产出画像（显式页不替代画像）”与四类分类落点，明确即使已写入 wiki/显式页也必须 upsert 画像；②§八新增“只写读者侧，不替书友立传 / 不把单次表现写成长期习惯”；③删除 tools.py 死常量；④同步更新 p11/p13/v3 契约断言（先红后绿）与版本相关文档；⑤同场景 r2（全新隔离目录、同样 3 个种子提示词）复跑验证：画像 1 条（communication_style，证据 msg_id=15）并注入回合3，书本提示词 v1 按新边界生成，其余产物与证据对应保持正确。",
+      "consequences": [
+        "B 提示词版本为 memory-b-v0.4；旧版提示词版本断言与文档同步更新。",
+        "真实校准证据在仓库外临时目录 bookfriend-calib-t38/{r0-turn1-only,r1,r2}，不提交密钥与数据。",
+        "遗留：6h 自动反哺最小间隔内的跳过原因只在 ExtractRunReport.prompt_skipped_reason，未持久化到抽取任务；真实使用思考模型无步骤上限时可能出现长工具循环与多次压缩，需在后续观测。"
+      ],
+      "contracts": [
+        "MEMORY-V7-PIPELINE"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/memory/prompts.py",
+        "src/bookfriend/novel_app/memory/constants.py",
+        "src/bookfriend/novel_app/memory/tools.py",
+        "docs/harness-standards.md",
+        "docs/memory-system-design.md"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_p13_extract_worker_contracts.py",
+        "tests/acceptance/test_memory_p11_foundation_contracts.py",
+        "tests/acceptance/test_memory_v3_lifecycle_contracts.py"
+      ],
+      "tags": [
+        "memory",
+        "calibration",
+        "prompt",
+        "profile",
+        "book-prompt",
+        "mimo",
+        "decision"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-031",
+      "title": "Schema v8 独立记忆点与书本提示词反哺去时间门槛（T3-8 收口）",
+      "status": "accepted",
+      "recordedOn": "2026-12-29",
+      "context": "用户指出 6 小时自动反哺间隔是用时间门槛图省事的降级，应由 Agent 判断默认不更新、确有必要才更新；并指出记忆点被折叠进 wiki 页是降级，要求把记忆点做成独立产物且让 Agent 能真正读到。另明确‘查证没有刹车’属通用 harness 运行时能力，不在记忆系统修改范围。",
+      "decision": "①删除 BOOK_PROMPT_AUTO_MIN_INTERVAL_S 与节流逻辑，prompt_feedback 由 B 每次整理判断（默认 false，true 需实质变化）；reason 真假均必填；抽取任务落库并 API 暴露 applied_operations/profile_updates_applied/memory_points_applied/prompt_updated/prompt_decision_reason。②Schema v8 新增 memory_points/memory_point_revisions/memory_point_evidence；B prompt v0.5 输出独立 memory_points（create/update/retire，证据/重要度/去重目录），与 wiki/画像/反哺同事务落库；上下文新增 memory-points（order 24，预算 20/3000 字）并新增 search_memory_points 翻阅工具；复习休眠与删会话/删书清理覆盖记忆点。③管理员白名单扩为 15 工具（13 专属 = wiki 页 7 + 记忆点 6；共享只读 2），前端标签/审批预览与测试同步。④harness 查证刹车不纳入本次记忆系统修改，仅在 verification 记录为观察项。",
+      "consequences": [
+        "MEMORY_SCHEMA_VERSION=8，旧库打开自动迁移；过时的 schema/prompt/tool-count 断言与文档同步更新。",
+        "记忆点独立存储、独立注入、独立翻阅与独立管理；wiki 页仍为专题长文。",
+        "书友会话工具 9 个（4 原著+5 记忆）；管理员白名单 15 个（13 专属+2 共享只读）；B 输出 schema 增加 memory_points 键（缺省按空数组兼容）。",
+        "6 小时自动反哺最小间隔废除；每次抽取的提示词更新决定与原因落库可查。",
+        "查证步骤/回合时长上限属 harness 范围，本次未改。"
+      ],
+      "contracts": [
+        "MEMORY-POINTS-V8",
+        "MEMORY-V7-PIPELINE"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/memory/db.py",
+        "src/bookfriend/novel_app/memory/repo.py",
+        "src/bookfriend/novel_app/memory/sqlite_repo.py",
+        "src/bookfriend/novel_app/memory/validation.py",
+        "src/bookfriend/novel_app/memory/prompts.py",
+        "src/bookfriend/novel_app/memory/extractor.py",
+        "src/bookfriend/novel_app/memory/worker.py",
+        "src/bookfriend/novel_app/memory/point_search.py",
+        "src/bookfriend/novel_app/memory/facade.py",
+        "src/bookfriend/novel_app/memory/context.py",
+        "src/bookfriend/novel_app/memory/tools.py",
+        "src/bookfriend/novel_app/memory/review.py",
+        "src/bookfriend/novel_app/memory/lifecycle.py",
+        "src/bookfriend/novel_app/memory/http.py",
+        "src/bookfriend/novel_app/memory/constants.py",
+        "src/bookfriend/novel_app/memory_admin/tools.py",
+        "src/bookfriend/novel_app/memory_admin/prompts.py",
+        "src/bookfriend/novel_app/memory_admin/ports.py",
+        "src/bookfriend/novel_app/memory_admin/assembly.py",
+        "src/bookfriend/novel_app/shared_contracts.py",
+        "src/bookfriend/novel_app/policy.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_points_and_feedback_contracts.py",
+        "tests/acceptance/test_memory_admin_contracts.py",
+        "tests/acceptance/test_redesign_v3_contracts.py",
+        "tests/acceptance/test_memory_p13_extract_worker_contracts.py",
+        "tests/acceptance/test_memory_p15_surface_contracts.py",
+        "tests/test_novel_reading.py",
+        "frontend/tests/features/MemoryAdminToolLabels.test.tsx",
+        "frontend/tests/features/MemoryAdminApprovalPreview.test.tsx"
+      ],
+      "tags": [
+        "memory",
+        "schema-v8",
+        "memory-points",
+        "prompt-feedback",
+        "admin",
+        "decision"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-032",
+      "title": "AI 编码审查整改：P0 单一 fold 与替身出生产包、P1 收窄宽泛捕获与反射探测、P2 常量与测试整改",
+      "status": "accepted",
+      "recordedOn": "2026-12-29",
+      "context": "docs/ai-coding-review.md 第二部分对全仓 168 个源文件/56,418 行做 AST 规模、近似重复与逐块精读，发现：meter 手抄 surface_fold 折叠逻辑且 fold_surface 无调用方；InMemoryMemoryRepo（约 2,136 行）与 InMemoryCooldownStore 测试替身留在生产包并与 SqliteMemoryRepo 双实现；local/runtime.py 清理路径 21 处 except-pass 与 worker/facade 以 getattr 探测协议方法形成静默降级；extractor/工具层用 except Exception 掩盖编程错误；常量表外散落魔数；两处测试用 pytest.raises(Exception)。",
+      "decision": "①surface 折叠统一为 surface_fold.apply_surface_event（fold.pending_shadows 承载影子价），meter 删除本地副本并复用，新增 tests/test_meter_surface_fold_contracts.py（2 例，先红后绿）。②InMemoryMemoryRepo/InMemoryCooldownStore 迁至 tests/support/{memory_inmemory,memory_doubles}.py，repo.py 只留数据类/异常族/MemoryRepo 协议；新增 tests/acceptance/test_memory_repo_parity_contracts.py 用同一业务场景断言双实现语义快照一致并钉住业务字面量（2 例）。③MemoryRepo 协议补齐 create_extract_job/update_extract_job/cleanup_deleted_session/cleanup_deleted_book；worker 与 facade 改协议直调并删除 getattr/callable 探测与静默回退；清理路径的 pass 改为带上下文 log.warning，_load_session_slot/_slot_pinned 读取或探测失败记录日志；extractor 仅捕获 (MemoryExtractError, LlmError, TimeoutError, OSError)，工具 _call_service 仅捕获 (MemoryServiceError, sqlite3.Error, RuntimeError, ValueError, OSError) 并删除重复分支。④魔数登记进 memory/constants.py（B_LLM_TEMPERATURE/B_CATALOG_LINE_OVERHEAD_CHARS/B_ERROR_SUMMARY_* /WORKER_ERROR_WAIT_S/WORKER_CLOSE_TIMEOUT_S），facade 删除与 ADMIN_PAGE_REVISIONS_LIMIT 重复的 _PAGE_REVISIONS_LIMIT，prompts 去掉硬编码 600 改为引用注入上限名；facade._find_page 改用 repo.admin_get_page（去全表分页扫描）；删除 3 个未引用私有函数；2 处 pytest.raises(Exception) 改具体异常；2 处盲睡负断言改哨兵事件驱动。",
+      "consequences": [
+        "surface 折叠只有一份实现，meter 与 fold_surface 不会再静默分叉；harness/ 仍无注释/docstring。",
+        "生产包含零测试替身；内存与 SQLite 仓储一致性由独立契约测试约束，任何一侧语义漂移会直接失败。",
+        "协议缺方法在开发期即 AttributeError/类型检查暴露，不再静默跳过任务记录或删除清理。",
+        "清理与探测失败的 warning 日志增加，正常路径不触发；MemoryWorker 手动/阈值抽取在 create_extract_job 失败时会冒泡到 _run 的错误处理并写入 lastWorkerError。",
+        "保留项：extractor/worker 中 11 处 getattr(report, ...)/getattr(extractor, ...) 用于读报告可选字段仍保留；memory 与 memory_admin 的 _require_service/_call_service/_call_view 未合并（两份文案与异常集不同）；B_MEMORY_SYSTEM_PROMPT 170 行规则重复本轮未瘦身（需契约测试同步与版本号升级）；2 处 settle-window 盲睡（worker 冷却停止与启动 catch-up 计数）保留。"
+      ],
+      "contracts": [
+        "AI-REVIEW-REMEDIATION-V1"
+      ],
+      "code": [
+        "src/bookfriend/harness/meter/surface_fold.py",
+        "src/bookfriend/harness/meter/meter.py",
+        "src/bookfriend/novel_app/memory/repo.py",
+        "src/bookfriend/novel_app/memory/worker.py",
+        "src/bookfriend/novel_app/memory/extractor.py",
+        "src/bookfriend/novel_app/memory/facade.py",
+        "src/bookfriend/novel_app/memory/tools.py",
+        "src/bookfriend/novel_app/memory_admin/tools.py",
+        "src/bookfriend/novel_app/memory/constants.py",
+        "src/bookfriend/local/runtime.py",
+        "src/bookfriend/harness/meter/__init__.py",
+        "tests/acceptance/test_memory_event_driven_ingest_contracts.py",
+        "tests/acceptance/test_memory_p13_extract_worker_contracts.py",
+        "tests/acceptance/test_redesign_v3_contracts.py",
+        "tests/acceptance/test_memory_points_and_feedback_contracts.py",
+        "tests/support/memory_inmemory.py",
+        "tests/support/memory_doubles.py"
+      ],
+      "tests": [
+        "tests/test_meter_surface_fold_contracts.py",
+        "tests/acceptance/test_memory_repo_parity_contracts.py"
+      ],
+      "tags": [
+        "review",
+        "harness",
+        "memory",
+        "architecture",
+        "remediation"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-033",
+      "title": "暂缓项施工（二）：create_app 同文件拆私有函数、工具助手合并、JSON 解析统一、B 提示词档1去重升 v0.6",
+      "status": "accepted",
+      "recordedOn": "2026-12-29",
+      "context": "用户确认按 docs/ai-coding-remediation-plan.md 执行暂缓项并选定：create_app 同文件拆私有函数（方案 A）、提示词走档 1 结构性去重、B1–B5 全做并含 B6 提示词。",
+      "decision": "①拆分 sqlite_repo.apply_extraction_result 为 5 个私有步骤方法 + 编排器（同事务、同异常文案），新增 2 条跨段回滚护栏测试。②create_novel_domain 拆 4 个工具构建函数；register_job_tools 拆 3 个、register_control_tools 拆 4 个构建/注册函数。③create_app 拆 10 个同文件私有函数，路由顺序/中间件/异常处理器不变。④新增 novel_app/tool_support.py（make_call_view/require_service/call_service，未命中 infra 的异常原样抛出），两处 tools 模块薄委托；validation.parse_json_payload 公开，extractor 选择器复用，空文本与错误文案不变。⑤B_MEMORY_SYSTEM_PROMPT 合并重复条款、字段硬约束改引用第二/四/五节，版本 memory-b-v0.6，同步 3 处测试字面量与 3 处 owner 文档；结果 10,395→9,645 字符，未达 7,500–8,000 预估，接受现状并登记。⑥未做：admin builder 抽 _admin_call、worker 报告字段 getattr 直读、facade 渲染循环合并、2 处 settle 盲睡、harness 大函数；均登记为后续候选。",
+      "consequences": [
+        "生产侧 apply_extraction_result 只剩 SQLite 编排器（约 30 行）+ 5 个职责单一方法；内存参考实现仍在 tests/support 保持独立。",
+        "create_app/domain/jobs/subagent 的公开函数签名、路由集合、错误信封、工具 schema 与文案全部不变，由既有契约测试与全量后端 955 例验证。",
+        "记忆工具与管理工具共享同一服务调用骨架；未登记的异常类型（如 TypeError）不再被伪装为 MEMORY_UNAVAILABLE。",
+        "B 提示词 v0.6：重复规则改为单一出处置信；未重跑真模型校准，提示词行为变化未经真实模型验证。"
+      ],
+      "contracts": [
+        "AI-REVIEW-REMEDIATION-V2"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/memory/sqlite_repo.py",
+        "src/bookfriend/novel_app/domain.py",
+        "src/bookfriend/harness/jobs/controls.py",
+        "src/bookfriend/harness/subagent/control.py",
+        "src/bookfriend/local/server.py",
+        "src/bookfriend/novel_app/tool_support.py",
+        "src/bookfriend/novel_app/memory/tools.py",
+        "src/bookfriend/novel_app/memory_admin/tools.py",
+        "src/bookfriend/novel_app/memory/validation.py",
+        "src/bookfriend/novel_app/memory/extractor.py",
+        "src/bookfriend/novel_app/memory/prompts.py",
+        "src/bookfriend/novel_app/memory/constants.py",
+        "docs/harness-standards.md",
+        "docs/memory-system-design.md",
+        "docs/memory-sqlite-migration.md"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_sqlite_contracts.py",
+        "tests/acceptance/test_memory_p13_extract_worker_contracts.py",
+        "tests/acceptance/test_memory_p11_foundation_contracts.py",
+        "tests/acceptance/test_memory_v3_lifecycle_contracts.py"
+      ],
+      "tags": [
+        "review",
+        "remediation",
+        "memory",
+        "harness",
+        "local",
+        "prompts"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-034",
+      "title": "完成剩余暂缓项并审计全部 except-pass：去反射/去盲睡/补日志；42 个大函数与提示词档 2 仍未做",
+      "status": "accepted",
+      "recordedOn": "2026-12-30",
+      "context": "用户追问“还有没做的？”后对残留逐项核对，随后要求“完全修改完”。本轮处理：admin builder 样板、worker getattr、facade 渲染循环、2 处 settle-window 盲睡、61 处 except-pass 审计；另记录 42 个 ≥120 行函数、提示词档 2/真模型校准、前端复跑、提交仍未完成。",
+      "decision": "①memory_admin/tools.py 新增 _admin_call 统一 13 个 builder 的 14 处服务调用序列。②worker.py 报告字段改 ExtractRunReport 直读并删 11 处 getattr，settings 改必填、_turn_threshold 去 None 分支。③facade 抽 _join_budgeted_lines 合并两份渲染预算循环，文案不变。④两处测试盲睡改确定性等待：哨兵会话 FIFO 与等待 worker._manual_event 清空。⑤except-pass 61 处逐条审计：43 处清理/回滚/通知补 log.warning 或 log.debug（8 个文件新增 logging 日志器），18 处受控惯用法保留并登记清单。⑥不做的部分：42 个 ≥120 行函数（含 B1 拆出的 3 个仍超线方法、novel_app 侧若干与 harness 侧按方案 D 不纳入）、提示词档 2 与真模型校准(v0.6 未重跑)、前端/Playwright、提交。",
+      "consequences": [
+        "生产侧 memory_admin/worker/facade 不再有反射式读取或重复预算循环；worker 缺少 settings 时构造期即 TypeError 而非运行期隐式默认。",
+        "清理/回滚失败由日志可观测，正常路径日志量不增加（多数为异常路径）；18 处保留惯用法含义见 ai-coding-review §2.9。",
+        "两项行为敏感工作仍未完成：B 提示词 v0.6 未经真模型验证；≥120 行函数数量仍为 42。"
+      ],
+      "contracts": [
+        "AI-REVIEW-REMEDIATION-V3"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/memory_admin/tools.py",
+        "src/bookfriend/novel_app/memory/worker.py",
+        "src/bookfriend/novel_app/memory/facade.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_event_driven_ingest_contracts.py",
+        "tests/acceptance/test_memory_p13_extract_worker_contracts.py"
+      ],
+      "tags": [
+        "review",
+        "remediation",
+        "memory",
+        "harness",
+        "local",
+        "logging"
+      ],
+      "supersedes": [],
+      "supersededBy": null
+    },
+    {
+      "id": "DEC-035",
+      "title": "全仓 ≥120 行函数清零（43→0）：等价拆分记忆/书友/本地/harness 函数、不新增注释，事件校验改分发表；提示词档 2/真模型校准/前端/提交仍未做",
+      "status": "accepted",
+      "recordedOn": "2026-12-30",
+      "context": "用户追问“还有没做的？”并明确“做完，认真对待”，要求完成 DEC-034 仍列出的 42 个 ≥120 行函数拆分；拆分前实测 43 个（backup.restore_data 因补日志增至 123 行）。",
+      "decision": "对 43 个 ≥120 行函数逐一做等价拆分：记忆/书友/本地侧拆子方法或模块级助手（sqlite_repo ×4、validation ×2、extractor/ facade/ ingest/ lifecycle/ prompts/ memory_http/ memory_admin ×2/ domain/ novel_http/ eval ×3/ config ×2/ runtime ×2/ backup），harness 侧拆子方法/子生成器/常量（events 改 _EVENT_DATA_VALIDATORS 分发表 + 每事件校验函数，batch/pipeline/adapters ×3/ domain registry/ loop/ subagent runtime ×2/ control/ compaction ×2/ fallback/ retry/ schema/ jobs ×2）；保持公开签名、错误文案与优先级、事件协议、工具 schema 与渲染输出不变，harness 不新增注释/docstring。全仓 ruff、compileall、955 例全量测试通过。",
+      "consequences": [
+        "src/bookfriend 中 ≥120 行函数数量 43 → 0，最长函数 119 行；≥100 行函数 32 个。",
+        "拆分均为等价重构，无公开 API/错误文案/事件协议/工具 schema 变化；项目认知模块数不变。",
+        "未做项如实保留：提示词档 2 与 v0.6 真模型校准（无可用模型额度）、前端/Playwright 未重跑、工作树未提交。"
+      ],
+      "contracts": [
+        "AI-REVIEW-REMEDIATION-V4"
+      ],
+      "code": [
+        "src/bookfriend/harness/session/events.py",
+        "src/bookfriend/harness/tools/batch.py",
+        "src/bookfriend/harness/tools/pipeline.py",
+        "src/bookfriend/novel_app/memory/sqlite_repo.py",
+        "src/bookfriend/novel_app/memory/extractor.py",
+        "src/bookfriend/local/config.py"
+      ],
+      "tests": [
+        "tests/test_harness_fixes.py",
+        "tests/test_agent_lifecycle.py",
+        "tests/test_session_events_repair.py",
+        "tests/test_llm_adapter_contracts.py",
+        "tests/test_compaction_invariants.py"
+      ],
+      "tags": [
+        "review",
+        "remediation",
+        "harness",
+        "memory",
+        "refactor"
       ],
       "supersedes": [],
       "supersededBy": null

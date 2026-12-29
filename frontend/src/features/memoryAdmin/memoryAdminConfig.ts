@@ -4,12 +4,18 @@ export const MEMORY_ADMIN_DOCUMENT_TITLE = "记忆管理员 · 书友";
 
 export const MEMORY_ADMIN_TOOL_LABELS: Readonly<Record<string, string>> = {
   list_memory_pages: "正在准备查看记忆列表",
+  list_memory_points: "正在准备查看记忆点列表",
   read_memory_page: "正在准备读取记忆页",
+  read_memory_point: "正在准备读取记忆点",
   update_memory_page: "正在准备修改记忆页",
   merge_memory_pages: "正在准备合并记忆页",
   retire_memory_page: "正在准备遗忘记忆页",
   restore_memory_page: "正在准备恢复记忆页",
   revert_memory_page: "正在准备回退记忆页",
+  update_memory_point: "正在准备修改记忆点",
+  retire_memory_point: "正在准备遗忘记忆点",
+  restore_memory_point: "正在准备恢复记忆点",
+  revert_memory_point: "正在准备回退记忆点",
   search_conversation: "正在准备检索历史对话",
   search_wiki: "正在准备检索长期记忆",
 };
@@ -20,6 +26,10 @@ export const MEMORY_ADMIN_WRITE_TOOL_TITLES = {
   retire_memory_page: "遗忘记忆页",
   restore_memory_page: "恢复记忆页",
   revert_memory_page: "回退记忆页",
+  update_memory_point: "修改记忆点",
+  retire_memory_point: "遗忘记忆点",
+  restore_memory_point: "恢复记忆点",
+  revert_memory_point: "回退记忆点",
 } as const;
 
 export type MemoryAdminWriteToolName = keyof typeof MEMORY_ADMIN_WRITE_TOOL_TITLES;

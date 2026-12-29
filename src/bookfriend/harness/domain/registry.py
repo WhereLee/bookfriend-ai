@@ -136,6 +136,45 @@ class DomainPackRegistry:
         selected = self._select(only)
 
         base_tools = {tool.name for tool in tools.get_all()}
+        composed, visible, order = self._compose_mount(selected, base_tools)
+        registered_sections, registered_contexts = self._collect_prompt_mount(
+            selected, composed, visible, prompt, order
+        )
+        order_token: object | None = None
+        if order:
+            assert prompt is not None
+            order_token = object()
+            _claim_order(prompt, order_token)
+
+        def release_order() -> None:
+            if order_token is not None and prompt is not None:
+                _release_order(prompt, order_token)
+        disposers = self._mount_composed_items(
+            tools,
+            prompt,
+            visible,
+            composed,
+            registered_sections,
+            registered_contexts,
+            order,
+            release_order,
+        )
+        active = True
+
+        def dispose() -> None:
+            nonlocal active
+            if not active:
+                return
+            active = False
+            for item in reversed(disposers):
+                item()
+            release_order()
+
+        return dispose
+
+    def _compose_mount(
+        self, selected: Sequence[DomainPack], base_tools: set[str]
+    ) -> tuple[dict[str, tuple[str, ToolDefinition]], list[str], tuple[str, ...]]:
         composed: dict[str, tuple[str, ToolDefinition]] = {}
         for pack in selected:
             for tool in pack.tools:
@@ -203,7 +242,16 @@ class DomainPackRegistry:
                 raise DomainCompositionError(
                     "tool_order names unknown tools: " + ", ".join(unknown)
                 )
+        return composed, visible, order
 
+    def _collect_prompt_mount(
+        self,
+        selected: Sequence[DomainPack],
+        composed: dict[str, tuple[str, ToolDefinition]],
+        visible: list[str],
+        prompt: SystemPrompt | None,
+        order: tuple[str, ...],
+    ) -> tuple[list[tuple[PromptSection, str]], list[PromptContext]]:
         registered_sections: list[tuple[PromptSection, str]] = []
         registered_contexts: list[PromptContext] = []
         for pack in selected:
@@ -261,17 +309,19 @@ class DomainPackRegistry:
                         "mounted prompt surface"
                     )
                 context_names.add(context.name)
+        return registered_sections, registered_contexts
 
-        order_token: object | None = None
-        if order:
-            assert prompt is not None
-            order_token = object()
-            _claim_order(prompt, order_token)
-
-        def release_order() -> None:
-            if order_token is not None and prompt is not None:
-                _release_order(prompt, order_token)
-
+    def _mount_composed_items(
+        self,
+        tools: ToolRegistry,
+        prompt: SystemPrompt | None,
+        visible: list[str],
+        composed: dict[str, tuple[str, ToolDefinition]],
+        registered_sections: list[tuple[PromptSection, str]],
+        registered_contexts: list[PromptContext],
+        order: tuple[str, ...],
+        release_order: Callable[[], None],
+    ) -> list[Callable[[], None]]:
         disposers: list[Callable[[], None]] = []
         try:
             for name in visible:
@@ -307,19 +357,6 @@ class DomainPackRegistry:
                 dispose()
             release_order()
             raise
-
-        active = True
-
-        def dispose() -> None:
-            nonlocal active
-            if not active:
-                return
-            active = False
-            for item in reversed(disposers):
-                item()
-            release_order()
-
-        return dispose
-
+        return disposers
 
 __all__ = ["DomainPackRegistry"]

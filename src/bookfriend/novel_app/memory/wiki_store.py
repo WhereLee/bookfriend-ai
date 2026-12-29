@@ -1,18 +1,13 @@
-"""wiki 领域门面：目录渲染、候选页预筛与显式保存（Spec v2 §6.4 / §10.5）。
-
-目录模板严格对齐设计文档 §2.6（6）`A_WIKI_INDEX_SNAPSHOT`：固定首行 + user/book 两组
-（空组整段省略）+ 使用约定（工具名写真实名 read_wiki_page / search_conversation）；
-总字符数不超过 WIKI_INDEX_MAX_CHARS，超限时从尾部减少条目并附省略说明，不截断标签。
-"""
+"""wiki 领域门面：目录渲染、候选页与显式保存（Schema v6：无 FTS/jieba）。"""
 
 from __future__ import annotations
 
 import re
 
-import jieba
-
 from . import constants
 from .repo import MemoryRepo, WikiPage
+
+_WS_RE = re.compile(r"\s+")
 
 _FIRST_LINE = "以下为最新记忆目录；若上下文中存在更早的记忆目录，一律以本份为准。"
 _INTRO_LINE = (
@@ -22,40 +17,24 @@ _INTRO_LINE = (
 _USAGE_LINES: tuple[str, ...] = (
     "使用约定：",
     "1. 需要了解某位读者对某人物/话题的具体看法或过往约定时，调用 read_wiki_page "
-    "传入上面的 page_id 读取正文；目录没列出或条目太多、想按主题找读者偏好或本书观点时"
-    "调用 search_wiki 按主题检索记忆页；需要回忆历史对话原话时调用 search_conversation；"
+    "传入上面的 page_id 读取正文；需要浏览更多记忆页时用 search_wiki 按作用域/状态翻阅，"
+    "按结构化条件分页查看；需要回忆历史对话原话时调用 search_conversation 翻阅结构化对话记录；"
     "未读正文前只把目录摘要作弱参考，不展开编造细节。",
     "2. user 页跨书适用；book 页只对当前这本书适用，不带去套其他书，"
     "也不替代 search_text / read_chapter 对原著事实的查证。",
     "3. 记忆是过往备忘，读者当轮说的话永远优先；读者明确说“记住……”时"
     "请走显式记忆工具 save_memory，不要只口头答应。",
 )
-_WHITESPACE_RE = re.compile(r"\s+")
-_PUNCT_RE = re.compile(r"[\W_]+")
 
 
 def _flatten_text(text: str) -> str:
-    return _WHITESPACE_RE.sub(" ", text).strip()
+    return _WS_RE.sub(" ", text).strip()
 
 
 def _format_item(page: WikiPage) -> str:
     title = _flatten_text(page.title)
     summary = _flatten_text(page.summary)
     return f"- [{page.id}] {title}：{summary}"
-
-
-def _candidate_tokens(text: str) -> set[str]:
-    tokens: set[str] = set()
-    for raw in jieba.lcut(text.lower()):
-        token = raw.strip()
-        if len(token) < 2:
-            continue
-        if token in constants.CANDIDATE_STOPWORDS:
-            continue
-        if _PUNCT_RE.fullmatch(token):
-            continue
-        tokens.add(token)
-    return tokens
 
 
 class WikiStore:
@@ -141,7 +120,7 @@ class WikiStore:
         return "\n".join(lines)
 
     # ------------------------------------------------------------------
-    # 候选页预筛
+    # 抽取候选页（占位：按结构化活跃页更新时间倒序取候选；T2-2 改为模型基于结构化清单选择）
     # ------------------------------------------------------------------
 
     def select_candidate_pages(
@@ -152,6 +131,7 @@ class WikiStore:
         max_pages: int,
         max_total_chars: int,
     ) -> list[WikiPage]:
+        del batch_text
         if max_pages <= 0:
             return []
         pool: list[WikiPage] = list(
@@ -159,26 +139,10 @@ class WikiStore:
         )
         if book_id is not None:
             pool.extend(self._repo.list_active_pages(scope="book", book_id=book_id))
-        if not pool:
-            return []
-        batch_tokens = _candidate_tokens(batch_text)
-        hit_counts: dict[str, int] = {}
-        for page in pool:
-            page_tokens = _candidate_tokens(f"{page.title} {page.summary}")
-            hit_counts[page.id] = len(page_tokens & batch_tokens)
-        positive = [page for page in pool if hit_counts[page.id] > 0]
-        positive.sort(key=lambda p: (-hit_counts[p.id], -p.updated_at_ms, p.id))
-        ordered = list(positive)
-        fill_target = min(max_pages, constants.B_MIN_CANDIDATE_FILL)
-        if len(positive) < fill_target:
-            zero_hit = [page for page in pool if hit_counts[page.id] == 0]
-            zero_hit.sort(key=lambda p: (-p.updated_at_ms, p.id))
-            target_total = len(pool) if len(pool) <= max_pages else max_pages
-            remaining = max(target_total - len(positive), 0)
-            ordered.extend(zero_hit[:remaining])
+        pool.sort(key=lambda page: (-page.updated_at_ms, page.id))
         selected: list[WikiPage] = []
         used_chars = 0
-        for page in ordered:
+        for page in pool:
             if len(selected) >= max_pages:
                 break
             body_chars = len(page.body_markdown)

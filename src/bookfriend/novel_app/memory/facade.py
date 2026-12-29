@@ -1,15 +1,15 @@
 """记忆服务门面（Spec v2 §11.1 / V3 增补 / memory-admin §5.3）。
 
-把记忆仓储、wiki 存储、抽取器、worker、混合检索与投影器聚合为唯一调用门面，
+把记忆仓储、wiki 存储、抽取器、worker、结构化回忆与投影器聚合为唯一调用门面，
 供书友工具、管理员工具与 HTTP 路由共同使用；本模块不负责启动/关闭生命周期，
-也不导入 FastAPI 路由、ONNX 模型加载或 PostgreSQL 连接管理。
+也不导入 FastAPI 路由、SQLite 连接管理或后台线程实现。
 """
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Mapping
-from pathlib import Path
 from typing import Any
 
 from bookfriend.local.errors import LocalError
@@ -29,18 +29,21 @@ from .ingest import ConversationProjector
 from .repo import (
     MemoryConfigError,
     MemoryEvidence,
+    MemoryPoint,
     MemoryInvalidInputError,
     MemoryPageNotFoundError,
+    MemoryPointNotFoundError,
     MemoryRepoConflictError,
     WikiPage,
 )
-from .retrieval import HybridSearchEngine, SearchOutcome
+from .retrieval import ConversationRecallEngine, ConversationRecallOutcome
 from .review import ReviewReport, page_strength
-from .wiki_search import WikiSearchOutcome
+from .point_search import MemoryPointBrowseEngine, MemoryPointBrowseOutcome
+from .wiki_search import WikiBrowseOutcome
 from .wiki_store import WikiStore
 from .worker import MemoryWorker
 
-_PAGE_REVISIONS_LIMIT = 20
+log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # 序列化辅助
@@ -75,10 +78,6 @@ def _cooldown_payload(raw: Any) -> dict[str, Any]:
     last_error = last_error_raw if isinstance(last_error_raw, str) else None
     active = until_ms is not None and int(time.time() * 1000) < until_ms
     return {"active": active, "untilMs": until_ms, "lastError": last_error}
-
-
-def _model_dir_name(path: str) -> str:
-    return Path(path).name
 
 
 # ---------------------------------------------------------------------------
@@ -145,6 +144,27 @@ def _admin_clean_importance(value: Any) -> int:
     return value
 
 
+def _admin_point_accessible(point: Any, bound_book_id: str | None) -> bool:
+    if point.scope == "user":
+        return True
+    return (
+        point.scope == "book"
+        and isinstance(bound_book_id, str)
+        and bool(bound_book_id)
+        and point.book_id == bound_book_id
+    )
+
+
+def _admin_clean_point_id(point_id: Any) -> str:
+    if not isinstance(point_id, str) or not point_id.strip():
+        raise MemoryInvalidInputError("point_id 必须是非空字符串")
+    return point_id.strip()
+
+
+def _admin_point_not_found() -> MemoryPointNotFoundError:
+    return MemoryPointNotFoundError("未找到指定的记忆点，或该点不在当前管理范围")
+
+
 def _admin_page_not_found() -> MemoryPageNotFoundError:
     return MemoryPageNotFoundError("未找到指定的记忆页，或该页已失效")
 
@@ -152,6 +172,137 @@ def _admin_page_not_found() -> MemoryPageNotFoundError:
 # ---------------------------------------------------------------------------
 # 门面
 # ---------------------------------------------------------------------------
+
+
+def _join_budgeted_lines(
+    header: str,
+    entries: list[str],
+    *,
+    max_items: int,
+    max_chars: int,
+    omitted_template: str,
+) -> str:
+    lines = [header]
+    used = len(header)
+    included = 0
+    omitted = 0
+    for line in entries:
+        if included >= max_items:
+            omitted += 1
+            continue
+        if included > 0 and used + len(line) + 1 > max_chars:
+            omitted += 1
+            continue
+        lines.append(line)
+        used += len(line) + 1
+        included += 1
+    if omitted > 0:
+        lines.append(omitted_template.format(omitted=omitted))
+    return "\n".join(lines)
+
+
+def _admin_clean_page_updates(
+    title: str | None,
+    summary: str | None,
+    body_markdown: str | None,
+    importance: int | None,
+) -> tuple[str | None, str | None, str | None, int | None]:
+    cleaned_title = (
+        _admin_clean_text(title, "title", constants.B_TITLE_MAX_CHARS)
+        if title is not None
+        else None
+    )
+    cleaned_summary = (
+        _admin_clean_text(summary, "summary", constants.B_SUMMARY_MAX_CHARS)
+        if summary is not None
+        else None
+    )
+    cleaned_body = (
+        _admin_clean_text(body_markdown, "body_markdown", constants.B_BODY_MAX_CHARS)
+        if body_markdown is not None
+        else None
+    )
+    cleaned_importance = (
+        _admin_clean_importance(importance) if importance is not None else None
+    )
+    return cleaned_title, cleaned_summary, cleaned_body, cleaned_importance
+
+
+def _admin_resolve_target_scope(
+    scope: str | None,
+    book_id: str | None,
+    bound_book_id: str | None,
+) -> tuple[str | None, str | None]:
+    if scope is None:
+        return None, None
+    if not isinstance(scope, str) or scope not in ("user", "book"):
+        raise MemoryInvalidInputError("scope 只能是 user 或 book")
+    if scope == "user":
+        if book_id is not None:
+            raise MemoryInvalidInputError("scope 为 user 时不能指定 book_id")
+        return "user", None
+    if not isinstance(book_id, str) or not book_id.strip():
+        raise MemoryInvalidInputError("scope 为 book 时必须提供非空 book_id")
+    cleaned_target_book = book_id.strip()
+    if (
+        not isinstance(bound_book_id, str)
+        or not bound_book_id
+        or cleaned_target_book != bound_book_id
+    ):
+        raise MemoryInvalidInputError("scope 为 book 时 book_id 必须是当前会话绑定的书")
+    return "book", cleaned_target_book
+
+
+def _admin_clean_page_updates(
+    title: str | None,
+    summary: str | None,
+    body_markdown: str | None,
+    importance: int | None,
+) -> tuple[str | None, str | None, str | None, int | None]:
+    cleaned_title = (
+        _admin_clean_text(title, "title", constants.B_TITLE_MAX_CHARS)
+        if title is not None
+        else None
+    )
+    cleaned_summary = (
+        _admin_clean_text(summary, "summary", constants.B_SUMMARY_MAX_CHARS)
+        if summary is not None
+        else None
+    )
+    cleaned_body = (
+        _admin_clean_text(body_markdown, "body_markdown", constants.B_BODY_MAX_CHARS)
+        if body_markdown is not None
+        else None
+    )
+    cleaned_importance = (
+        _admin_clean_importance(importance) if importance is not None else None
+    )
+    return cleaned_title, cleaned_summary, cleaned_body, cleaned_importance
+
+
+def _admin_resolve_target_scope(
+    scope: str | None,
+    book_id: str | None,
+    bound_book_id: str | None,
+) -> tuple[str | None, str | None]:
+    if scope is None:
+        return None, None
+    if not isinstance(scope, str) or scope not in ("user", "book"):
+        raise MemoryInvalidInputError("scope 只能是 user 或 book")
+    if scope == "user":
+        if book_id is not None:
+            raise MemoryInvalidInputError("scope 为 user 时不能指定 book_id")
+        return "user", None
+    if not isinstance(book_id, str) or not book_id.strip():
+        raise MemoryInvalidInputError("scope 为 book 时必须提供非空 book_id")
+    cleaned_target_book = book_id.strip()
+    if (
+        not isinstance(bound_book_id, str)
+        or not bound_book_id
+        or cleaned_target_book != bound_book_id
+    ):
+        raise MemoryInvalidInputError("scope 为 book 时 book_id 必须是当前会话绑定的书")
+    return "book", cleaned_target_book
 
 
 class MemoryServiceFacade:
@@ -165,12 +316,13 @@ class MemoryServiceFacade:
         wiki_store: WikiStore,
         extractor: MemoryExtractor,
         worker: MemoryWorker,
-        search_engine: HybridSearchEngine,
+        search_engine: ConversationRecallEngine,
         projector: ConversationProjector,
         list_session_ids: Callable[[], list[str]],
         wiki_search_engine: Any = None,
         review_engine: Any = None,
         clock_ms: Callable[[], int] | None = None,
+        book_exists: Callable[[str], bool] | None = None,
     ) -> None:
         self._settings = settings
         self._repo = repo
@@ -183,6 +335,7 @@ class MemoryServiceFacade:
         self._wiki_search_engine = wiki_search_engine
         self._review_engine = review_engine
         self._clock_ms = clock_ms
+        self._book_exists = book_exists
 
     def _now_ms(self) -> int:
         if self._clock_ms is not None:
@@ -283,57 +436,12 @@ class MemoryServiceFacade:
         if scope is None and book_id is not None:
             raise MemoryInvalidInputError("指定 book_id 时必须同时指定 scope")
 
-        cleaned_title = (
-            _admin_clean_text(title, "title", constants.B_TITLE_MAX_CHARS)
-            if title is not None
-            else None
+        cleaned_title, cleaned_summary, cleaned_body, cleaned_importance = (
+            _admin_clean_page_updates(title, summary, body_markdown, importance)
         )
-        cleaned_summary = (
-            _admin_clean_text(summary, "summary", constants.B_SUMMARY_MAX_CHARS)
-            if summary is not None
-            else None
+        target_scope, target_book_id = _admin_resolve_target_scope(
+            scope, book_id, bound_book_id
         )
-        cleaned_body = (
-            _admin_clean_text(
-                body_markdown, "body_markdown", constants.B_BODY_MAX_CHARS
-            )
-            if body_markdown is not None
-            else None
-        )
-        cleaned_importance = (
-            _admin_clean_importance(importance)
-            if importance is not None
-            else None
-        )
-
-        target_scope: str | None = None
-        target_book_id: str | None = None
-        if scope is not None:
-            if not isinstance(scope, str) or scope not in ("user", "book"):
-                raise MemoryInvalidInputError("scope 只能是 user 或 book")
-            if scope == "user":
-                if book_id is not None:
-                    raise MemoryInvalidInputError(
-                        "scope 为 user 时不能指定 book_id"
-                    )
-                target_scope = "user"
-                target_book_id = None
-            else:
-                if not isinstance(book_id, str) or not book_id.strip():
-                    raise MemoryInvalidInputError(
-                        "scope 为 book 时必须提供非空 book_id"
-                    )
-                cleaned_target_book = book_id.strip()
-                if (
-                    not isinstance(bound_book_id, str)
-                    or not bound_book_id
-                    or cleaned_target_book != bound_book_id
-                ):
-                    raise MemoryInvalidInputError(
-                        "scope 为 book 时 book_id 必须是当前会话绑定的书"
-                    )
-                target_scope = "book"
-                target_book_id = cleaned_target_book
 
         current = self._repo.admin_get_page(page_id=cleaned_page_id)
         if not _admin_page_accessible(current, bound_book_id):
@@ -560,6 +668,178 @@ class MemoryServiceFacade:
             now_ms=self._now_ms(),
         )
 
+    # -- 记忆管理员：独立记忆点 -----------------------------------------
+
+    def admin_list_points(
+        self,
+        *,
+        bound_book_id: str | None,
+        scope: str = "context",
+        status: str = "all",
+        limit: int = ADMIN_LIST_PAGES_DEFAULT_LIMIT,
+        offset: int = 0,
+    ) -> tuple[list[MemoryPoint], int]:
+        if not isinstance(scope, str) or scope not in ("context", "user", "book"):
+            raise MemoryInvalidInputError("scope 只能是 context、user 或 book")
+        if not isinstance(status, str) or status not in (
+            "all",
+            "active",
+            "dormant",
+            "retired",
+        ):
+            raise MemoryInvalidInputError(
+                "status 只能是 all、active、dormant 或 retired"
+            )
+        if type(limit) is not int or not (
+            1 <= limit <= ADMIN_LIST_PAGES_MAX_LIMIT
+        ):
+            raise MemoryInvalidInputError(
+                f"limit 必须是 1 到 {ADMIN_LIST_PAGES_MAX_LIMIT} 之间的整数"
+            )
+        if type(offset) is not int or offset < 0:
+            raise MemoryInvalidInputError("offset 必须是非负整数")
+        if scope == "book" and not (
+            isinstance(bound_book_id, str) and bound_book_id.strip()
+        ):
+            raise MemoryInvalidInputError("book 作用域需要会话绑定一本书")
+        status_filter = None if status == "all" else status
+        return self._repo.admin_list_points(
+            bound_book_id=bound_book_id,
+            scope=scope,
+            status=status_filter,
+            limit=limit,
+            offset=offset,
+        )
+
+    def admin_read_point(
+        self, *, bound_book_id: str | None, point_id: str
+    ) -> tuple[MemoryPoint, list[Any], list[Any]]:
+        cleaned = _admin_clean_point_id(point_id)
+        point = self._repo.admin_get_point(point_id=cleaned)
+        if not _admin_point_accessible(point, bound_book_id):
+            raise _admin_point_not_found()
+        evidence = self._repo.list_point_evidence(point_id=point.id)
+        revisions = self._repo.list_recent_point_revisions(
+            point_id=point.id, limit=ADMIN_PAGE_REVISIONS_LIMIT
+        )
+        return point, evidence, revisions
+
+    def admin_update_point(
+        self,
+        *,
+        bound_book_id: str | None,
+        point_id: str,
+        base_version: int,
+        content: str | None = None,
+        importance: int | None = None,
+        reason: str,
+    ) -> MemoryPoint:
+        cleaned_id = _admin_clean_point_id(point_id)
+        _admin_clean_positive_version(base_version, "base_version")
+        cleaned_reason = _admin_clean_reason(reason)
+        if content is None and importance is None:
+            raise MemoryInvalidInputError("没有需要修改的内容")
+        cleaned_content: str | None = None
+        if content is not None:
+            cleaned_content = _admin_clean_text(
+                content, "content", constants.MEMORY_POINT_CONTENT_MAX_CHARS
+            )
+        cleaned_importance = (
+            _admin_clean_importance(importance)
+            if importance is not None
+            else None
+        )
+        current = self._repo.admin_get_point(point_id=cleaned_id)
+        if not _admin_point_accessible(current, bound_book_id):
+            raise _admin_point_not_found()
+        if current.status != "active":
+            raise MemoryRepoConflictError("只有启用状态的记忆点可以修改")
+        final_content = (
+            cleaned_content if cleaned_content is not None else current.content
+        )
+        final_importance = (
+            cleaned_importance if cleaned_importance is not None else current.importance
+        )
+        if (
+            final_content == current.content
+            and final_importance == current.importance
+        ):
+            raise MemoryInvalidInputError("没有需要修改的内容")
+        return self._repo.admin_update_point(
+            point_id=current.id,
+            expected_version=base_version,
+            content=final_content,
+            importance=final_importance,
+            reason=cleaned_reason,
+            now_ms=self._now_ms(),
+        )
+
+    def admin_retire_point(
+        self,
+        *,
+        bound_book_id: str | None,
+        point_id: str,
+        base_version: int,
+        reason: str,
+    ) -> MemoryPoint:
+        cleaned_id = _admin_clean_point_id(point_id)
+        _admin_clean_positive_version(base_version, "base_version")
+        cleaned_reason = _admin_clean_reason(reason)
+        current = self._repo.admin_get_point(point_id=cleaned_id)
+        if not _admin_point_accessible(current, bound_book_id):
+            raise _admin_point_not_found()
+        return self._repo.admin_retire_point(
+            point_id=current.id,
+            expected_version=base_version,
+            reason=cleaned_reason,
+            now_ms=self._now_ms(),
+        )
+
+    def admin_restore_point(
+        self,
+        *,
+        bound_book_id: str | None,
+        point_id: str,
+        base_version: int,
+        reason: str,
+    ) -> MemoryPoint:
+        cleaned_id = _admin_clean_point_id(point_id)
+        _admin_clean_positive_version(base_version, "base_version")
+        cleaned_reason = _admin_clean_reason(reason)
+        current = self._repo.admin_get_point(point_id=cleaned_id)
+        if not _admin_point_accessible(current, bound_book_id):
+            raise _admin_point_not_found()
+        return self._repo.admin_restore_point(
+            point_id=current.id,
+            expected_version=base_version,
+            reason=cleaned_reason,
+            now_ms=self._now_ms(),
+        )
+
+    def admin_revert_point(
+        self,
+        *,
+        bound_book_id: str | None,
+        point_id: str,
+        base_version: int,
+        target_version: int,
+        reason: str,
+    ) -> MemoryPoint:
+        cleaned_id = _admin_clean_point_id(point_id)
+        _admin_clean_positive_version(base_version, "base_version")
+        _admin_clean_positive_version(target_version, "target_version")
+        cleaned_reason = _admin_clean_reason(reason)
+        current = self._repo.admin_get_point(point_id=cleaned_id)
+        if not _admin_point_accessible(current, bound_book_id):
+            raise _admin_point_not_found()
+        return self._repo.admin_revert_point(
+            point_id=current.id,
+            expected_version=base_version,
+            target_version=target_version,
+            reason=cleaned_reason,
+            now_ms=self._now_ms(),
+        )
+
     # -- 第二层 wiki ---------------------------------------------------
 
     def read_page(self, page_id: str, *, current_book_id: str | None) -> WikiPage:
@@ -575,30 +855,26 @@ class MemoryServiceFacade:
     def search_wiki(
         self,
         *,
-        query: str,
         current_book_id: str | None,
         scope: str = "context",
-        limit: int = constants.WIKI_RAG_FINAL_LIMIT_DEFAULT,
-    ) -> WikiSearchOutcome:
+        status: str = "active",
+        cursor: str | None = None,
+        limit: int = constants.RECALL_WIKI_LIMIT_DEFAULT,
+    ) -> WikiBrowseOutcome:
         engine = self._wiki_search_engine
         if engine is None:
-            raise MemoryConfigError("记忆 wiki 检索能力未配置")
-        outcome = engine.search(
-            query=query,
+            raise MemoryConfigError("记忆 wiki 浏览能力未配置")
+        outcome = engine.browse(
             current_book_id=current_book_id,
             scope=scope,
+            status=status,
+            cursor=cursor,
             limit=limit,
         )
         now_ms = self._now_ms()
-        pages = self._repo.list_wiki_pages_for_scope(
-            current_book_id=current_book_id,
-            scope=scope,
-            include_dormant=True,
-        )
-        status_by_id = {page.id: page.status for page in pages}
         for hit in outcome.hits:
             page_id = hit["pageId"]
-            if status_by_id.get(page_id) == "dormant":
+            if hit.get("status") == "dormant":
                 self._repo.revive_page(page_id=page_id, now_ms=now_ms)
             else:
                 self._repo.touch_page_access(page_id=page_id, now_ms=now_ms)
@@ -639,36 +915,49 @@ class MemoryServiceFacade:
     def search_conversation(
         self,
         *,
-        query: str,
         current_book_id: str | None,
         scope: str = "book",
-        limit: int = constants.RAG_FINAL_LIMIT_DEFAULT,
-    ) -> SearchOutcome:
-        return self._search_engine.search(
-            query=query,
+        session_id: str | None = None,
+        role: str | None = None,
+        kind: str | None = None,
+        after_ms: int | None = None,
+        before_ms: int | None = None,
+        cursor: str | None = None,
+        limit: int = constants.RECALL_CONVERSATION_LIMIT_DEFAULT,
+    ) -> ConversationRecallOutcome:
+        return self._search_engine.browse(
             current_book_id=current_book_id,
             scope=scope,
+            session_id=session_id,
+            role=role,
+            kind=kind,
+            after_ms=after_ms,
+            before_ms=before_ms,
+            cursor=cursor,
             limit=limit,
         )
 
     # -- 后台任务触发 --------------------------------------------------
 
     def trigger_extract(self, book_id: str | None = None) -> None:
-        del book_id  # worker 手动抽取覆盖全部待整理书籍
+        cleaned_book_id: str | None = None
+        if book_id is not None:
+            if not isinstance(book_id, str) or not book_id.strip():
+                raise MemoryInvalidInputError("book_id 必须是非空字符串或 null")
+            cleaned_book_id = book_id.strip()
+            if self._book_exists is not None and not self._book_exists(cleaned_book_id):
+                raise LocalError(
+                    f"找不到指定书籍：{cleaned_book_id}",
+                    code="BOOK_NOT_FOUND",
+                )
         self._projector.reconcile_all()
         if self._projector.last_errors():
             raise LocalError(
                 "会话记录读取失败，暂时无法触发记忆整理，请检查会话文件后重试。",
                 code="STATE_READ_FAILED",
             )
-        cooldown_store = getattr(self._extractor, "cooldown_store", None)
-        clear = getattr(cooldown_store, "clear", None)
-        if callable(clear):
-            clear()
-        self._worker.request_manual_extract()
-
-    def trigger_vectorize(self) -> None:
-        self._worker.request_vectorize()
+        self._extractor.cooldown_store.clear()
+        self._worker.request_manual_extract(cleaned_book_id)
 
     def trigger_review(self) -> ReviewReport:
         engine = self._review_engine
@@ -678,13 +967,201 @@ class MemoryServiceFacade:
 
     # -- 可观测读取 ----------------------------------------------------
 
+    # -- 书本提示词 / 用户画像 / 抽取任务 ------------------------------
+
+    def book_prompt_for(self, book_id: str) -> str:
+        prompt = self._repo.get_book_prompt(book_id)
+        return "" if prompt is None else prompt.prompt
+
+    def book_prompt_payload(
+        self, book_id: str, *, include_revisions: bool = True
+    ) -> dict[str, Any]:
+        cleaned = book_id.strip() if isinstance(book_id, str) else ""
+        if not cleaned:
+            raise MemoryInvalidInputError("book_id 必须是非空字符串")
+        prompt = self._repo.get_book_prompt(cleaned)
+        payload: dict[str, Any] = {
+            "bookId": cleaned,
+            "configured": prompt is not None,
+            "prompt": None
+            if prompt is None
+            else {
+                "text": prompt.prompt,
+                "version": prompt.version,
+                "updatedAtMs": prompt.updated_at_ms,
+                "updatedBy": prompt.updated_by,
+                "reason": prompt.reason,
+            },
+            "revisions": [],
+        }
+        if include_revisions:
+            revisions = self._repo.list_book_prompt_revisions(cleaned)
+            payload["revisions"] = [
+                {
+                    "version": rev.version,
+                    "prompt": rev.prompt,
+                    "reason": rev.reason,
+                    "actor": rev.actor,
+                    "createdAtMs": rev.created_at_ms,
+                    "evidenceMessageIds": list(rev.evidence_message_ids),
+                }
+                for rev in revisions
+            ]
+        return payload
+
+    def revert_book_prompt(self, book_id: str, version: int) -> dict[str, Any]:
+        cleaned = book_id.strip() if isinstance(book_id, str) else ""
+        if not cleaned:
+            raise MemoryInvalidInputError("book_id 必须是非空字符串")
+        if type(version) is not int or version <= 0:
+            raise MemoryInvalidInputError("version 必须是正整数")
+        try:
+            self._repo.revert_book_prompt(cleaned, version, now_ms=self._now_ms())
+        except MemoryRepoConflictError as exc:
+            raise MemoryInvalidInputError(str(exc)) from exc
+        return self.book_prompt_payload(cleaned, include_revisions=True)
+
+    def render_user_profile(self) -> str:
+        items = list(self._repo.list_profile_items(status="active"))
+        if not items:
+            return ""
+        labels = {
+            "communication_style": "交流偏好",
+            "reading_taste": "阅读审美",
+            "thinking_habits": "思考习惯",
+            "general_convention": "通用约定",
+        }
+        header = (
+            "以下为关于读者的跨书长期画像（帮助更好地与读者交流；不是原著事实依据）："
+        )
+        entries = [
+            f"- [{labels.get(item.category, item.category)}] {item.content}"
+            f"（重要度 {item.importance}）"
+            for item in items
+        ]
+        return _join_budgeted_lines(
+            header,
+            entries,
+            max_items=constants.PROFILE_INJECT_MAX_ITEMS,
+            max_chars=constants.PROFILE_INJECT_MAX_CHARS,
+            omitted_template="（另有 {omitted} 条画像条目因注入预算上限未展示）",
+        )
+
+    def render_memory_points(self, current_book_id: str | None) -> str:
+        points: list[MemoryPoint] = list(
+            self._repo.list_active_points(scope="user", book_id=None)
+        )
+        if current_book_id is not None:
+            points.extend(
+                self._repo.list_active_points(
+                    scope="book", book_id=current_book_id
+                )
+            )
+        if not points:
+            return ""
+        points.sort(
+            key=lambda point: (-point.importance, -point.updated_at_ms, point.id)
+        )
+        header = (
+            "以下为关于这位读者的长期记忆点（从读者原话中整理，供回忆与讨论参考；"
+            "不是原著事实依据，与读者当轮原话冲突时以当轮为准）："
+        )
+        entries = [
+            f"- [{'跨书通用' if point.scope == 'user' else '本书'}"
+            f"｜重要度 {point.importance}] {point.content}"
+            for point in points
+        ]
+        return _join_budgeted_lines(
+            header,
+            entries,
+            max_items=constants.POINT_INJECT_MAX_ITEMS,
+            max_chars=constants.POINT_INJECT_MAX_CHARS,
+            omitted_template=(
+                "（另有 {omitted} 条记忆点因注入预算上限未展示，"
+                "可调用 search_memory_points 翻阅）"
+            ),
+        )
+
+    def search_memory_points(
+        self,
+        *,
+        current_book_id: str | None,
+        scope: str = "context",
+        status: str = "active",
+        cursor: str | None = None,
+        limit: int = constants.RECALL_POINT_LIMIT_DEFAULT,
+    ) -> MemoryPointBrowseOutcome:
+        engine = MemoryPointBrowseEngine(self._repo)
+        outcome = engine.browse(
+            current_book_id=current_book_id,
+            scope=scope,
+            status=status,
+            cursor=cursor,
+            limit=limit,
+        )
+        now_ms = self._now_ms()
+        for hit in outcome.hits:
+            point_id = hit["pointId"]
+            if hit.get("status") == "dormant":
+                try:
+                    self._repo.revive_point(point_id=point_id, now_ms=now_ms)
+                except MemoryRepoConflictError:
+                    pass
+            else:
+                self._repo.touch_point_access(point_id=point_id, now_ms=now_ms)
+        return outcome
+
+    def profile_items_payload(self) -> dict[str, Any]:
+        items = list(self._repo.list_profile_items(status="active"))
+        return {
+            "items": [
+                {
+                    "id": item.id,
+                    "category": item.category,
+                    "content": item.content,
+                    "importance": item.importance,
+                    "origin": item.origin,
+                    "status": item.status,
+                    "version": item.version,
+                    "updatedAtMs": item.updated_at_ms,
+                }
+                for item in items
+            ],
+            "count": len(items),
+        }
+
+    def extract_jobs_payload(self, *, limit: int = 50) -> dict[str, Any]:
+        jobs = self._repo.list_extract_jobs(limit=limit)
+        return {
+            "jobs": [
+                {
+                    "id": job.id,
+                    "dedupeKey": job.dedupe_key,
+                    "bookId": job.book_id,
+                    "sessionId": job.session_id,
+                    "trigger": job.trigger,
+                    "compactionSeq": job.compaction_seq,
+                    "status": job.status,
+                    "attempts": job.attempts,
+                    "lastError": job.last_error,
+                    "appliedOperations": job.applied_operations,
+                    "profileUpdatesApplied": job.profile_updates_applied,
+                    "memoryPointsApplied": job.memory_points_applied,
+                    "promptUpdated": job.prompt_updated,
+                    "promptDecisionReason": job.prompt_decision_reason,
+                    "createdAtMs": job.created_at_ms,
+                    "updatedAtMs": job.updated_at_ms,
+                }
+                for job in jobs
+            ]
+        }
+
     def status_payload(self) -> dict[str, Any]:
         snapshot = self._worker.status_snapshot()
         stats_raw = self._repo.stats_snapshot()
         stats = {
             "totalConversations": int(stats_raw.get("total_conversations", 0)),
             "unprocessedMessages": int(stats_raw.get("unprocessed_messages", 0)),
-            "unembeddedMessages": int(stats_raw.get("unembedded_messages", 0)),
             "activeWikiPages": int(stats_raw.get("active_wiki_pages", 0)),
             "userWikiPages": int(stats_raw.get("user_wiki_pages", 0)),
             "bookWikiPages": int(stats_raw.get("book_wiki_pages", 0)),
@@ -705,8 +1182,8 @@ class MemoryServiceFacade:
             "ingestErrors": ingest_errors,
             "stats": stats,
             "cooldown": _cooldown_payload(snapshot_cooldown),
-            "lastEmbeddingError": (
-                snapshot.get("lastEmbeddingError")
+            "cooldownError": (
+                snapshot.get("cooldownError")
                 if isinstance(snapshot, Mapping)
                 else None
             ),
@@ -715,8 +1192,6 @@ class MemoryServiceFacade:
                 if isinstance(snapshot, Mapping)
                 else None
             ),
-            "embeddingModel": _model_dir_name(self._settings.embedding_model_dir),
-            "rerankModel": _model_dir_name(self._settings.rerank_model_dir),
         }
 
     def _pending_ingest_sessions(self) -> int:
@@ -749,7 +1224,7 @@ class MemoryServiceFacade:
         now_ms = self._now_ms()
         page = self._find_page(page_id)
         revisions = self._repo.list_recent_revisions(
-            page_id=page.id, limit=_PAGE_REVISIONS_LIMIT
+            page_id=page.id, limit=ADMIN_PAGE_REVISIONS_LIMIT
         )
         evidence = self._repo.list_page_evidence(page_id=page.id)
         payload = _page_summary_payload(page, now_ms)
@@ -780,21 +1255,7 @@ class MemoryServiceFacade:
 
     def _find_page(self, page_id: str) -> WikiPage:
         """HTTP 管理视角按 id 读取任意记忆页（不限定当前书籍、含已废止页）。"""
-        offset = 0
-        page_size = constants.MEMORY_HTTP_LIST_MAX_LIMIT
-        while True:
-            pages, total = self._repo.list_wiki_pages(
-                scope=None, status=None, limit=page_size, offset=offset
-            )
-            for page in pages:
-                if page.id == page_id:
-                    return page
-            if not pages:
-                break
-            offset += len(pages)
-            if offset >= total:
-                break
-        raise MemoryPageNotFoundError("未找到指定的记忆页，或该页已失效")
+        return self._repo.admin_get_page(page_id=page_id)
 
 
 

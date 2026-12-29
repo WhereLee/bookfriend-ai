@@ -42,14 +42,6 @@ _V3_NEW_CONSTANTS: dict[str, Any] = {
     "MEMORY_REVIEW_EXPLICIT_STRENGTH": 1.0,
     "MEMORY_REVIEW_INTERVAL_S": 3600.0,
     "MEMORY_REVIEW_MAX_PAGES_PER_RUN": 200,
-    "WIKI_RAG_VECTOR_TOP_K": 12,
-    "WIKI_RAG_BM25_TOP_K": 12,
-    "WIKI_RAG_RRF_K": 60,
-    "WIKI_RAG_RERANK_TOP_N": 20,
-    "WIKI_RAG_FINAL_LIMIT_DEFAULT": 5,
-    "WIKI_RAG_FINAL_LIMIT_MAX": 10,
-    "WIKI_RAG_SNIPPET_MAX_CHARS": 300,
-    "WIKI_RAG_TOOL_TIMEOUT_S": 30.0,
 }
 
 
@@ -59,7 +51,7 @@ _V3_NEW_CONSTANTS: dict[str, Any] = {
 
 
 def _new_repo():
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     return InMemoryMemoryRepo()
 
@@ -70,7 +62,7 @@ def _enabled_settings():
     return MemorySettings.from_mapping(
         {
             "BOOKFRIEND_MEMORY_ENABLED": "true",
-            "BOOKFRIEND_MEMORY_PG_PASSWORD": "unit-test-placeholder",
+            "BOOKFRIEND_MEMORY_DB_PATH": "/tmp/unit-test-memory.sqlite3",
         }
     )
 
@@ -110,11 +102,13 @@ def _insert_rows(repo, rows, *, book_id: str = "book-A") -> list[Any]:
     assert rows
     session_id = rows[0].session_id
     next_last_seq = max(row.seq for row in rows)
-    inserted = repo.insert_messages_and_advance_cursor(
+    inserted = repo.commit_ingest_batch(
         session_id=session_id,
         book_id=book_id,
         rows=list(rows),
         next_last_seq=next_last_seq,
+        byte_offset=0,
+        turn_counter=0,
         now_ms=1000,
     )
     assert inserted == len(rows)
@@ -398,8 +392,6 @@ def _wiki_hit(
     snippet: str = "读者认为周伯通并不讨喜。",
     updated_at_ms: int = 1700000005000,
     importance: int = 4,
-    rerank_score: float = 0.8765,
-    similarity: float | None = 0.8123,
 ) -> dict[str, Any]:
     return {
         "pageId": page_id,
@@ -410,8 +402,6 @@ def _wiki_hit(
         "snippet": snippet,
         "updatedAtMs": updated_at_ms,
         "importance": importance,
-        "rerankScore": rerank_score,
-        "similarity": similarity,
     }
 
 
@@ -448,22 +438,17 @@ class _SpyReranker:
 
 class _NoCallRepo:
     def __init__(self) -> None:
-        self.search_vector_calls = 0
-        self.list_calls = 0
+        self.search_calls = 0
 
-    def search_vector_wiki_pages(self, **kwargs):
-        self.search_vector_calls += 1
-        raise AssertionError("validation error must not call repo.search_vector_wiki_pages")
-
-    def list_wiki_pages_for_scope(self, **kwargs):
-        self.list_calls += 1
-        raise AssertionError("validation error must not call repo.list_wiki_pages_for_scope")
+    def search_wiki_fts(self, **kwargs):
+        self.search_calls += 1
+        raise AssertionError("validation error must not call repo.search_wiki_fts")
 
 
-def _engine(repo: Any, embedder: Any, reranker: Any):
+def _engine(repo: Any):
     from bookfriend.novel_app.memory.wiki_search import WikiSearchEngine
 
-    return WikiSearchEngine(repo, embedder, reranker)
+    return WikiSearchEngine(repo)
 
 
 def _wait_until(predicate, *, timeout_s: float) -> bool:
@@ -543,16 +528,16 @@ def _assert_error_envelope(
 # ---------------------------------------------------------------------------
 
 
-def test_v3_schema_version_prompt_version_and_twenty_two_new_constants() -> None:
-    """锚点：memory-admin-architecture §3/§7（Schema v3：schema=3、prompt=memory-b-v0.2、22 个新增常量值与类型）。"""
+def test_v3_schema_version_prompt_version_and_fourteen_new_constants() -> None:
+    """锚点：memory-sqlite-migration §2（SQLite schema=5、prompt=memory-b-v0.2、18 个 V3 常量值与类型）。"""
     from bookfriend.novel_app.memory import constants
 
-    assert constants.MEMORY_SCHEMA_VERSION == 3
+    assert constants.MEMORY_SCHEMA_VERSION == 8
     assert type(constants.MEMORY_SCHEMA_VERSION) is int
-    assert constants.MEMORY_PROMPT_VERSION == "memory-b-v0.2"
+    assert constants.MEMORY_PROMPT_VERSION == "memory-b-v0.6"
     assert type(constants.MEMORY_PROMPT_VERSION) is str
 
-    assert len(_V3_NEW_CONSTANTS) == 22
+    assert len(_V3_NEW_CONSTANTS) == 14
     for name, expected in _V3_NEW_CONSTANTS.items():
         assert hasattr(constants, name), f"missing constant {name}"
         actual = getattr(constants, name)
@@ -1114,896 +1099,24 @@ def test_explicit_upsert_and_update_do_not_write_evidence() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_fetch_pending_wiki_embeddings_filters_active_stale_and_orders() -> None:
-    """锚点：V3 §3.2 1（仅 active 且 embedding 为空或版本不符；updated_at DESC,id ASC；limit；文本拼接）。"""
-    repo = _new_repo()
-    old = _create_page(
-        repo, title="旧页", summary="旧摘要", body="旧正文", now_ms=1000
-    )
-    mid = _create_page(
-        repo, title="中页", summary="中摘要", body="中正文", now_ms=2000
-    )
-    new = _create_page(
-        repo, title="新页", summary="新摘要", body="新正文", now_ms=3000
-    )
-    dormant = _create_page(
-        repo, title="休眠页", summary="夏", body="冬", now_ms=4000
-    )
-    repo.mark_page_dormant(
-        page_id=dormant.id, expected_version=1, now_ms=4500, reason="休眠"
-    )
-    retired = _create_page(
-        repo, title="废止页", summary="秋", body="春", now_ms=5000
-    )
-    _apply(
-        repo,
-        [
-            _op(
-                "retire",
-                scope="book",
-                book_id="book-A",
-                target_page_id=retired.id,
-                reason="废止",
-            )
-        ],
-        expected_versions={retired.id: 1},
-        now_ms=5500,
-    )
 
-    pending = repo.fetch_pending_wiki_embeddings(limit=10)
-    assert pending == [
-        (new.id, 1, "新页\n新摘要\n新正文"),
-        (mid.id, 1, "中页\n中摘要\n中正文"),
-        (old.id, 1, "旧页\n旧摘要\n旧正文"),
-    ]
-    assert repo.fetch_pending_wiki_embeddings(limit=2) == pending[:2]
 
-    assert repo.save_wiki_embeddings(
-        items=[(new.id, 1, _vec({0: 1.0}))]
-    ) == 1
-    assert [item[0] for item in repo.fetch_pending_wiki_embeddings(limit=10)] == [
-        mid.id,
-        old.id,
-    ]
 
-    _apply(
-        repo,
-        [
-            _op(
-                "update",
-                scope="book",
-                book_id="book-A",
-                target_page_id=new.id,
-                title="新页二版",
-                summary="新摘要二版",
-                body_markdown="新正文二版",
-            )
-        ],
-        expected_versions={new.id: 1},
-        now_ms=6000,
-    )
-    pending_after_update = repo.fetch_pending_wiki_embeddings(limit=10)
-    assert pending_after_update == [
-        (new.id, 2, "新页二版\n新摘要二版\n新正文二版"),
-        (mid.id, 1, "中页\n中摘要\n中正文"),
-        (old.id, 1, "旧页\n旧摘要\n旧正文"),
-    ]
 
 
-def test_save_wiki_embeddings_validates_dimension_zero_write_and_skips_inactive_stale() -> None:
-    """锚点：V3 §3.2 2（任一维度!=1792 抛 ValueError 且零写入；过期版本/休眠/废止跳过不报错；返回实际更新行数）。"""
-    repo = _new_repo()
-    active = _create_page(repo, title="活动页", now_ms=1000)
-    other = _create_page(repo, title="另一页", now_ms=2000)
-    dormant = _create_page(repo, title="休眠页", now_ms=3000)
-    repo.mark_page_dormant(
-        page_id=dormant.id, expected_version=1, now_ms=3500, reason="休眠"
-    )
-    retired = _create_page(repo, title="废止页", now_ms=4000)
-    _apply(
-        repo,
-        [
-            _op(
-                "retire",
-                scope="book",
-                book_id="book-A",
-                target_page_id=retired.id,
-                reason="废止",
-            )
-        ],
-        expected_versions={retired.id: 1},
-        now_ms=4500,
-    )
 
-    with pytest.raises(ValueError):
-        repo.save_wiki_embeddings(items=[(active.id, 1, [0.1] * 1791)])
-    with pytest.raises(ValueError):
-        repo.save_wiki_embeddings(items=[(other.id, 1, [0.1] * 1793)])
-    with pytest.raises(ValueError):
-        repo.save_wiki_embeddings(
-            items=[
-                (active.id, 1, _vec({0: 1.0})),
-                (other.id, 1, [0.1] * 1791),
-            ]
-        )
-    pending_after_invalid = repo.fetch_pending_wiki_embeddings(limit=10)
-    assert [item[0] for item in pending_after_invalid] == [other.id, active.id]
 
-    saved = repo.save_wiki_embeddings(
-        items=[
-            (active.id, 1, _vec({0: 1.0})),
-            (other.id, 2, _vec({1: 1.0})),
-            (dormant.id, 1, _vec({2: 1.0})),
-            (retired.id, 1, _vec({3: 1.0})),
-        ]
-    )
-    assert saved == 1
-    assert [item[0] for item in repo.fetch_pending_wiki_embeddings(limit=10)] == [
-        other.id
-    ]
 
-    assert repo.save_wiki_embeddings(items=[(other.id, 1, _vec({1: 1.0}))]) == 1
-    assert repo.fetch_pending_wiki_embeddings(limit=10) == []
 
 
-def test_search_vector_wiki_pages_scope_status_cosine_and_validation() -> None:
-    """锚点：V3 §3.2 3（scope 过滤 user+当前书、绝不返回他书、不含 retired/无向量、dormant 开关、cosine 同分 id ASC、非法 scope/维度）。"""
-    from bookfriend.novel_app.memory.repo import MemoryInvalidInputError
 
-    repo = _new_repo()
-    u1 = _create_page(
-        repo, scope="user", book_id=None, title="用户活跃一", now_ms=1000
-    )
-    u2 = _create_page(
-        repo, scope="user", book_id=None, title="用户休眠二", now_ms=2000
-    )
-    a1 = _create_page(repo, title="本书活跃一", now_ms=3000)
-    a2 = _create_page(repo, title="本书休眠二", now_ms=4000)
-    b1 = _create_page(
-        repo, scope="book", book_id="book-B", title="他书活跃", now_ms=5000
-    )
-    retired = _create_page(repo, title="本书废止", now_ms=6000)
-    no_embed = _create_page(repo, title="本书无向量", now_ms=7000)
 
-    assert repo.save_wiki_embeddings(
-        items=[
-            (u1.id, 1, _vec({0: 1.0})),
-            (u2.id, 1, _vec({0: 0.6, 1: 0.8})),
-            (a1.id, 1, _vec({0: 0.8, 1: 0.6})),
-            (a2.id, 1, _vec({0: 1.0})),
-            (b1.id, 1, _vec({0: 1.0})),
-            (retired.id, 1, _vec({0: 1.0})),
-        ]
-    ) == 6
-    repo.mark_page_dormant(
-        page_id=u2.id, expected_version=1, now_ms=4500, reason="休眠"
-    )
-    repo.mark_page_dormant(
-        page_id=a2.id, expected_version=1, now_ms=4600, reason="休眠"
-    )
-    _apply(
-        repo,
-        [
-            _op(
-                "retire",
-                scope="book",
-                book_id="book-A",
-                target_page_id=retired.id,
-                reason="废止",
-            )
-        ],
-        expected_versions={retired.id: 1},
-        now_ms=8000,
-    )
 
-    query = _vec({0: 1.0})
-    results = repo.search_vector_wiki_pages(
-        query_vector=query,
-        current_book_id="book-A",
-        scope="context",
-        include_dormant=True,
-        limit=10,
-    )
-    expected_pairs = [(u1, 1.0), (a2, 1.0), (a1, 0.8), (u2, 0.6)]
-    expected = sorted(expected_pairs, key=lambda item: (-item[1], item[0].id))
-    assert [item[0].id for item in results] == [item[0].id for item in expected]
-    assert all(isinstance(item[0], type(u1)) for item in results)
-    for (page, similarity), (_expected_page, expected_similarity) in zip(
-        results, expected
-    ):
-        assert similarity == pytest.approx(expected_similarity, abs=1e-9)
-        assert page.id not in {b1.id, retired.id, no_embed.id}
 
-    active_only = repo.search_vector_wiki_pages(
-        query_vector=query,
-        current_book_id="book-A",
-        scope="context",
-        include_dormant=False,
-        limit=10,
-    )
-    assert [item[0].id for item in active_only] == [u1.id, a1.id]
 
-    user_context_none = repo.search_vector_wiki_pages(
-        query_vector=query,
-        current_book_id=None,
-        scope="context",
-        include_dormant=True,
-        limit=10,
-    )
-    assert [item[0].id for item in user_context_none] == [u1.id, u2.id]
-    assert all(
-        page.id not in {a1.id, a2.id, b1.id}
-        for page in (result_item[0] for result_item in user_context_none)
-    )
 
-    user_scope = repo.search_vector_wiki_pages(
-        query_vector=query,
-        current_book_id="book-A",
-        scope="user",
-        include_dormant=True,
-        limit=10,
-    )
-    assert {item[0].id for item in user_scope} == {u1.id, u2.id}
 
-    user_scope_no_dormant = repo.search_vector_wiki_pages(
-        query_vector=query,
-        current_book_id=None,
-        scope="user",
-        include_dormant=False,
-        limit=10,
-    )
-    assert [item[0].id for item in user_scope_no_dormant] == [u1.id]
 
-    limited = repo.search_vector_wiki_pages(
-        query_vector=query,
-        current_book_id="book-A",
-        scope="context",
-        include_dormant=True,
-        limit=2,
-    )
-    assert len(limited) == 2
-
-    with pytest.raises(MemoryInvalidInputError):
-        repo.search_vector_wiki_pages(
-            query_vector=query,
-            current_book_id="book-A",
-            scope="book",
-            limit=5,
-        )
-    with pytest.raises(MemoryInvalidInputError):
-        repo.search_vector_wiki_pages(
-            query_vector=query,
-            current_book_id="book-A",
-            scope="all",
-            limit=5,
-        )
-    with pytest.raises(ValueError):
-        repo.search_vector_wiki_pages(
-            query_vector=[0.1] * 1791,
-            current_book_id="book-A",
-            scope="context",
-            limit=5,
-        )
-
-
-def test_list_wiki_pages_for_scope_filters_status_dormant_and_orders() -> None:
-    """锚点：V3 §3.2 4（同 scope/status 过滤规则；include_dormant 开关；非法 scope 抛 MemoryInvalidInputError；updated_at DESC,id ASC）。"""
-    from bookfriend.novel_app.memory.repo import MemoryInvalidInputError
-
-    repo = _new_repo()
-    u_active = _create_page(
-        repo, scope="user", book_id=None, title="用户活跃", now_ms=1000
-    )
-    u_dormant = _create_page(
-        repo, scope="user", book_id=None, title="用户休眠", now_ms=2000
-    )
-    a_active = _create_page(repo, title="本书活跃", now_ms=3000)
-    a_dormant = _create_page(repo, title="本书休眠", now_ms=4000)
-    other = _create_page(
-        repo, scope="book", book_id="book-B", title="他书活跃", now_ms=5000
-    )
-    retired = _create_page(repo, title="本书废止", now_ms=6000)
-    repo.mark_page_dormant(
-        page_id=u_dormant.id, expected_version=1, now_ms=4500, reason="休眠"
-    )
-    repo.mark_page_dormant(
-        page_id=a_dormant.id, expected_version=1, now_ms=4600, reason="休眠"
-    )
-    _apply(
-        repo,
-        [
-            _op(
-                "retire",
-                scope="book",
-                book_id="book-A",
-                target_page_id=retired.id,
-                reason="废止",
-            )
-        ],
-        expected_versions={retired.id: 1},
-        now_ms=7000,
-    )
-
-    active_pages = repo.list_wiki_pages_for_scope(
-        current_book_id="book-A", scope="context", include_dormant=False
-    )
-    assert [page.id for page in active_pages] == [
-        page.id
-        for page in sorted(
-            [a_active, u_active], key=lambda p: (-p.updated_at_ms, p.id)
-        )
-    ]
-    assert all(page.status == "active" for page in active_pages)
-
-    with_dormant = repo.list_wiki_pages_for_scope(
-        current_book_id="book-A", scope="context", include_dormant=True
-    )
-    # 休眠页 updated_at_ms 在 mark dormant 时更新为 4600/4500，排序按最新 updated_at DESC
-    assert [page.id for page in with_dormant] == [
-        a_dormant.id,
-        u_dormant.id,
-        a_active.id,
-        u_active.id,
-    ]
-    ids = {page.id for page in with_dormant}
-    assert other.id not in ids
-    assert retired.id not in ids
-
-    none_book = repo.list_wiki_pages_for_scope(
-        current_book_id=None, scope="context", include_dormant=True
-    )
-    assert [page.id for page in none_book] == [u_dormant.id, u_active.id]
-
-    user_only = repo.list_wiki_pages_for_scope(
-        current_book_id="book-A", scope="user", include_dormant=True
-    )
-    assert [page.id for page in user_only] == [u_dormant.id, u_active.id]
-
-    for bad_scope in ("book", "all", "", "Context"):
-        with pytest.raises(MemoryInvalidInputError):
-            repo.list_wiki_pages_for_scope(
-                current_book_id="book-A", scope=bad_scope, include_dormant=False
-            )
-
-
-@pytest.mark.parametrize(
-    "overrides",
-    [
-        {"query": ""},
-        {"query": "   "},
-        {"query": 123},
-        {"query": None},
-        {"query": ["周伯通"]},
-        {"query": "周伯通", "scope": "book"},
-        {"query": "周伯通", "scope": "all"},
-        {"query": "周伯通", "scope": ""},
-        {"query": "周伯通", "scope": None},
-        {"query": "周伯通", "limit": 0},
-        {"query": "周伯通", "limit": 11},
-        {"query": "周伯通", "limit": -1},
-        {"query": "周伯通", "limit": True},
-        {"query": "周伯通", "limit": "5"},
-        {"query": "周伯通", "limit": 1.5},
-    ],
-)
-def test_wiki_search_engine_invalid_args_raise_before_any_dependency_call(
-    overrides: dict[str, Any],
-) -> None:
-    """锚点：V3 §5.2（非法 query/scope/limit 抛 MemoryInvalidInputError 且不调 embedder/reranker/repo 搜索）。"""
-    from bookfriend.novel_app.memory.repo import MemoryInvalidInputError
-
-    repo = _NoCallRepo()
-    embedder = _SpyEmbedder()
-    reranker = _SpyReranker()
-    engine = _engine(repo, embedder, reranker)
-    kwargs: dict[str, Any] = {
-        "query": "周伯通",
-        "current_book_id": "book-A",
-        "scope": "context",
-        "limit": 5,
-    }
-    kwargs.update(overrides)
-
-    with pytest.raises(MemoryInvalidInputError):
-        engine.search(**kwargs)
-    assert embedder.calls == []
-    assert reranker.calls == []
-    assert repo.search_vector_calls == 0
-    assert repo.list_calls == 0
-
-
-def test_wiki_search_engine_empty_channels_outcome_and_outcome_frozen() -> None:
-    """锚点：V3 §5.2（两路全空返回 WikiSearchOutcome([],0,0)；query.strip 传 embedder；reranker 不调用；frozen）。"""
-    from bookfriend.novel_app.memory.wiki_search import WikiSearchOutcome
-
-    assert dataclasses.is_dataclass(WikiSearchOutcome)
-    assert {field.name for field in dataclasses.fields(WikiSearchOutcome)} == {
-        "hits",
-        "vector_hits",
-        "bm25_hits",
-    }
-    outcome_frozen = WikiSearchOutcome(hits=[], vector_hits=0, bm25_hits=0)
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        outcome_frozen.vector_hits = 1  # type: ignore[misc]
-
-    repo = _new_repo()
-    embedder = _SpyEmbedder(_vec({0: 1.0}))
-    reranker = _SpyReranker()
-    engine = _engine(repo, embedder, reranker)
-    outcome = engine.search(
-        query="  周伯通  ", current_book_id="book-A", scope="context", limit=5
-    )
-    assert isinstance(outcome, WikiSearchOutcome)
-    assert outcome.hits == []
-    assert outcome.vector_hits == 0
-    assert outcome.bm25_hits == 0
-    assert embedder.calls == [["周伯通"]]
-    assert reranker.calls == []
-
-
-def test_wiki_search_engine_bm25_scopes_before_top_k_and_excludes_other_books() -> None:
-    """锚点：V3 §5.2（BM25 先 scope 过滤再 score DESC,page_id ASC 取 Top12；他书高分页不挤占；vector_hits/bm25_hits 为原始召回数）。"""
-    repo = _new_repo()
-    book_a_pages = [
-        _create_page(
-            repo,
-            title=f"甲书周伯通{index:02d}",
-            summary="周伯通",
-            body="周伯通",
-            now_ms=1000 + index,
-        )
-        for index in range(13)
-    ]
-    user_page = _create_page(
-        repo,
-        scope="user",
-        book_id=None,
-        title="跨书周伯通",
-        summary="周伯通",
-        body="周伯通",
-        now_ms=9000,
-    )
-    other_book_pages = [
-        _create_page(
-            repo,
-            scope="book",
-            book_id="book-B",
-            title=f"乙书周伯通{index:02d}",
-            summary="周伯通 周伯通 周伯通",
-            body="周伯通" * 50,
-            now_ms=5000 + index,
-        )
-        for index in range(5)
-    ]
-
-    embedder = _SpyEmbedder(_vec({0: 1.0}))
-    reranker = _SpyReranker(scores=[0.5] * 12)
-    engine = _engine(repo, embedder, reranker)
-    outcome = engine.search(
-        query="周伯通", current_book_id="book-A", scope="context", limit=10
-    )
-    assert outcome.vector_hits == 0
-    assert outcome.bm25_hits == 12
-    assert len(outcome.hits) == 10
-    allowed_ids = {page.id for page in book_a_pages} | {user_page.id}
-    other_ids = {page.id for page in other_book_pages}
-    returned_ids = {hit["pageId"] for hit in outcome.hits}
-    assert returned_ids <= allowed_ids
-    assert returned_ids.isdisjoint(other_ids)
-    for hit in outcome.hits:
-        assert hit["bookId"] in {"book-A", None}
-        assert hit["similarity"] is None
-
-
-def test_wiki_search_engine_rrf_hand_checked_then_rerank_overrides() -> None:
-    """锚点：V3 §5.2（RRF k=60 手算候选顺序、rerank 覆盖 RRF 顺序、hits 10 键精确、BM25-only similarity=None、4 位小数）。"""
-    from bookfriend.novel_app.memory.wiki_search import WikiSearchOutcome
-
-    repo = _new_repo()
-    page_a = _create_page(
-        repo,
-        title="周伯通",
-        summary="周伯通",
-        body="周伯通",
-        now_ms=1000,
-    )
-    page_b = _create_page(
-        repo,
-        title="无关散步",
-        summary="天气很好",
-        body="公园散步",
-        now_ms=2000,
-    )
-    page_c = _create_page(
-        repo,
-        title="周伯通 周伯通",
-        summary="周伯通 周伯通",
-        body="周伯通 周伯通",
-        now_ms=3000,
-    )
-    page_d = _create_page(
-        repo,
-        title="周伯通 大理",
-        summary="周伯通 大理",
-        body="周伯通 大理",
-        now_ms=4000,
-    )
-    assert repo.save_wiki_embeddings(
-        items=[
-            (page_a.id, 1, _vec({0: 1.0})),
-            (page_b.id, 1, _vec({0: 0.8, 1: 0.6})),
-            (page_c.id, 1, _vec({1: 1.0})),
-        ]
-    ) == 3
-
-    text_by_page = {
-        page.id: f"{page.title}\n{page.summary}\n{page.body_markdown}"
-        for page in (page_a, page_b, page_c, page_d)
-    }
-    rerank_scores = {
-        text_by_page[page_a.id]: 0.1,
-        text_by_page[page_b.id]: 0.2,
-        text_by_page[page_c.id]: 0.4,
-        text_by_page[page_d.id]: 0.9,
-    }
-    embedder = _SpyEmbedder(_vec({0: 1.0}))
-    reranker = _SpyReranker(scorer=lambda doc: rerank_scores[doc])
-    engine = _engine(repo, embedder, reranker)
-
-    outcome = engine.search(
-        query="周伯通 大理", current_book_id="book-A", scope="context", limit=4
-    )
-    assert isinstance(outcome, WikiSearchOutcome)
-    assert outcome.vector_hits == 3
-    assert outcome.bm25_hits == 3
-    # RRF 手算：A=1/61+1/63 > C=1/63+1/62 > D=1/61 > B=1/62
-    expected_candidate_order = [
-        text_by_page[page_a.id],
-        text_by_page[page_c.id],
-        text_by_page[page_d.id],
-        text_by_page[page_b.id],
-    ]
-    assert len(reranker.calls) == 1
-    query_to_rerank, docs_to_rerank = reranker.calls[0]
-    assert query_to_rerank == "周伯通 大理"
-    assert docs_to_rerank == expected_candidate_order
-
-    expected_hit_order = [page_d.id, page_c.id, page_b.id, page_a.id]
-    assert [hit["pageId"] for hit in outcome.hits] == expected_hit_order
-    keys = {
-        "pageId",
-        "scope",
-        "bookId",
-        "title",
-        "summary",
-        "snippet",
-        "updatedAtMs",
-        "importance",
-        "rerankScore",
-        "similarity",
-    }
-    for hit in outcome.hits:
-        assert set(hit.keys()) == keys
-        assert isinstance(hit["pageId"], str)
-        assert isinstance(hit["scope"], str)
-        assert hit["bookId"] == "book-A"
-        assert isinstance(hit["title"], str)
-        assert isinstance(hit["summary"], str)
-        assert isinstance(hit["snippet"], str)
-        assert isinstance(hit["updatedAtMs"], int)
-        assert isinstance(hit["importance"], int)
-        assert isinstance(hit["rerankScore"], float)
-
-    by_id = {hit["pageId"]: hit for hit in outcome.hits}
-    assert by_id[page_d.id]["similarity"] is None
-    assert by_id[page_a.id]["similarity"] == 1.0
-    assert by_id[page_b.id]["similarity"] == 0.8
-    assert by_id[page_c.id]["similarity"] == 0.0
-    assert by_id[page_a.id]["rerankScore"] == 0.1
-    assert by_id[page_b.id]["rerankScore"] == 0.2
-    assert by_id[page_c.id]["rerankScore"] == 0.4
-    assert by_id[page_d.id]["rerankScore"] == 0.9
-    assert by_id[page_a.id]["importance"] == 3
-    assert by_id[page_a.id]["updatedAtMs"] == 1000
-
-
-def test_wiki_search_engine_snippet_truncation_and_score_rounding() -> None:
-    """锚点：V3 §5.2（snippet 去换行空白前 300 字符超长加 …；rerankScore 与 similarity 保留 4 位小数）。"""
-    repo = _new_repo()
-    long_body = "丙" * 350
-    page = _create_page(
-        repo,
-        title="片段测试",
-        summary="摘要",
-        body=long_body,
-        now_ms=1000,
-        importance=5,
-    )
-    assert repo.save_wiki_embeddings(
-        items=[(page.id, 1, _vec({0: 1.0, 1: 1.0}))]
-    ) == 1
-    embedder = _SpyEmbedder(_vec({0: 1.0}))
-    reranker = _SpyReranker(scores=[0.123456])
-    engine = _engine(repo, embedder, reranker)
-
-    outcome = engine.search(query="片段测试", current_book_id="book-A", limit=1)
-    assert outcome.vector_hits == 1
-    assert outcome.bm25_hits == 1
-    assert len(outcome.hits) == 1
-    hit = outcome.hits[0]
-    assert hit["pageId"] == page.id
-    assert hit["importance"] == 5
-    assert hit["snippet"] == ("丙" * 300) + "…"
-    assert len(hit["snippet"]) == 301
-    assert hit["rerankScore"] == 0.1235
-    assert hit["similarity"] == 0.7071
-
-
-def test_search_wiki_tool_schema_metadata_and_description() -> None:
-    """锚点：V3 §5.3（search_wiki 固定顺序第 4 个工具、元数据、参数/output schema 精确键与 oneOf/nullable、description 用途与不是原著证据提醒）。"""
-    from bookfriend.harness.tools import ToolDefinition
-
-    service = _FakeWikiService()
-    box = _make_box(service)
-    from bookfriend.novel_app.memory.tools import build_memory_tools
-
-    tools = build_memory_tools(box)
-    assert isinstance(tools, tuple)
-    assert len(tools) == 4
-    assert tuple(tool.name for tool in tools) == (
-        "read_wiki_page",
-        "save_memory",
-        "search_conversation",
-        "search_wiki",
-    )
-    assert all(isinstance(tool, ToolDefinition) for tool in tools)
-    tool = tools[3]
-    assert tool.read_only is True
-    assert tool.idempotent is True
-    assert tool.timeout_s == 30.0
-    assert callable(tool.concurrency_safe)
-    assert tool.concurrency_safe({}) is True
-
-    params = tool.parameters
-    assert params["type"] == "object"
-    assert params["additionalProperties"] is False
-    assert set(params["properties"]) == {"query", "scope", "limit"}
-    assert list(params["required"]) == ["query"]
-    assert params["properties"]["query"]["type"] == "string"
-    scope_node = params["properties"]["scope"]
-    assert scope_node["type"] == "string"
-    assert set(scope_node["enum"]) == {"context", "user"}
-    assert params["properties"]["limit"]["type"] == "integer"
-
-    out = tool.output.schema
-    assert out["type"] == "object"
-    assert out["additionalProperties"] is False
-    top_keys = {
-        "query",
-        "scope",
-        "bookId",
-        "count",
-        "vectorHits",
-        "bm25Hits",
-        "hits",
-    }
-    assert set(out["properties"]) == top_keys
-    assert set(out["required"]) == top_keys
-    properties = out["properties"]
-    assert properties["query"]["type"] == "string"
-    assert properties["scope"]["type"] == "string"
-    assert properties["count"]["type"] == "integer"
-    assert properties["vectorHits"]["type"] == "integer"
-    assert properties["bm25Hits"]["type"] == "integer"
-    book_node = properties["bookId"]
-    assert "type" not in book_node
-    assert {branch["type"] for branch in book_node["oneOf"]} == {"string", "null"}
-
-    hits_node = properties["hits"]
-    assert hits_node["type"] == "array"
-    hit_schema = hits_node["items"]
-    assert hit_schema["type"] == "object"
-    assert hit_schema["additionalProperties"] is False
-    hit_keys = {
-        "pageId",
-        "scope",
-        "bookId",
-        "title",
-        "summary",
-        "snippet",
-        "updatedAtMs",
-        "importance",
-        "rerankScore",
-        "similarity",
-    }
-    assert set(hit_schema["properties"]) == hit_keys
-    assert set(hit_schema["required"]) == hit_keys
-    hit_properties = hit_schema["properties"]
-    for key in ("pageId", "scope", "title", "summary", "snippet"):
-        assert hit_properties[key]["type"] == "string", key
-    assert hit_properties["updatedAtMs"]["type"] == "integer"
-    assert hit_properties["importance"]["type"] == "integer"
-    assert hit_properties["rerankScore"]["type"] == "number"
-    hit_book = hit_properties["bookId"]
-    assert "type" not in hit_book
-    assert {branch["type"] for branch in hit_book["oneOf"]} == {"string", "null"}
-    hit_similarity = hit_properties["similarity"]
-    assert "type" not in hit_similarity
-    assert {branch["type"] for branch in hit_similarity["oneOf"]} == {
-        "number",
-        "null",
-    }
-
-    description = tool.description
-    assert isinstance(description, str) and description.strip() != ""
-    for marker in ("检索", "长期记忆", "不是原著证据", "原著"):
-        assert marker in description
-
-
-def test_search_wiki_tool_execute_success_passes_args_and_returns_payload() -> None:
-    """锚点：V3 §5.3（execute 成功输出 query/scope/bookId/count/vectorHits/bm25Hits/hits，参数默认与透传）。"""
-    from bookfriend.harness.tools import validate_schema_value
-
-    hits = [
-        _wiki_hit(page_id="mem_page_001"),
-        _wiki_hit(
-            page_id="mem_page_002",
-            scope="user",
-            book_id=None,
-            title="跨书偏好",
-            summary="读者偏好摘要",
-            snippet="跨书片段",
-            importance=5,
-            rerank_score=0.5,
-            similarity=None,
-        ),
-    ]
-    service = _FakeWikiService()
-    service.search_wiki_result = SimpleNamespace(
-        hits=hits, vector_hits=4, bm25_hits=3
-    )
-    box = _make_box(service)
-    tool = _tools_by_name(box)["search_wiki"]
-    context = _tool_context(book_id="book-A")
-
-    result = tool.execute({"query": "  周伯通  "}, context)
-    assert service.search_wiki_calls == [
-        {
-            "query": "周伯通",
-            "current_book_id": "book-A",
-            "scope": "context",
-            "limit": 5,
-        }
-    ]
-    assert result == {
-        "query": "周伯通",
-        "scope": "context",
-        "bookId": "book-A",
-        "count": 2,
-        "vectorHits": 4,
-        "bm25Hits": 3,
-        "hits": hits,
-    }
-    assert validate_schema_value(tool.output.schema, result) == ()
-
-    custom = tool.execute(
-        {"query": "周伯通", "scope": "user", "limit": 10}, context
-    )
-    assert service.search_wiki_calls[1] == {
-        "query": "周伯通",
-        "current_book_id": "book-A",
-        "scope": "user",
-        "limit": 10,
-    }
-    assert custom["scope"] == "user"
-    assert custom["bookId"] == "book-A"
-    assert custom["count"] == 2
-    assert validate_schema_value(tool.output.schema, custom) == ()
-
-
-def test_search_wiki_tool_render_hits_and_empty_zero_counts() -> None:
-    """锚点：V3 §5.3（render 命中含 pageId/title/importance/rerankScore/summary/snippet；空结果明确向量命中 0 / 关键词命中 0）。"""
-    service = _FakeWikiService()
-    hit = _wiki_hit(
-        page_id="mem_page_009",
-        title="周伯通态度",
-        summary="读者对周伯通的态度摘要",
-        snippet="读者认为周伯通并不讨喜。",
-        importance=4,
-        rerank_score=0.8765,
-    )
-    service.search_wiki_result = SimpleNamespace(
-        hits=[hit], vector_hits=2, bm25_hits=1
-    )
-    tool = _tools_by_name(_make_box(service))["search_wiki"]
-    args = {"query": "周伯通"}
-    result = tool.execute(args, _tool_context(book_id="book-A"))
-    rendered = _render_text(tool, args, result)
-    for marker in (
-        "mem_page_009",
-        "周伯通态度",
-        "4",
-        "0.8765",
-        "读者对周伯通的态度摘要",
-        "读者认为周伯通并不讨喜。",
-    ):
-        assert marker in rendered
-    assert "read_wiki_page" in rendered
-    assert "原著" in rendered
-
-    service.search_wiki_result = SimpleNamespace(
-        hits=[], vector_hits=0, bm25_hits=0
-    )
-    empty_result = tool.execute(args, _tool_context(book_id="book-A"))
-    assert empty_result == {
-        "query": "周伯通",
-        "scope": "context",
-        "bookId": "book-A",
-        "count": 0,
-        "vectorHits": 0,
-        "bm25Hits": 0,
-        "hits": [],
-    }
-    empty_rendered = _render_text(tool, args, empty_result)
-    assert "未检索到" in empty_rendered
-    assert "向量命中 0" in empty_rendered
-    assert "关键词命中 0" in empty_rendered
-
-
-@pytest.mark.parametrize(
-    "args",
-    [
-        {},
-        {"query": ""},
-        {"query": "   "},
-        {"query": 123},
-        {"query": None},
-        {"query": "周伯通", "scope": "book"},
-        {"query": "周伯通", "scope": "all"},
-        {"query": "周伯通", "scope": "CONTEXT"},
-        {"query": "周伯通", "limit": 0},
-        {"query": "周伯通", "limit": 11},
-        {"query": "周伯通", "limit": True},
-        {"query": "周伯通", "limit": "5"},
-        {"query": "周伯通", "limit": 1.5},
-    ],
-)
-def test_search_wiki_tool_invalid_arguments_rejected(args: dict[str, Any]) -> None:
-    """锚点：V3 §5.3（非法 query/scope/limit 抛 ToolRuntimeError INVALID_ARGS，不调服务、不 clamp）。"""
-    from bookfriend.harness.tools import ToolRuntimeError
-
-    service = _FakeWikiService()
-    tool = _tools_by_name(_make_box(service))["search_wiki"]
-    with pytest.raises(ToolRuntimeError) as excinfo:
-        tool.execute(args, _tool_context(book_id="book-A"))
-    assert excinfo.value.code == "INVALID_ARGS"
-    assert str(excinfo.value).strip() != ""
-    assert service.search_wiki_calls == []
-
-
-def test_search_wiki_tool_subagent_and_backend_errors() -> None:
-    """锚点：V3 §5.3（子代理 INVALID_ARGS；MemoryServiceError/RuntimeError 转 MEMORY_UNAVAILABLE 不返回空 hits）。"""
-    from bookfriend.harness.tools import ToolRuntimeError
-
-    from bookfriend.novel_app.memory.repo import MemoryServiceError
-
-    service = _FakeWikiService()
-    tool = _tools_by_name(_make_box(service))["search_wiki"]
-    with pytest.raises(ToolRuntimeError) as excinfo:
-        tool.execute(
-            {"query": "周伯通"}, _tool_context(book_id="book-A", origin="subagent")
-        )
-    assert excinfo.value.code == "INVALID_ARGS"
-    assert service.search_wiki_calls == []
-
-    for error in (MemoryServiceError("模拟存储故障"), RuntimeError("模拟连接中断")):
-        service = _FakeWikiService()
-        service.search_wiki_error = error
-        tool = _tools_by_name(_make_box(service))["search_wiki"]
-        with pytest.raises(ToolRuntimeError) as excinfo:
-            tool.execute({"query": "周伯通"}, _tool_context(book_id="book-A"))
-        assert excinfo.value.code == "MEMORY_UNAVAILABLE"
-        assert str(excinfo.value).strip() != ""
 
 
 def test_wiki_store_render_index_lists_search_wiki_and_context_behavior_unchanged() -> None:
@@ -2055,9 +1168,7 @@ class _FakeWikiService:
     """p16 工具/HTTP 测试用门面替身。"""
 
     def __init__(self) -> None:
-        self.search_wiki_result: Any = SimpleNamespace(
-            hits=[], vector_hits=0, bm25_hits=0
-        )
+        self.search_wiki_result: Any = SimpleNamespace(hits=[])
         self.search_wiki_error: BaseException | None = None
         self.search_wiki_calls: list[dict[str, Any]] = []
         self.read_page_result: Any = None
@@ -2369,6 +1480,7 @@ def test_review_engine_run_once_dormants_only_old_auto_pages_and_skips_explicit(
         "dormant_ids",
         "skipped_explicit",
         "skipped_conflicts",
+        "dormant_point_ids",
     }
     frozen_report = ReviewReport(
         evaluated=0, dormant_ids=(), skipped_explicit=0, skipped_conflicts=0
@@ -2398,9 +1510,9 @@ def test_review_engine_run_once_dormants_only_old_auto_pages_and_skips_explicit(
     engine = MemoryReviewEngine(repo, clock_ms=lambda: now_ms)
     report = engine.run_once()
     assert isinstance(report, ReviewReport)
-    assert report.evaluated == 3
+    assert report.evaluated == 2
     assert report.dormant_ids == (old_auto.id,)
-    assert report.skipped_explicit == 1
+    assert report.skipped_explicit == 0
     assert report.skipped_conflicts == 0
 
     dormant_pages, dormant_total = repo.list_wiki_pages(
@@ -2476,9 +1588,13 @@ def test_review_engine_skips_conflicts_and_propagates_other_errors() -> None:
             self.list_args: tuple[Any, Any, Any, Any] | None = None
             self.mark_calls: list[dict[str, Any]] = []
 
-        def list_wiki_pages(self, *, scope, status, limit, offset):
-            self.list_args = (scope, status, limit, offset)
-            return list(self.pages), len(self.pages)
+        def list_review_candidates(self, *, limit):
+            self.list_args = limit
+            return list(self.pages)
+
+        def list_point_review_candidates(self, *, limit):
+            del limit
+            return []
 
         def mark_page_dormant(self, *, page_id, expected_version, now_ms, reason):
             self.mark_calls.append(
@@ -2502,7 +1618,7 @@ def test_review_engine_skips_conflicts_and_propagates_other_errors() -> None:
 
     conflict_repo = _FakeReviewRepo(old_pages, conflict_ids={"auto-conflict"})
     report = MemoryReviewEngine(conflict_repo, clock_ms=lambda: now_ms).run_once()
-    assert conflict_repo.list_args == (None, "active", 200, 0)
+    assert conflict_repo.list_args == 200
     assert report.evaluated == 2
     assert report.dormant_ids == ("auto-ok",)
     assert report.skipped_explicit == 0
@@ -2821,117 +1937,6 @@ def test_facade_read_page_touches_access_and_propagates_get_touch_errors() -> No
     assert failing_touch.touch_calls == [("p-read", 5000)]
 
 
-def test_facade_search_wiki_revives_dormant_touches_active_and_requires_engine() -> None:
-    """锚点：V3 §5.3/§6.4（search_wiki 对 dormant hit revive、active hit touch，now_ms 来自 clock_ms；存储错误上抛；engine None 抛 MemoryConfigError）。"""
-    from bookfriend.novel_app.memory.repo import MemoryConfigError, MemoryServiceError
-    from bookfriend.novel_app.memory.wiki_search import WikiSearchOutcome
-
-    class _RecordingWikiEngine:
-        def __init__(self, outcome):
-            self.outcome = outcome
-            self.calls: list[dict[str, Any]] = []
-
-        def search(self, *, query, current_book_id, scope="context", limit=5):
-            self.calls.append(
-                {
-                    "query": query,
-                    "current_book_id": current_book_id,
-                    "scope": scope,
-                    "limit": limit,
-                }
-            )
-            return self.outcome
-
-    repo = _new_repo()
-    active = _create_page(repo, title="活跃命中页", now_ms=1000)
-    dormant = _create_page(repo, title="休眠命中页", now_ms=1000)
-    repo.mark_page_dormant(
-        page_id=dormant.id, expected_version=1, now_ms=2000, reason="休眠"
-    )
-    hits = [
-        _wiki_hit(page_id=dormant.id, title="休眠命中页"),
-        _wiki_hit(page_id=active.id, title="活跃命中页"),
-    ]
-    outcome = WikiSearchOutcome(hits=hits, vector_hits=2, bm25_hits=1)
-    engine = _RecordingWikiEngine(outcome)
-    facade = _make_facade(repo, wiki_search_engine=engine, clock_ms=lambda: 5000)
-
-    result = facade.search_wiki(
-        query="周伯通", current_book_id="book-A", scope="context", limit=5
-    )
-    assert engine.calls == [
-        {
-            "query": "周伯通",
-            "current_book_id": "book-A",
-            "scope": "context",
-            "limit": 5,
-        }
-    ]
-    assert result.hits == hits
-    assert result.vector_hits == 2
-    assert result.bm25_hits == 1
-
-    revived = repo.get_page(dormant.id, current_book_id="book-A")
-    assert revived.status == "active"
-    assert revived.version == 3
-    assert revived.access_count == 1
-    assert revived.last_accessed_at_ms == 5000
-    assert revived.updated_at_ms == 5000
-    revive_revisions = [
-        rev
-        for rev in repo.list_recent_revisions(page_id=dormant.id, limit=10)
-        if rev.action == "revive"
-    ]
-    assert len(revive_revisions) == 1
-    assert revive_revisions[0].actor == "system_review"
-
-    touched = repo.get_page(active.id, current_book_id="book-A")
-    assert touched.access_count == 1
-    assert touched.last_accessed_at_ms == 5000
-    assert touched.version == 1
-    assert touched.updated_at_ms == 1000
-
-    class _FailingTouchRepo(type(repo)):
-        def touch_page_access(self, *, page_id: str, now_ms: int) -> bool:
-            raise MemoryServiceError("模拟访问更新失败")
-
-    class _FailingReviveRepo(type(repo)):
-        def revive_page(self, *, page_id: str, now_ms: int):
-            raise MemoryServiceError("模拟唤醒失败")
-
-    failing_touch_repo = _FailingTouchRepo()
-    _create_page(failing_touch_repo, title="活跃失败页", now_ms=1000)
-    active_id = failing_touch_repo.list_wiki_pages_for_scope(
-        current_book_id="book-A", scope="context", include_dormant=False
-    )[0].id
-    touch_outcome = WikiSearchOutcome(
-        hits=[_wiki_hit(page_id=active_id)], vector_hits=1, bm25_hits=0
-    )
-    with pytest.raises(MemoryServiceError):
-        _make_facade(
-            failing_touch_repo,
-            wiki_search_engine=_RecordingWikiEngine(touch_outcome),
-            clock_ms=lambda: 5000,
-        ).search_wiki(query="周伯通", current_book_id="book-A")
-
-    failing_revive_repo = _FailingReviveRepo()
-    dormant_page = _create_page(failing_revive_repo, title="休眠失败页", now_ms=1000)
-    failing_revive_repo.mark_page_dormant(
-        page_id=dormant_page.id, expected_version=1, now_ms=2000, reason="休眠"
-    )
-    revive_outcome = WikiSearchOutcome(
-        hits=[_wiki_hit(page_id=dormant_page.id)], vector_hits=1, bm25_hits=0
-    )
-    with pytest.raises(MemoryServiceError):
-        _make_facade(
-            failing_revive_repo,
-            wiki_search_engine=_RecordingWikiEngine(revive_outcome),
-            clock_ms=lambda: 5000,
-        ).search_wiki(query="周伯通", current_book_id="book-A")
-
-    no_engine = _make_facade(repo, wiki_search_engine=None, clock_ms=lambda: 5000)
-    with pytest.raises(MemoryConfigError):
-        no_engine.search_wiki(query="周伯通", current_book_id="book-A")
 
 
 def test_facade_trigger_review_calls_review_engine_and_requires_engine() -> None:
@@ -2975,7 +1980,7 @@ class _WorkerProjector:
 class _WorkerExtractor:
     cooldown_store = None
 
-    def run_once(self, *, manual: bool = False):
+    def run_once(self, *, manual: bool = False, book_id=None, trigger="threshold"):
         from bookfriend.novel_app.memory.extractor import ExtractRunReport
 
         del manual
@@ -3010,7 +2015,6 @@ def _make_worker(*, review_engine=None, clock_ms=None):
         _WorkerProjector(),
         _WorkerExtractor(),
         _new_repo(),
-        None,
         settings=_enabled_settings(),
         clock_ms=clock_ms if clock_ms is not None else (lambda: 1_700_000_000_000),
         review_engine=review_engine,
@@ -3078,6 +2082,7 @@ class _DualReviewReport(dict):
                 "evaluated": evaluated,
                 "dormantCount": len(dormant_ids),
                 "dormantPageIds": list(dormant_ids),
+                "dormantPointIds": [],
                 "skippedExplicit": skipped_explicit,
                 "skippedConflicts": skipped_conflicts,
             }
@@ -3115,6 +2120,7 @@ def test_http_post_review_returns_report_and_503_when_unavailable() -> None:
         "evaluated": 7,
         "dormantCount": 2,
         "dormantPageIds": ["mem_page_a", "mem_page_b"],
+        "dormantPointIds": [],
         "skippedExplicit": 2,
         "skippedConflicts": 1,
     }

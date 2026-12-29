@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from ..standards import DIAGNOSTIC_MAX_BYTES
 from .types import (
@@ -413,232 +413,271 @@ def _validate_failure(failure: Any) -> None:
 
 
 def validate_event_data(event_type: str, data: dict[str, Any]) -> None:
-
     if event_type not in KNOWN_SESSION_EVENT_TYPES:
         return
     data = _require_dict(data, "event data")
-    if event_type == "turn/start":
-        _require_int(data.get("turn"), "turn")
-        if data.get("turn_id") is not None:
-            _require_str(data.get("turn_id"), "turn_id")
-    elif event_type == "turn/end":
-        _require_int(data.get("turn"), "turn")
-        reason = _require_dict(data.get("reason"), "reason")
-        kind = _require_str(reason.get("kind"), "reason.kind")
-        if kind not in TURN_END_KINDS:
-            raise SessionValidationError(f"unsupported turn end kind: {kind!r}")
-        if kind == "aborted":
-            _require_dict(reason.get("reason"), "reason.reason")
-    elif event_type in {"step/start", "step/end"}:
-        _require_int(data.get("turn"), "turn")
-        _require_int(data.get("step"), "step")
-    elif event_type == "user/message":
-        _validate_message(data, expected_role="user")
-    elif event_type == "developer/message":
-        _validate_message(data, expected_role="developer")
-    elif event_type == "system/message":
-        _require_int(data.get("turn"), "turn")
-        _require_int(data.get("step"), "step")
-        _validate_message(data.get("message"), expected_role="system")
-    elif event_type == "assistant/message":
-        _require_int(data.get("turn"), "turn")
-        _require_int(data.get("step"), "step")
-        _validate_message(
-            data.get("message"),
-            expected_role="assistant",
-            allow_tool_call=True,
-            allow_reasoning=True,
+    validator = _EVENT_DATA_VALIDATORS.get(event_type)
+    if validator is not None:
+        validator(data)
+
+
+def _validate_turn_start_event(data: dict[str, Any]) -> None:
+    _require_int(data.get("turn"), "turn")
+    if data.get("turn_id") is not None:
+        _require_str(data.get("turn_id"), "turn_id")
+
+
+def _validate_turn_end_event(data: dict[str, Any]) -> None:
+    _require_int(data.get("turn"), "turn")
+    reason = _require_dict(data.get("reason"), "reason")
+    kind = _require_str(reason.get("kind"), "reason.kind")
+    if kind not in TURN_END_KINDS:
+        raise SessionValidationError(f"unsupported turn end kind: {kind!r}")
+    if kind == "aborted":
+        _require_dict(reason.get("reason"), "reason.reason")
+
+
+def _validate_step_bounds_event(data: dict[str, Any]) -> None:
+    _require_int(data.get("turn"), "turn")
+    _require_int(data.get("step"), "step")
+
+
+def _validate_user_message_event(data: dict[str, Any]) -> None:
+    _validate_message(data, expected_role="user")
+
+
+def _validate_developer_message_event(data: dict[str, Any]) -> None:
+    _validate_message(data, expected_role="developer")
+
+
+def _validate_system_message_event(data: dict[str, Any]) -> None:
+    _require_int(data.get("turn"), "turn")
+    _require_int(data.get("step"), "step")
+    _validate_message(data.get("message"), expected_role="system")
+
+
+def _validate_assistant_message_event(data: dict[str, Any]) -> None:
+    _require_int(data.get("turn"), "turn")
+    _require_int(data.get("step"), "step")
+    _validate_message(
+        data.get("message"),
+        expected_role="assistant",
+        allow_tool_call=True,
+        allow_reasoning=True,
+    )
+    _validate_stream(data.get("stream"))
+    if data.get("usage") is not None:
+        _validate_usage(data.get("usage"))
+    if data.get("attemptId") is not None:
+        _require_str(data.get("attemptId"), "attemptId")
+    if data.get("interrupted") is not None and data.get("interrupted") is not True:
+        raise SessionValidationError("assistant/message interrupted must be true")
+
+
+def _validate_assistant_attempt_event(data: dict[str, Any]) -> None:
+    _require_int(data.get("turn"), "turn")
+    _require_int(data.get("step"), "step")
+    _validate_stream(data.get("stream"))
+    if data.get("attemptId") is not None:
+        _require_str(data.get("attemptId"), "attemptId")
+    for key in ("provider", "model"):
+        if data.get(key) is not None:
+            _require_str(data.get(key), key)
+    if data.get("usage") is not None:
+        _validate_usage(data.get("usage"))
+
+
+def _validate_assistant_stream_event(data: dict[str, Any]) -> None:
+    _require_int(data.get("turn"), "turn")
+    _require_int(data.get("step"), "step")
+    kind = _require_str(data.get("kind"), "kind")
+    if kind not in {"text", "reasoning"}:
+        raise SessionValidationError(
+            "assistant/stream kind must be text or reasoning"
         )
-        _validate_stream(data.get("stream"))
-        if data.get("usage") is not None:
-            _validate_usage(data.get("usage"))
-        if data.get("attemptId") is not None:
-            _require_str(data.get("attemptId"), "attemptId")
-        if data.get("interrupted") is not None and data.get("interrupted") is not True:
-            raise SessionValidationError("assistant/message interrupted must be true")
-    elif event_type == "assistant/attempt":
-        _require_int(data.get("turn"), "turn")
-        _require_int(data.get("step"), "step")
-        _validate_stream(data.get("stream"))
-        if data.get("attemptId") is not None:
-            _require_str(data.get("attemptId"), "attemptId")
-        for key in ("provider", "model"):
-            if data.get(key) is not None:
-                _require_str(data.get(key), key)
-        if data.get("usage") is not None:
-            _validate_usage(data.get("usage"))
-    elif event_type == "assistant/stream":
-        _require_int(data.get("turn"), "turn")
-        _require_int(data.get("step"), "step")
-        kind = _require_str(data.get("kind"), "kind")
-        if kind not in {"text", "reasoning"}:
-            raise SessionValidationError(
-                "assistant/stream kind must be text or reasoning"
-            )
-        _require_str(data.get("delta"), "delta")
-    elif event_type == "tool/call":
-        _require_int(data.get("turn"), "turn")
-        _require_int(data.get("step"), "step")
-        _require_str(data.get("callId"), "callId")
-        _require_str(data.get("name"), "name")
-        _require_str(data.get("arguments"), "arguments", allow_empty=True)
-    elif event_type == "tool/result":
-        _require_int(data.get("turn"), "turn")
-        _require_int(data.get("step"), "step")
-        _validate_message(data.get("message"), expected_role="tool")
-        if data.get("error") is not None:
-            error = _require_dict(data.get("error"), "error")
-            _require_str(error.get("name"), "error.name")
-            _require_str(error.get("code"), "error.code")
-    elif event_type == "request/header":
-        _require_dict(data.get("header"), "header")
-        _require_str(data.get("reason"), "reason")
-    elif event_type == "request/context":
-        pass
-    elif event_type == "agent/inbox/spliced":
-        target = _require_str(data.get("target"), "target")
-        if target not in {"next-turn", "next-step"}:
-            raise SessionValidationError(f"unsupported inbox target: {target!r}")
-        _require_int(data.get("start"), "start")
-        if data.get("removedCount") is not None:
-            _require_int(data.get("removedCount"), "removedCount")
-        inserted = _require_list(data.get("inserted"), "inserted")
-        for index, message in enumerate(inserted):
-            _validate_message(message, expected_role="user")
-            _require_str(message.get("id"), f"inserted[{index}].id")
-        if data.get("outcome") is not None:
-            outcome = _require_str(data.get("outcome"), "outcome")
-            if outcome != "canceled":
-                raise SessionValidationError(
-                    f"unsupported inbox splice outcome: {outcome!r}"
-                )
-        if data.get("discardedClaimIds") is not None:
-            discarded_ids = _require_list(
-                data.get("discardedClaimIds"), "discardedClaimIds"
-            )
-            for index, message_id in enumerate(discarded_ids):
-                _require_str(
-                    message_id, f"discardedClaimIds[{index}]"
-                )
-    elif event_type == "llm/retry":
-        _require_str(data.get("retryId"), "retryId")
-        _require_int(data.get("turn"), "turn")
-        _require_int(data.get("step"), "step")
-        _require_str(data.get("provider"), "provider")
-        mode = _require_str(data.get("mode"), "mode")
-        if mode not in {"normal", "always"}:
-            raise SessionValidationError(f"unsupported retry mode: {mode!r}")
-        _require_str(data.get("policyKey"), "policyKey")
-        retry = _require_int(data.get("retry"), "retry")
-        if retry < 1:
-            raise SessionValidationError("retry must be >= 1")
-        if mode == "normal":
-            _require_int(data.get("maxRetries"), "maxRetries")
-        elif data.get("maxRetries") is not None:
-            raise SessionValidationError("always-mode retry must not carry maxRetries")
-        _require_int(data.get("delayMs"), "delayMs")
-        _validate_failure(data.get("failure"))
-    elif event_type == "llm/fallback":
-        _require_int(data.get("turn"), "turn")
-        _require_int(data.get("step"), "step")
-        kind = _require_str(data.get("kind"), "kind")
-        if kind not in {"switch", "circuit-skip"}:
-            raise SessionValidationError(
-                f"unsupported llm/fallback kind: {kind!r}"
-            )
-        _require_str(data.get("fromProvider"), "fromProvider")
-        _require_str(data.get("fromModel"), "fromModel")
-        to_provider = data.get("toProvider")
-        to_model = data.get("toModel")
-        if kind == "switch":
-            _require_str(to_provider, "toProvider")
-            _require_str(to_model, "toModel")
-        else:
-            if to_provider is not None:
-                _require_str(to_provider, "toProvider")
-            if to_model is not None:
-                _require_str(to_model, "toModel")
-        _validate_failure(data.get("failure"))
-    elif event_type == "llm/retry-started":
-        _require_str(data.get("retryId"), "retryId")
-        _require_int(data.get("turn"), "turn")
-        _require_int(data.get("step"), "step")
-        retry = _require_int(data.get("retry"), "retry")
-        if retry < 1:
-            raise SessionValidationError("retry must be >= 1")
-    elif event_type == "approval/asked":
-        _require_str(data.get("id"), "id")
-        _require_str(data.get("toolName"), "toolName")
-        if data.get("callId") is not None:
-            _require_str(data.get("callId"), "callId")
-        if data.get("reason") is not None:
-            _require_str(data.get("reason"), "reason")
-    elif event_type == "approval/decided":
-        _require_str(data.get("id"), "id")
+    _require_str(data.get("delta"), "delta")
+
+
+def _validate_tool_call_event(data: dict[str, Any]) -> None:
+    _require_int(data.get("turn"), "turn")
+    _require_int(data.get("step"), "step")
+    _require_str(data.get("callId"), "callId")
+    _require_str(data.get("name"), "name")
+    _require_str(data.get("arguments"), "arguments", allow_empty=True)
+
+
+def _validate_tool_result_event(data: dict[str, Any]) -> None:
+    _require_int(data.get("turn"), "turn")
+    _require_int(data.get("step"), "step")
+    _validate_message(data.get("message"), expected_role="tool")
+    if data.get("error") is not None:
+        error = _require_dict(data.get("error"), "error")
+        _require_str(error.get("name"), "error.name")
+        _require_str(error.get("code"), "error.code")
+
+
+def _validate_request_header_event(data: dict[str, Any]) -> None:
+    _require_dict(data.get("header"), "header")
+    _require_str(data.get("reason"), "reason")
+
+
+def _validate_no_data_event(data: dict[str, Any]) -> None:
+    return None
+
+
+def _validate_inbox_spliced_event(data: dict[str, Any]) -> None:
+    target = _require_str(data.get("target"), "target")
+    if target not in {"next-turn", "next-step"}:
+        raise SessionValidationError(f"unsupported inbox target: {target!r}")
+    _require_int(data.get("start"), "start")
+    if data.get("removedCount") is not None:
+        _require_int(data.get("removedCount"), "removedCount")
+    inserted = _require_list(data.get("inserted"), "inserted")
+    for index, message in enumerate(inserted):
+        _validate_message(message, expected_role="user")
+        _require_str(message.get("id"), f"inserted[{index}].id")
+    if data.get("outcome") is not None:
         outcome = _require_str(data.get("outcome"), "outcome")
-        if outcome not in {"allowed-once", "rejected", "cancelled", "unavailable"}:
-            raise SessionValidationError(f"unsupported approval outcome: {outcome!r}")
-    elif event_type == "session/end-seed":
-        if data.get("inherited") is not None and data.get("inherited") is not True:
-            raise SessionValidationError("session/end-seed inherited must be true")
-    elif event_type == "compaction/start":
-        _require_str(data.get("compactionId"), "compactionId")
-        if data.get("sourceCommandId") is not None:
-            _require_str(data.get("sourceCommandId"), "sourceCommandId")
-        if data.get("turn") is not None:
-            _require_int(data.get("turn"), "turn")
-    elif event_type == "compaction/summary":
-        _require_str(data.get("compactionId"), "compactionId")
-        if data.get("sourceCommandId") is not None:
-            _require_str(data.get("sourceCommandId"), "sourceCommandId")
-        _validate_blocks(data.get("summary"), allow_tool_call=False)
-        _validate_shadowed_ref("", data)
-        _require_str(data.get("provider"), "provider")
-        _require_str(data.get("model"), "model")
-        if data.get("maxTokens") is not None:
-            _require_int(data.get("maxTokens"), "maxTokens")
-        if data.get("usage") is not None:
-            _validate_usage(data.get("usage"))
-        if "usageEstimated" in data and data["usageEstimated"] is not True:
-            raise SessionValidationError("usageEstimated must be true")
-        raw_output = data.get("rawOutput")
-        if raw_output is not None:
-            _validate_blocks(
-                raw_output, allow_tool_call=False, allow_reasoning=True
+        if outcome != "canceled":
+            raise SessionValidationError(
+                f"unsupported inbox splice outcome: {outcome!r}"
             )
-            if data.get("llmStreamCall") is not True:
-                raise SessionValidationError(
-                    "rawOutput requires llmStreamCall=true"
-                )
-        elif data.get("llmStreamCall") is not None:
-            raise SessionValidationError("llmStreamCall requires rawOutput")
-        if (
-            data.get("llmStreamCall") is not None
-            and data.get("llmStreamCall") is not True
-        ):
-            raise SessionValidationError("llmStreamCall must be true")
-    elif event_type == "compaction/end":
-        _require_str(data.get("compactionId"), "compactionId")
-        if data.get("sourceCommandId") is not None:
-            _require_str(data.get("sourceCommandId"), "sourceCommandId")
-        if data.get("turn") is not None:
-            _require_int(data.get("turn"), "turn")
-        if data.get("error") is not None:
-            _require_str(data.get("error"), "error")
-    elif event_type == "compaction/prune":
-        _validate_shadowed_ref("", data)
-    elif event_type == "subagent/catalog":
-        _validate_subagent_catalog(data)
-    elif event_type == "subagent/descriptor":
-        _validate_subagent_descriptor(data)
-    elif event_type == "subagent/start":
-        _validate_subagent_run(data, ended=False)
-    elif event_type == "subagent/end":
-        _validate_subagent_run(data, ended=True)
-    elif event_type == "job/registered":
-        _validate_job_registered(data)
-    elif event_type == "job/settled":
-        _validate_job_settled(data)
+    if data.get("discardedClaimIds") is not None:
+        discarded_ids = _require_list(
+            data.get("discardedClaimIds"), "discardedClaimIds"
+        )
+        for index, message_id in enumerate(discarded_ids):
+            _require_str(message_id, f"discardedClaimIds[{index}]")
+
+
+def _validate_llm_retry_event(data: dict[str, Any]) -> None:
+    _require_str(data.get("retryId"), "retryId")
+    _require_int(data.get("turn"), "turn")
+    _require_int(data.get("step"), "step")
+    _require_str(data.get("provider"), "provider")
+    mode = _require_str(data.get("mode"), "mode")
+    if mode not in {"normal", "always"}:
+        raise SessionValidationError(f"unsupported retry mode: {mode!r}")
+    _require_str(data.get("policyKey"), "policyKey")
+    retry = _require_int(data.get("retry"), "retry")
+    if retry < 1:
+        raise SessionValidationError("retry must be >= 1")
+    if mode == "normal":
+        _require_int(data.get("maxRetries"), "maxRetries")
+    elif data.get("maxRetries") is not None:
+        raise SessionValidationError("always-mode retry must not carry maxRetries")
+    _require_int(data.get("delayMs"), "delayMs")
+    _validate_failure(data.get("failure"))
+
+
+def _validate_llm_fallback_event(data: dict[str, Any]) -> None:
+    _require_int(data.get("turn"), "turn")
+    _require_int(data.get("step"), "step")
+    kind = _require_str(data.get("kind"), "kind")
+    if kind not in {"switch", "circuit-skip"}:
+        raise SessionValidationError(
+            f"unsupported llm/fallback kind: {kind!r}"
+        )
+    _require_str(data.get("fromProvider"), "fromProvider")
+    _require_str(data.get("fromModel"), "fromModel")
+    to_provider = data.get("toProvider")
+    to_model = data.get("toModel")
+    if kind == "switch":
+        _require_str(to_provider, "toProvider")
+        _require_str(to_model, "toModel")
+    else:
+        if to_provider is not None:
+            _require_str(to_provider, "toProvider")
+        if to_model is not None:
+            _require_str(to_model, "toModel")
+    _validate_failure(data.get("failure"))
+
+
+def _validate_llm_retry_started_event(data: dict[str, Any]) -> None:
+    _require_str(data.get("retryId"), "retryId")
+    _require_int(data.get("turn"), "turn")
+    _require_int(data.get("step"), "step")
+    retry = _require_int(data.get("retry"), "retry")
+    if retry < 1:
+        raise SessionValidationError("retry must be >= 1")
+
+
+def _validate_approval_asked_event(data: dict[str, Any]) -> None:
+    _require_str(data.get("id"), "id")
+    _require_str(data.get("toolName"), "toolName")
+    if data.get("callId") is not None:
+        _require_str(data.get("callId"), "callId")
+    if data.get("reason") is not None:
+        _require_str(data.get("reason"), "reason")
+
+
+def _validate_approval_decided_event(data: dict[str, Any]) -> None:
+    _require_str(data.get("id"), "id")
+    outcome = _require_str(data.get("outcome"), "outcome")
+    if outcome not in {"allowed-once", "rejected", "cancelled", "unavailable"}:
+        raise SessionValidationError(f"unsupported approval outcome: {outcome!r}")
+
+
+def _validate_session_end_seed_event(data: dict[str, Any]) -> None:
+    if data.get("inherited") is not None and data.get("inherited") is not True:
+        raise SessionValidationError("session/end-seed inherited must be true")
+
+
+def _validate_compaction_start_event(data: dict[str, Any]) -> None:
+    _require_str(data.get("compactionId"), "compactionId")
+    if data.get("sourceCommandId") is not None:
+        _require_str(data.get("sourceCommandId"), "sourceCommandId")
+    if data.get("turn") is not None:
+        _require_int(data.get("turn"), "turn")
+
+
+def _validate_compaction_summary_event(data: dict[str, Any]) -> None:
+    _require_str(data.get("compactionId"), "compactionId")
+    if data.get("sourceCommandId") is not None:
+        _require_str(data.get("sourceCommandId"), "sourceCommandId")
+    _validate_blocks(data.get("summary"), allow_tool_call=False)
+    _validate_shadowed_ref("", data)
+    _require_str(data.get("provider"), "provider")
+    _require_str(data.get("model"), "model")
+    if data.get("maxTokens") is not None:
+        _require_int(data.get("maxTokens"), "maxTokens")
+    if data.get("usage") is not None:
+        _validate_usage(data.get("usage"))
+    if "usageEstimated" in data and data["usageEstimated"] is not True:
+        raise SessionValidationError("usageEstimated must be true")
+    raw_output = data.get("rawOutput")
+    if raw_output is not None:
+        _validate_blocks(raw_output, allow_tool_call=False, allow_reasoning=True)
+        if data.get("llmStreamCall") is not True:
+            raise SessionValidationError("rawOutput requires llmStreamCall=true")
+    elif data.get("llmStreamCall") is not None:
+        raise SessionValidationError("llmStreamCall requires rawOutput")
+    if data.get("llmStreamCall") is not None and data.get("llmStreamCall") is not True:
+        raise SessionValidationError("llmStreamCall must be true")
+
+
+def _validate_compaction_end_event(data: dict[str, Any]) -> None:
+    _require_str(data.get("compactionId"), "compactionId")
+    if data.get("sourceCommandId") is not None:
+        _require_str(data.get("sourceCommandId"), "sourceCommandId")
+    if data.get("turn") is not None:
+        _require_int(data.get("turn"), "turn")
+    if data.get("error") is not None:
+        _require_str(data.get("error"), "error")
+
+
+def _validate_compaction_prune_event(data: dict[str, Any]) -> None:
+    _validate_shadowed_ref("", data)
+
+
+def _validate_subagent_start_event(data: dict[str, Any]) -> None:
+    _validate_subagent_run(data, ended=False)
+
+
+def _validate_subagent_end_event(data: dict[str, Any]) -> None:
+    _validate_subagent_run(data, ended=True)
+
+
 
 
 def _validate_job_registered(data: dict[str, Any]) -> None:
@@ -902,3 +941,38 @@ __all__ = [
     "validate_event",
     "validate_event_data",
 ]
+
+
+_EVENT_DATA_VALIDATORS: dict[str, Callable[[dict[str, Any]], None]] = {
+    "turn/start": _validate_turn_start_event,
+    "turn/end": _validate_turn_end_event,
+    "step/start": _validate_step_bounds_event,
+    "step/end": _validate_step_bounds_event,
+    "user/message": _validate_user_message_event,
+    "developer/message": _validate_developer_message_event,
+    "system/message": _validate_system_message_event,
+    "assistant/message": _validate_assistant_message_event,
+    "assistant/attempt": _validate_assistant_attempt_event,
+    "assistant/stream": _validate_assistant_stream_event,
+    "tool/call": _validate_tool_call_event,
+    "tool/result": _validate_tool_result_event,
+    "request/header": _validate_request_header_event,
+    "request/context": _validate_no_data_event,
+    "agent/inbox/spliced": _validate_inbox_spliced_event,
+    "llm/retry": _validate_llm_retry_event,
+    "llm/fallback": _validate_llm_fallback_event,
+    "llm/retry-started": _validate_llm_retry_started_event,
+    "approval/asked": _validate_approval_asked_event,
+    "approval/decided": _validate_approval_decided_event,
+    "session/end-seed": _validate_session_end_seed_event,
+    "compaction/start": _validate_compaction_start_event,
+    "compaction/summary": _validate_compaction_summary_event,
+    "compaction/end": _validate_compaction_end_event,
+    "compaction/prune": _validate_compaction_prune_event,
+    "subagent/catalog": _validate_subagent_catalog,
+    "subagent/descriptor": _validate_subagent_descriptor,
+    "subagent/start": _validate_subagent_start_event,
+    "subagent/end": _validate_subagent_end_event,
+    "job/registered": _validate_job_registered,
+    "job/settled": _validate_job_settled,
+}

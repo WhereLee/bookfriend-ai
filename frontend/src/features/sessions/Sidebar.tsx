@@ -3,6 +3,7 @@ import {
   BookOpen,
   Copy,
   MoreHorizontal,
+  Pencil,
   Moon,
   Plus,
   RefreshCw,
@@ -21,6 +22,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { cn } from "@/lib/cn";
 import { formatSessionTime, groupSessionsByDay } from "@/lib/format";
 import { SESSION_PHASE_LABEL, sessionSummaryStatus, sidebarHealthStatus } from "@/lib/sessionState";
+import { RenameSessionDialog } from "./RenameSessionDialog";
 
 export interface SidebarProps {
   sessions: SessionSummary[];
@@ -35,6 +37,7 @@ export interface SidebarProps {
   onNewChat: () => void;
   onSelectSession: (sessionId: string) => void;
   onDeleteSession: (session: SessionSummary) => void;
+  onRenameSession?: (session: SessionSummary, title: string) => Promise<void> | void;
   onCopySessionId: (session: SessionSummary) => void;
   onOpenInspector: () => void;
   onRefreshSessions: () => void;
@@ -78,6 +81,7 @@ function SessionRow({
   active,
   onSelect,
   onDelete,
+  onRename,
   onCopyId,
   onNavigate,
 }: {
@@ -85,6 +89,7 @@ function SessionRow({
   active: boolean;
   onSelect: (sessionId: string) => void;
   onDelete: (session: SessionSummary) => void;
+  onRename?: (session: SessionSummary) => void;
   onCopyId: (session: SessionSummary) => void;
   onNavigate?: () => void;
 }) {
@@ -133,6 +138,14 @@ function SessionRow({
             </IconButton>
           </MenuTrigger>
           <MenuContent>
+            {onRename ? (
+              <MenuItem
+                icon={<Pencil aria-hidden="true" className="size-3.5" />}
+                onSelect={() => onRename(session)}
+              >
+                重命名会话
+              </MenuItem>
+            ) : null}
             <MenuItem
               icon={<Copy aria-hidden="true" className="size-3.5" />}
               onSelect={() => onCopyId(session)}
@@ -166,6 +179,7 @@ export function SidebarContent({
   onNewChat,
   onSelectSession,
   onDeleteSession,
+  onRenameSession,
   onCopySessionId,
   onOpenInspector,
   onRefreshSessions,
@@ -176,6 +190,7 @@ export function SidebarContent({
   onNavigate,
 }: SidebarContentProps) {
   const [query, setQuery] = useState("");
+  const [renameTarget, setRenameTarget] = useState<SessionSummary | null>(null);
   const normalized = query.trim().toLowerCase();
   const filtered = useMemo(() => {
     if (!normalized) return sessions;
@@ -324,6 +339,7 @@ export function SidebarContent({
                     active={session.id === activeSessionId}
                     onSelect={onSelectSession}
                     onDelete={onDeleteSession}
+                    onRename={onRenameSession ? setRenameTarget : undefined}
                     onCopyId={onCopySessionId}
                     onNavigate={onNavigate}
                   />
@@ -366,6 +382,22 @@ export function SidebarContent({
           </IconButton>
         </div>
       </div>
+      {renameTarget ? (
+        <RenameSessionDialog
+          key={renameTarget.id}
+          open
+          initialTitle={renameTarget.title || ""}
+          onOpenChange={(open) => {
+            if (!open) setRenameTarget(null);
+          }}
+          onSubmit={async (title) => {
+            const target = renameTarget;
+            if (!target || !onRenameSession) return;
+            await onRenameSession(target, title);
+            setRenameTarget(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

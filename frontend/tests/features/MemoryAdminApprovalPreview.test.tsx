@@ -196,6 +196,65 @@ describe("memory admin approval preview", () => {
     expect(onResolve).toHaveBeenCalledWith("apr_revert", "reject");
   });
 
+  it("shows Chinese structured previews for memory point write tools", () => {
+    renderSingleApproval({
+      id: "apr_pt_update",
+      callId: "call-pt-update",
+      toolName: "update_memory_point",
+      arguments: {
+        point_id: "pt_001",
+        base_version: 2,
+        content: "修改后的记忆点内容",
+        importance: 4,
+        reason: "记偏了",
+      },
+    });
+    expect(document.querySelector(".approval-tool")).toHaveTextContent("修改记忆点");
+    const updateText = previewText();
+    for (const value of ["pt_001", "修改后的记忆点内容", "记偏了"]) {
+      expect(updateText).toContain(value);
+    }
+    expect(updateText).toMatch(/版本\D{0,6}2/);
+    expect(updateText).toMatch(/重要度\D{0,6}4/);
+    expect(updateText).not.toContain('"point_id"');
+  });
+
+  it("shows Chinese structured previews for retire/restore/revert memory point", () => {
+    for (const [toolName, title, extraArgs, expectedText] of [
+      ["retire_memory_point", "遗忘记忆点", {}, /可恢复|恢复/],
+      ["restore_memory_point", "恢复记忆点", {}, /恢复/],
+      ["revert_memory_point", "回退记忆点", { target_version: 1 }, /内容|重要度/],
+    ] as const) {
+      const { unmount } = render(
+        <ApprovalTray
+          approvals={[
+            makeApproval({
+              id: `apr_${toolName}`,
+              callId: `call-${toolName}`,
+              toolName,
+              arguments: {
+                point_id: "pt_002",
+                base_version: 3,
+                reason: "读者要求",
+                ...extraArgs,
+              },
+            }),
+          ]}
+          presentations={[]}
+          busyIds={new Set()}
+          onResolve={vi.fn()}
+        />,
+      );
+      expect(document.querySelector(".approval-tool")).toHaveTextContent(title);
+      const text = previewText();
+      expect(text).toContain("pt_002");
+      expect(text).toContain("读者要求");
+      expect(text).toMatch(/版本\D{0,6}3/);
+      expect(text).toMatch(expectedText);
+      unmount();
+    }
+  });
+
   it("keeps save_note approval rendering unchanged", async () => {
     const user = userEvent.setup();
     const { onResolve } = renderSingleApproval({

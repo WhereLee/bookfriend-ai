@@ -11,7 +11,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:  # pragma: no cover - 仅供类型检查
-    from ..memory.repo import MemoryEvidence, WikiPage, WikiRevision
+    from ..memory.repo import (
+        MemoryEvidence,
+        MemoryPoint,
+        MemoryPointEvidence,
+        MemoryPointRevision,
+        WikiPage,
+        WikiRevision,
+    )
 
 
 class MemoryAdminService(Protocol):
@@ -86,6 +93,63 @@ class MemoryAdminService(Protocol):
         target_version: int,
         reason: str,
     ) -> "WikiPage": ...
+
+    def admin_list_points(
+        self,
+        *,
+        bound_book_id: str | None,
+        scope: str = "context",
+        status: str = "all",
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list["MemoryPoint"], int]: ...
+
+    def admin_read_point(
+        self, *, bound_book_id: str | None, point_id: str
+    ) -> tuple[
+        "MemoryPoint",
+        list["MemoryPointEvidence"],
+        list["MemoryPointRevision"],
+    ]: ...
+
+    def admin_update_point(
+        self,
+        *,
+        bound_book_id: str | None,
+        point_id: str,
+        base_version: int,
+        content: str | None = None,
+        importance: int | None = None,
+        reason: str,
+    ) -> "MemoryPoint": ...
+
+    def admin_retire_point(
+        self,
+        *,
+        bound_book_id: str | None,
+        point_id: str,
+        base_version: int,
+        reason: str,
+    ) -> "MemoryPoint": ...
+
+    def admin_restore_point(
+        self,
+        *,
+        bound_book_id: str | None,
+        point_id: str,
+        base_version: int,
+        reason: str,
+    ) -> "MemoryPoint": ...
+
+    def admin_revert_point(
+        self,
+        *,
+        bound_book_id: str | None,
+        point_id: str,
+        base_version: int,
+        target_version: int,
+        reason: str,
+    ) -> "MemoryPoint": ...
 
 
 class MemoryAdminBox(Protocol):

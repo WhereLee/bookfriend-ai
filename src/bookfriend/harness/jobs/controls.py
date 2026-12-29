@@ -111,22 +111,51 @@ def _bound_body(body: str, max_bytes: int | None) -> str:
     return raw[start:].decode("utf-8")
 
 
-def register_job_tools(
-    registry: JobRegistry,
-    tools: ToolRegistry,
-    *,
-    notifier: JobsNotifier,
-    wait_default_ms: int = WAIT_DEFAULT_MS,
-    wait_cap_ms: int = WAIT_CAP_MS,
-) -> None:
-    if wait_default_ms <= 0 or wait_cap_ms <= 0:
-        raise ValueError("wait timeouts must be positive")
-    if wait_default_ms > wait_cap_ms:
-        raise ValueError(
-            f"wait_default_ms ({wait_default_ms}) exceeds "
-            f"wait_cap_ms ({wait_cap_ms})"
-        )
+_JOB_OUTPUT_PARAMETERS: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "job_id": {
+            "type": "string",
+            "description": "Job id returned by the tool that started the background work.",
+        },
+        "wait": {
+            "type": "boolean",
+            "description": (
+                "Block until the job finishes or the timeout "
+                "expires; a timed-out wait leaves the job running. "
+                "Defaults to false."
+            ),
+        },
+        "timeout_ms": {
+            "type": "number",
+            "description": (
+                "Max wait in milliseconds with wait: true. "
+                "Defaults to and is capped by configuration."
+            ),
+        },
+    },
+    "required": ["job_id"],
+}
 
+_JOB_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "text": {"type": "string"},
+        "job": dict(PUBLIC_JOB_SCHEMA),
+    },
+    "required": ["text", "job"],
+}
+
+
+def _build_job_output_tool(
+    registry: JobRegistry,
+    notifier: JobsNotifier,
+    *,
+    wait_default_ms: int,
+    wait_cap_ms: int,
+) -> ToolDefinition:
     def job_output_execute(args: Mapping[str, Any], context: Any) -> dict[str, Any]:
         job_id = _validate_job_id(args.get("job_id"))
         timeout_arg = args.get("timeout_ms")
@@ -210,18 +239,23 @@ def register_job_tools(
         return (TextBlock(f"{body}{separator}{status_line(value['job'])}"),)
 
     jobs_output = ToolOutput(
-        schema={
-            "type": "object",
-            "additionalProperties": False,
-            "properties": {
-                "text": {"type": "string"},
-                "job": dict(PUBLIC_JOB_SCHEMA),
-            },
-            "required": ["text", "job"],
-        },
+        schema=_JOB_OUTPUT_SCHEMA,
         render=job_output_render,
     )
+    return ToolDefinition(
+        name="job_output",
+        description=(
+            "Read a background job: output since the previous read for "
+            "stream jobs, or the result of a finished final-output job."
+        ),
+        parameters=_JOB_OUTPUT_PARAMETERS,
+        output=jobs_output,
+        execute=job_output_execute,
+        timeout_s=JOB_OUTPUT_TIMEOUT_S,
+    )
 
+
+def _build_job_list_tool(registry: JobRegistry) -> ToolDefinition:
     def job_list_execute(_args: Mapping[str, Any], context: Any) -> list[dict[str, Any]]:
         agent = _require_agent(context, "job_list")
         return [public_job(view) for view in registry.list(agent.id)]
@@ -236,7 +270,26 @@ def register_job_tools(
             for job in jobs
         ]
         return (TextBlock("\n".join(lines)),)
+    return ToolDefinition(
+        name="job_list",
+        description=(
+            "List your background jobs (running and finished) with their "
+            "ids, kinds, and statuses."
+        ),
+        parameters={"type": "object", "additionalProperties": False, "properties": {}},
+        output=ToolOutput(
+            schema={"type": "array", "items": dict(PUBLIC_JOB_SCHEMA)},
+            render=job_list_render,
+        ),
+        execute=job_list_execute,
+        concurrency_safe=lambda _args: True,
+        timeout_s=JOB_CONTROL_TIMEOUT_S,
+    )
 
+
+def _build_job_kill_tool(
+    registry: JobRegistry, notifier: JobsNotifier
+) -> ToolDefinition:
     def job_kill_execute(args: Mapping[str, Any], context: Any) -> dict[str, Any]:
         job_id = _validate_job_id(args.get("job_id"))
         reason = args.get("reason")
@@ -287,86 +340,57 @@ def register_job_tools(
         },
         render=job_kill_render,
     )
+    return ToolDefinition(
+        name="job_kill",
+        description="Request cancellation of a running background job.",
+        parameters={
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "job_id": {
+                    "type": "string",
+                    "description": "Job id returned by the tool that started the background work.",
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Optional short reason, recorded in the log and forwarded to the job.",
+                },
+            },
+            "required": ["job_id"],
+        },
+        output=jobs_kill_output,
+        execute=job_kill_execute,
+        timeout_s=JOB_CONTROL_TIMEOUT_S,
+    )
 
+
+def register_job_tools(
+    registry: JobRegistry,
+    tools: ToolRegistry,
+    *,
+    notifier: JobsNotifier,
+    wait_default_ms: int = WAIT_DEFAULT_MS,
+    wait_cap_ms: int = WAIT_CAP_MS,
+) -> None:
+    if wait_default_ms <= 0 or wait_cap_ms <= 0:
+        raise ValueError("wait timeouts must be positive")
+    if wait_default_ms > wait_cap_ms:
+        raise ValueError(
+            f"wait_default_ms ({wait_default_ms}) exceeds "
+            f"wait_cap_ms ({wait_cap_ms})"
+        )
     tools.register(
-        ToolDefinition(
-            name="job_output",
-            description=(
-                "Read a background job: output since the previous read for "
-                "stream jobs, or the result of a finished final-output job."
-            ),
-            parameters={
-                "type": "object",
-                "additionalProperties": False,
-                "properties": {
-                    "job_id": {
-                        "type": "string",
-                        "description": "Job id returned by the tool that started the background work.",
-                    },
-                    "wait": {
-                        "type": "boolean",
-                        "description": (
-                            "Block until the job finishes or the timeout "
-                            "expires; a timed-out wait leaves the job running. "
-                            "Defaults to false."
-                        ),
-                    },
-                    "timeout_ms": {
-                        "type": "number",
-                        "description": (
-                            "Max wait in milliseconds with wait: true. "
-                            "Defaults to and is capped by configuration."
-                        ),
-                    },
-                },
-                "required": ["job_id"],
-            },
-            output=jobs_output,
-            execute=job_output_execute,
-            timeout_s=JOB_OUTPUT_TIMEOUT_S,
+        _build_job_output_tool(
+            registry,
+            notifier,
+            wait_default_ms=wait_default_ms,
+            wait_cap_ms=wait_cap_ms,
         )
     )
-    tools.register(
-        ToolDefinition(
-            name="job_list",
-            description=(
-                "List your background jobs (running and finished) with their "
-                "ids, kinds, and statuses."
-            ),
-            parameters={"type": "object", "additionalProperties": False, "properties": {}},
-            output=ToolOutput(
-                schema={"type": "array", "items": dict(PUBLIC_JOB_SCHEMA)},
-                render=job_list_render,
-            ),
-            execute=job_list_execute,
-            concurrency_safe=lambda _args: True,
-            timeout_s=JOB_CONTROL_TIMEOUT_S,
-        )
-    )
-    tools.register(
-        ToolDefinition(
-            name="job_kill",
-            description="Request cancellation of a running background job.",
-            parameters={
-                "type": "object",
-                "additionalProperties": False,
-                "properties": {
-                    "job_id": {
-                        "type": "string",
-                        "description": "Job id returned by the tool that started the background work.",
-                    },
-                    "reason": {
-                        "type": "string",
-                        "description": "Optional short reason, recorded in the log and forwarded to the job.",
-                    },
-                },
-                "required": ["job_id"],
-            },
-            output=jobs_kill_output,
-            execute=job_kill_execute,
-            timeout_s=JOB_CONTROL_TIMEOUT_S,
-        )
-    )
+    tools.register(_build_job_list_tool(registry))
+    tools.register(_build_job_kill_tool(registry, notifier))
+
+
 
 
 def fit_notice(snapshot: Mapping[str, Any]) -> str:

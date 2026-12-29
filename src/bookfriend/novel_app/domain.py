@@ -356,7 +356,7 @@ def _novel_context(library: NovelLibrary) -> Callable[[AssembleContext], str]:
     return render
 
 
-def create_novel_domain(library: NovelLibrary) -> DomainPack:
+def _build_list_books_tool(library: NovelLibrary) -> ToolDefinition:
     def list_books_execute(_args: Mapping[str, Any], context: Any) -> dict[str, Any]:
         bound = _bound_book_id(context) or ""
         books = _typed(library.list_books)
@@ -368,80 +368,6 @@ def create_novel_domain(library: NovelLibrary) -> DomainPack:
         if errors:
             result["errors"] = errors
         return result
-
-    def list_chapters_execute(
-        args: Mapping[str, Any], context: Any
-    ) -> dict[str, Any]:
-        book_id = _resolve_book_id(args, context)
-        offset, limit = _page_args(
-            args,
-            default_limit=DEFAULT_CHAPTER_PAGE_LIMIT,
-            max_limit=MAX_CHAPTER_PAGE_LIMIT,
-        )
-        payload = _typed(lambda: library.chapters_payload(book_id))
-        book = payload["book"]
-        all_chapters = payload["chapters"]
-        selected = all_chapters[offset : offset + limit]
-        chapters = [
-            {
-                "seq": item["seq"],
-                "title": item["title"],
-                "kind": item["kind"],
-                "volume": item["volume"],
-                "lineCount": item["lineCount"],
-                "charCount": item["charCount"],
-            }
-            for item in selected
-        ]
-        return {
-            "bookId": book["id"],
-            "title": book["title"],
-            "author": book["author"],
-            "chapterCount": book["chapterCount"],
-            "charCount": book["charCount"],
-            "offset": offset,
-            "limit": limit,
-            "hasMore": offset + len(chapters) < len(all_chapters),
-            "chapters": chapters,
-        }
-
-    def read_chapter_execute(args: Mapping[str, Any], context: Any) -> dict[str, Any]:
-        book_id = _resolve_book_id(args, context)
-        seq = args.get("seq")
-        if isinstance(seq, bool) or not isinstance(seq, int):
-            raise ToolRuntimeError(
-                f"invalid seq: expected an integer, got {seq!r}", INVALID_ARGS
-            )
-        start = _optional_line_arg(args, "start_line")
-        end = _optional_line_arg(args, "end_line")
-        return _typed(lambda: library.read(book_id, seq, start, end))
-
-    def search_text_execute(args: Mapping[str, Any], context: Any) -> dict[str, Any]:
-        book_id = _resolve_book_id(args, context)
-        query = args.get("query")
-        if not isinstance(query, str) or query == "":
-            raise ToolRuntimeError(
-                "invalid query: expected a non-empty string", INVALID_ARGS
-            )
-        offset, limit = _page_args(
-            args,
-            default_limit=DEFAULT_SEARCH_LIMIT,
-            max_limit=MAX_SEARCH_LIMIT,
-        )
-        case_sensitive = args.get("case_sensitive", False)
-        if not isinstance(case_sensitive, bool):
-            raise ToolRuntimeError(
-                "invalid case_sensitive: expected a boolean", INVALID_ARGS
-            )
-        return _typed(
-            lambda: library.search(
-                book_id,
-                query,
-                offset=offset,
-                limit=limit,
-                case_sensitive=case_sensitive,
-            )
-        )
 
     list_books_tool = ToolDefinition(
         name="list_books",
@@ -481,6 +407,45 @@ def create_novel_domain(library: NovelLibrary) -> DomainPack:
         read_only=True,
         idempotent=True,
     )
+    return list_books_tool
+
+
+def _build_list_chapters_tool(library: NovelLibrary) -> ToolDefinition:
+    def list_chapters_execute(
+        args: Mapping[str, Any], context: Any
+    ) -> dict[str, Any]:
+        book_id = _resolve_book_id(args, context)
+        offset, limit = _page_args(
+            args,
+            default_limit=DEFAULT_CHAPTER_PAGE_LIMIT,
+            max_limit=MAX_CHAPTER_PAGE_LIMIT,
+        )
+        payload = _typed(lambda: library.chapters_payload(book_id))
+        book = payload["book"]
+        all_chapters = payload["chapters"]
+        selected = all_chapters[offset : offset + limit]
+        chapters = [
+            {
+                "seq": item["seq"],
+                "title": item["title"],
+                "kind": item["kind"],
+                "volume": item["volume"],
+                "lineCount": item["lineCount"],
+                "charCount": item["charCount"],
+            }
+            for item in selected
+        ]
+        return {
+            "bookId": book["id"],
+            "title": book["title"],
+            "author": book["author"],
+            "chapterCount": book["chapterCount"],
+            "charCount": book["charCount"],
+            "offset": offset,
+            "limit": limit,
+            "hasMore": offset + len(chapters) < len(all_chapters),
+            "chapters": chapters,
+        }
 
     list_chapters_tool = ToolDefinition(
         name="list_chapters",
@@ -544,6 +509,20 @@ def create_novel_domain(library: NovelLibrary) -> DomainPack:
         read_only=True,
         idempotent=True,
     )
+    return list_chapters_tool
+
+
+def _build_read_chapter_tool(library: NovelLibrary) -> ToolDefinition:
+    def read_chapter_execute(args: Mapping[str, Any], context: Any) -> dict[str, Any]:
+        book_id = _resolve_book_id(args, context)
+        seq = args.get("seq")
+        if isinstance(seq, bool) or not isinstance(seq, int):
+            raise ToolRuntimeError(
+                f"invalid seq: expected an integer, got {seq!r}", INVALID_ARGS
+            )
+        start = _optional_line_arg(args, "start_line")
+        end = _optional_line_arg(args, "end_line")
+        return _typed(lambda: library.read(book_id, seq, start, end))
 
     read_chapter_tool = ToolDefinition(
         name="read_chapter",
@@ -619,6 +598,115 @@ def create_novel_domain(library: NovelLibrary) -> DomainPack:
         read_only=True,
         idempotent=True,
     )
+    return read_chapter_tool
+
+
+_SEARCH_TEXT_PARAMETERS: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "book_id": {
+            "type": "string",
+            "description": "小说 ID；省略则使用当前会话绑定的小说。",
+        },
+        "query": {
+            "type": "string",
+            "description": "要搜索的原文子串（不能为空）。",
+        },
+        "offset": {
+            "type": "integer",
+            "description": "从第几行匹配开始返回（0-based，默认 0）；翻页时使用上次结果给出的下一 offset。",
+        },
+        "limit": {
+            "type": "integer",
+            "description": (
+                f"最多返回多少行匹配（默认 {DEFAULT_SEARCH_LIMIT}，"
+                f"上限 {MAX_SEARCH_LIMIT}）；为避免漏查可一次取较大分页。"
+            ),
+        },
+        "case_sensitive": {
+            "type": "boolean",
+            "description": "是否区分大小写（默认 false）。",
+        },
+    },
+    "required": ["query"],
+}
+
+_SEARCH_TEXT_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "bookId": {"type": "string"},
+        "bookTitle": {"type": "string"},
+        "query": {"type": "string"},
+        "caseSensitive": {"type": "boolean"},
+        "offset": {"type": "integer"},
+        "limit": {"type": "integer"},
+        "totalMatches": {"type": "integer"},
+        "hasMore": {"type": "boolean"},
+        "matches": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "chapter": {"type": "integer"},
+                    "title": {"type": "string"},
+                    "kind": {"type": "string"},
+                    "line": {"type": "integer"},
+                    "text": {"type": "string"},
+                },
+                "required": [
+                    "chapter",
+                    "title",
+                    "kind",
+                    "line",
+                    "text",
+                ],
+            },
+        },
+    },
+    "required": [
+        "bookId",
+        "bookTitle",
+        "query",
+        "caseSensitive",
+        "offset",
+        "limit",
+        "totalMatches",
+        "hasMore",
+        "matches",
+    ],
+}
+
+
+def _build_search_text_tool(library: NovelLibrary) -> ToolDefinition:
+    def search_text_execute(args: Mapping[str, Any], context: Any) -> dict[str, Any]:
+        book_id = _resolve_book_id(args, context)
+        query = args.get("query")
+        if not isinstance(query, str) or query == "":
+            raise ToolRuntimeError(
+                "invalid query: expected a non-empty string", INVALID_ARGS
+            )
+        offset, limit = _page_args(
+            args,
+            default_limit=DEFAULT_SEARCH_LIMIT,
+            max_limit=MAX_SEARCH_LIMIT,
+        )
+        case_sensitive = args.get("case_sensitive", False)
+        if not isinstance(case_sensitive, bool):
+            raise ToolRuntimeError(
+                "invalid case_sensitive: expected a boolean", INVALID_ARGS
+            )
+        return _typed(
+            lambda: library.search(
+                book_id,
+                query,
+                offset=offset,
+                limit=limit,
+                case_sensitive=case_sensitive,
+            )
+        )
 
     search_text_tool = ToolDefinition(
         name="search_text",
@@ -629,83 +717,9 @@ def create_novel_domain(library: NovelLibrary) -> DomainPack:
             "搜索结果只是定位线索，涉及因果、时间顺序、师承关系或上下文时，"
             "务必再用 read_chapter 读取相邻行确认。省略 book_id 时使用当前会话绑定的小说。"
         ),
-        parameters={
-            "type": "object",
-            "additionalProperties": False,
-            "properties": {
-                "book_id": {
-                    "type": "string",
-                    "description": "小说 ID；省略则使用当前会话绑定的小说。",
-                },
-                "query": {
-                    "type": "string",
-                    "description": "要搜索的原文子串（不能为空）。",
-                },
-                "offset": {
-                    "type": "integer",
-                    "description": "从第几行匹配开始返回（0-based，默认 0）；翻页时使用上次结果给出的下一 offset。",
-                },
-                "limit": {
-                    "type": "integer",
-                    "description": (
-                        f"最多返回多少行匹配（默认 {DEFAULT_SEARCH_LIMIT}，"
-                        f"上限 {MAX_SEARCH_LIMIT}）；为避免漏查可一次取较大分页。"
-                    ),
-                },
-                "case_sensitive": {
-                    "type": "boolean",
-                    "description": "是否区分大小写（默认 false）。",
-                },
-            },
-            "required": ["query"],
-        },
+        parameters=_SEARCH_TEXT_PARAMETERS,
         output=ToolOutput(
-            schema={
-                "type": "object",
-                "additionalProperties": False,
-                "properties": {
-                    "bookId": {"type": "string"},
-                    "bookTitle": {"type": "string"},
-                    "query": {"type": "string"},
-                    "caseSensitive": {"type": "boolean"},
-                    "offset": {"type": "integer"},
-                    "limit": {"type": "integer"},
-                    "totalMatches": {"type": "integer"},
-                    "hasMore": {"type": "boolean"},
-                    "matches": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "additionalProperties": False,
-                            "properties": {
-                                "chapter": {"type": "integer"},
-                                "title": {"type": "string"},
-                                "kind": {"type": "string"},
-                                "line": {"type": "integer"},
-                                "text": {"type": "string"},
-                            },
-                            "required": [
-                                "chapter",
-                                "title",
-                                "kind",
-                                "line",
-                                "text",
-                            ],
-                        },
-                    },
-                },
-                "required": [
-                    "bookId",
-                    "bookTitle",
-                    "query",
-                    "caseSensitive",
-                    "offset",
-                    "limit",
-                    "totalMatches",
-                    "hasMore",
-                    "matches",
-                ],
-            },
+            schema=_SEARCH_TEXT_OUTPUT_SCHEMA,
             render=_render_search,
         ),
         execute=search_text_execute,
@@ -714,16 +728,19 @@ def create_novel_domain(library: NovelLibrary) -> DomainPack:
         read_only=True,
         idempotent=True,
     )
+    return search_text_tool
 
+
+def create_novel_domain(library: NovelLibrary) -> DomainPack:
     return DomainPack(
         id="novel",
         name="书友",
         order=10,
         tools=(
-            list_books_tool,
-            list_chapters_tool,
-            read_chapter_tool,
-            search_text_tool,
+            _build_list_books_tool(library),
+            _build_list_chapters_tool(library),
+            _build_read_chapter_tool(library),
+            _build_search_text_tool(library),
         ),
         prompt_contexts=(
             PromptContext(

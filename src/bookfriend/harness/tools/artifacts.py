@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shutil
@@ -8,6 +9,8 @@ import uuid
 from pathlib import Path
 
 from ..standards import SESSION_ID_MAX_CHARS
+
+log = logging.getLogger(__name__)
 
 _SAFE = re.compile(r"[^A-Za-z0-9_.-]+")
 _SESSION_ID_RE = re.compile(
@@ -117,8 +120,12 @@ class ArtifactStore:
                 except OSError:
                     try:
                         temp.unlink(missing_ok=True)
-                    except OSError:
-                        pass
+                    except OSError as exc:
+                        log.warning(
+                            "artifact temp file unlink failed: %s",
+                            type(exc).__name__,
+                            exc_info=True,
+                        )
                     raise
                 stat = path.stat()
                 self._entries[path] = (stat.st_size, stat.st_mtime)

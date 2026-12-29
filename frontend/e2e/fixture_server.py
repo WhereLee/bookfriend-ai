@@ -341,8 +341,6 @@ class _FakeMemoryService:
                 "snippet": "郭靖不是不聪明，而是不肯用聪明绕开该不该负人。",
                 "updatedAtMs": 1700000000000,
                 "importance": 4,
-                "rerankScore": 0.9123,
-                "similarity": 0.8123,
             },
             {
                 "pageId": "mem_fixture_user",
@@ -353,11 +351,9 @@ class _FakeMemoryService:
                 "snippet": "读武侠最看重人物前后自洽。",
                 "updatedAtMs": 1700000001000,
                 "importance": 5,
-                "rerankScore": 0.4567,
-                "similarity": None,
             },
         ]
-        return WikiSearchOutcome(hits=hits[:limit], vector_hits=2, bm25_hits=1)
+        return WikiSearchOutcome(hits=hits[:limit])
 
     def explicit_save(
         self,
@@ -398,7 +394,7 @@ class _FakeMemoryService:
         return []
 
     def search_conversation(self, *, query, current_book_id, scope="book", limit=5):
-        return SimpleNamespace(hits=[], vector_hits=0, bm25_hits=0)
+        return SimpleNamespace(hits=[])
 
     def render_index(self, current_book_id, book_title=None):
         return ""
@@ -407,9 +403,6 @@ class _FakeMemoryService:
         return ReviewReport(0, (), 0, 0)
 
     def trigger_extract(self, book_id=None):
-        return None
-
-    def trigger_vectorize(self):
         return None
 
     def status_payload(self):

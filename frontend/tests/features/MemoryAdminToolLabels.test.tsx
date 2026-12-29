@@ -4,21 +4,27 @@ import { describe, expect, it } from "vitest";
 import { MEMORY_ADMIN_TOOL_LABELS } from "@/features/memoryAdmin/memoryAdminConfig";
 import { StreamingMessage } from "@/features/thread/StreamingMessage";
 
-// 契约锚点：docs/memory-admin-architecture.md §2.4 / §6 工具准备态中文标签（9 个管理员白名单工具）。
+// 契约锚点：docs/memory-admin-architecture.md §2.4 / §6 工具准备态中文标签（管理员白名单 15 个工具）。
 const EXPECTED_LABELS: ReadonlyArray<readonly [string, string]> = [
   ["list_memory_pages", "正在准备查看记忆列表"],
+  ["list_memory_points", "正在准备查看记忆点列表"],
   ["read_memory_page", "正在准备读取记忆页"],
+  ["read_memory_point", "正在准备读取记忆点"],
   ["update_memory_page", "正在准备修改记忆页"],
   ["merge_memory_pages", "正在准备合并记忆页"],
   ["retire_memory_page", "正在准备遗忘记忆页"],
   ["restore_memory_page", "正在准备恢复记忆页"],
   ["revert_memory_page", "正在准备回退记忆页"],
+  ["update_memory_point", "正在准备修改记忆点"],
+  ["retire_memory_point", "正在准备遗忘记忆点"],
+  ["restore_memory_point", "正在准备恢复记忆点"],
+  ["revert_memory_point", "正在准备回退记忆点"],
   ["search_conversation", "正在准备检索历史对话"],
   ["search_wiki", "正在准备检索长期记忆"],
 ];
 
 describe("memory admin tool preparing labels", () => {
-  it("maps all nine whitelist tools to Chinese preparing labels", () => {
+  it("maps all fifteen whitelist tools to Chinese preparing labels", () => {
     for (const [name, label] of EXPECTED_LABELS) {
       expect(MEMORY_ADMIN_TOOL_LABELS[name]).toBe(label);
       expect(MEMORY_ADMIN_TOOL_LABELS[name]).not.toContain("正在准备调用");
@@ -28,7 +34,7 @@ describe("memory admin tool preparing labels", () => {
     );
   });
 
-  it("renders all nine preparing rows with Chinese labels and never the fallback copy", () => {
+  it("renders all fifteen preparing rows with Chinese labels and never the fallback copy", () => {
     const liveTools = EXPECTED_LABELS.map(([name], index) => ({
       index,
       callId: `call-${index}`,

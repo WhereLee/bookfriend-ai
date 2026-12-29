@@ -25,12 +25,8 @@ _EMBEDDING_DIM_LITERAL = 1792
 
 _ENV_KEYS = (
     "BOOKFRIEND_MEMORY_ENABLED",
-    "BOOKFRIEND_MEMORY_PG_HOST",
-    "BOOKFRIEND_MEMORY_PG_PORT",
-    "BOOKFRIEND_MEMORY_PG_DB",
-    "BOOKFRIEND_MEMORY_PG_USER",
-    "BOOKFRIEND_MEMORY_PG_PASSWORD",
     "BOOKFRIEND_MEMORY_TURN_THRESHOLD",
+    "BOOKFRIEND_MEMORY_DB_PATH",
 )
 
 
@@ -78,11 +74,13 @@ def _insert(
     next_last_seq: int,
     now_ms: int = 1_000,
 ) -> int:
-    return repo.insert_messages_and_advance_cursor(
+    return repo.commit_ingest_batch(
         session_id=session_id,
         book_id=book_id,
         rows=rows,
         next_last_seq=next_last_seq,
+        byte_offset=0,
+        turn_counter=0,
         now_ms=now_ms,
     )
 
@@ -251,17 +249,12 @@ def _messages_by_content(messages: list[Any]) -> dict[str, Any]:
 
 
 def test_constants_table_matches_spec_literals_exactly() -> None:
-    """锚点：memory-coding-spec §4.2 + V3 §7 常量登记总表（72 个常量为独立字面量、类型逐一核对）。"""
+    """锚点：memory-sqlite-migration §2 常量登记表（SQLite+FTS 版：无 PG/向量/重排模型常量）。"""
     from bookfriend.novel_app.memory import constants
 
     expected: dict[str, Any] = {
-        "MEMORY_SCHEMA_VERSION": 3,
-        "MEMORY_DEFAULT_PG_HOST": "127.0.0.1",
-        "MEMORY_DEFAULT_PG_PORT": 5432,
-        "MEMORY_DEFAULT_PG_DB": "bookfriend_memory",
-        "MEMORY_DEFAULT_PG_USER": "postgres",
-        "MEMORY_PG_CONNECT_TIMEOUT_S": 5,
-        "MEMORY_PG_STATEMENT_TIMEOUT_MS": 15000,
+        "MEMORY_SCHEMA_VERSION": 8,
+        "SQLITE_BUSY_TIMEOUT_MS": 5000,
         "MEMORY_DEFAULT_TURN_THRESHOLD": 10,
         "MEMORY_DEFAULT_ENABLED": True,
         "B_BATCH_MAX_MESSAGES": 80,
@@ -269,10 +262,28 @@ def test_constants_table_matches_spec_literals_exactly() -> None:
         "B_SINGLE_MESSAGE_PROMPT_CHARS": 6000,
         "B_RETIRE_REASON_MAX_CHARS": 300,
         "B_MIN_CANDIDATE_FILL": 3,
-        "MEMORY_INGEST_INTERVAL_S": 5.0,
         "SAVE_MEMORY_AUTO_TITLE_CHARS": 24,
         "B_MAX_CANDIDATE_PAGES": 12,
         "B_CANDIDATE_FULL_MAX_CHARS": 24000,
+        "B_CANDIDATE_CATALOG_MAX_PAGES": 200,
+        "B_CANDIDATE_CATALOG_MAX_CHARS": 12000,
+        "B_PAGE_SELECTION_MAX_TOKENS": 16384,
+        "B_MAX_SELECTED_CANDIDATE_PAGES": 12,
+        "BOOK_PROMPT_MAX_CHARS": 4000,
+        "PROFILE_ITEM_MAX_CHARS": 1200,
+        "PROFILE_ITEMS_MAX": 100,
+        "PROFILE_INJECT_MAX_ITEMS": 20,
+        "PROFILE_INJECT_MAX_CHARS": 4000,
+        "B_PROFILE_UPDATES_MAX": 20,
+        "MEMORY_POINT_CONTENT_MAX_CHARS": 600,
+        "B_POINT_UPDATES_MAX": 20,
+        "B_POINT_CATALOG_MAX_POINTS": 200,
+        "B_POINT_CATALOG_MAX_CHARS": 12000,
+        "POINT_INJECT_MAX_ITEMS": 20,
+        "POINT_INJECT_MAX_CHARS": 3000,
+        "RECALL_POINT_LIMIT_DEFAULT": 10,
+        "RECALL_POINT_LIMIT_MAX": 20,
+        "RECALL_POINT_EVIDENCE_MAX": 3,
         "B_SUMMARY_MAX_CHARS": 120,
         "B_BODY_MAX_CHARS": 6000,
         "B_TITLE_MAX_CHARS": 40,
@@ -282,31 +293,33 @@ def test_constants_table_matches_spec_literals_exactly() -> None:
         "B_FAILURE_COOLDOWN_S": 300.0,
         "B_REQUEST_TIMEOUT_S": 60.0,
         "B_STREAM_IDLE_TIMEOUT_S": 30.0,
-        "MEMORY_PROMPT_VERSION": "memory-b-v0.2",
+        "MEMORY_PROMPT_VERSION": "memory-b-v0.6",
         "WIKI_INDEX_MAX_USER_ITEMS": 20,
         "WIKI_INDEX_MAX_BOOK_ITEMS": 30,
         "WIKI_INDEX_MAX_CHARS": 6000,
-        "EMBEDDING_DIM": 1792,
-        "EMBEDDING_MAX_TOKENS": 512,
-        "EMBEDDING_BATCH_SIZE": 16,
-        "EMBEDDING_POLL_INTERVAL_S": 2.0,
-        "RERANK_MAX_TOKENS": 512,
-        "RERANK_BATCH_SIZE": 16,
-        "RAG_VECTOR_TOP_K": 20,
-        "RAG_BM25_TOP_K": 20,
-        "RAG_BM25_MIN_SCORE": 0.0,
-        "RAG_RRF_K": 60,
-        "RAG_RERANK_TOP_N": 30,
-        "RAG_FINAL_LIMIT_DEFAULT": 5,
-        "RAG_FINAL_LIMIT_MAX": 10,
-        "RAG_ITEM_MAX_CHARS": 1200,
-        "RAG_TOOL_TIMEOUT_S": 30.0,
+        "RECALL_CONVERSATION_LIMIT_DEFAULT": 10,
+        "RECALL_CONVERSATION_LIMIT_MAX": 20,
+        "RECALL_WIKI_LIMIT_DEFAULT": 10,
+        "RECALL_WIKI_LIMIT_MAX": 20,
+        "RECALL_ITEM_MAX_CHARS": 1200,
+        "RECALL_TOOL_TIMEOUT_S": 30.0,
+        "MEMORY_EVIDENCE_QUOTE_MAX_CHARS": 200,
+        "WIKI_IMPORTANCE_MIN": 1,
+        "WIKI_IMPORTANCE_MAX": 5,
+        "WIKI_IMPORTANCE_DEFAULT": 3,
+        "MEMORY_MS_PER_DAY": 86400000,
+        "MEMORY_REVIEW_HALF_LIFE_DAYS": 30.0,
+        "MEMORY_REVIEW_DECAY_BASE": 0.5,
+        "MEMORY_REVIEW_ACCESS_BOOST_STEP": 0.25,
+        "MEMORY_REVIEW_ACCESS_BOOST_MAX_STEPS": 4,
+        "MEMORY_REVIEW_MIN_AGE_DAYS": 45.0,
+        "MEMORY_REVIEW_DORMANCY_THRESHOLD": 0.30,
+        "MEMORY_REVIEW_EXPLICIT_STRENGTH": 1.0,
+        "MEMORY_REVIEW_INTERVAL_S": 3600.0,
+        "MEMORY_REVIEW_MAX_PAGES_PER_RUN": 200,
         "MEMORY_HTTP_LIST_DEFAULT_LIMIT": 50,
         "MEMORY_HTTP_LIST_MAX_LIMIT": 200,
-        "EMBEDDING_MODEL_DIR_DEFAULT": r"D:\Models\onnx-int8\ritrieve-zh-v1-onnx-int8",
-        "RERANK_MODEL_DIR_DEFAULT": r"D:\Models\onnx-int8\bge-reranker-v2-m3-onnx-int8",
     }
-    assert len(expected) == 50
     missing = sorted(name for name in expected if not hasattr(constants, name))
     assert missing == []
     for name, value in expected.items():
@@ -315,66 +328,24 @@ def test_constants_table_matches_spec_literals_exactly() -> None:
         assert type(actual) is type(value), (
             f"{name}: expected type {type(value).__name__}, got {type(actual).__name__}"
         )
-    assert "\\" in constants.EMBEDDING_MODEL_DIR_DEFAULT
-    assert "\\" in constants.RERANK_MODEL_DIR_DEFAULT
+    removed = (
+        "MEMORY_DEFAULT_PG_HOST",
+        "MEMORY_DEFAULT_PG_PORT",
+        "EMBEDDING_DIM",
+        "EMBEDDING_MODEL_DIR_DEFAULT",
+        "RERANK_MODEL_DIR_DEFAULT",
+        "RAG_VECTOR_TOP_K",
+        "RAG_BM25_TOP_K",
+        "RAG_RRF_K",
+        "RAG_RERANK_TOP_N",
+        "WIKI_RAG_VECTOR_TOP_K",
+        "WIKI_RAG_RRF_K",
+        "WIKI_RAG_RERANK_TOP_N",
+    )
+    leftover = [name for name in removed if hasattr(constants, name)]
+    assert leftover == []
 
 
-def test_candidate_stopwords_is_frozen_set_with_common_chinese_stopwords() -> None:
-    """锚点：memory-coding-spec §6.4 / 开发文档 P1.1（CANDIDATE_STOPWORDS 冻结停用词集合）。"""
-    from bookfriend.novel_app.memory import constants
-
-    stopwords = constants.CANDIDATE_STOPWORDS
-    assert isinstance(stopwords, frozenset)
-    assert len(stopwords) > 0
-    common_zh = {
-        "的",
-        "了",
-        "是",
-        "我",
-        "你",
-        "他",
-        "她",
-        "它",
-        "这",
-        "那",
-        "在",
-        "和",
-        "与",
-        "就",
-        "也",
-        "都",
-        "而",
-        "及",
-        "着",
-        "吗",
-        "呢",
-        "吧",
-        "啊",
-        "不",
-        "有",
-        "之",
-        "我们",
-        "你们",
-        "他们",
-        "这个",
-        "那个",
-        "然后",
-        "因为",
-        "所以",
-        "但是",
-        "如果",
-        "就是",
-        "还是",
-        "只是",
-        "一个",
-        "一些",
-        "什么",
-        "怎么",
-        "可以",
-        "没有",
-    }
-    hits = sorted(common_zh & set(stopwords))
-    assert len(hits) >= 3, f"expected common Chinese stopwords, got {sorted(stopwords)[:20]}"
 
 
 # ---------------------------------------------------------------------------
@@ -383,49 +354,39 @@ def test_candidate_stopwords_is_frozen_set_with_common_chinese_stopwords() -> No
 
 
 def test_memory_settings_defaults_and_frozen_dataclass() -> None:
-    """锚点：memory-coding-spec §11.2 MemorySettings 默认值 + frozen dataclass。"""
+    """锚点：memory-sqlite-migration §2 MemorySettings 默认值 + frozen dataclass（无 PG/模型字段）。"""
     from bookfriend.novel_app.memory.config import MemorySettings
 
     assert dataclasses.is_dataclass(MemorySettings)
     settings = MemorySettings.from_mapping({})
     assert settings.enabled is True
     assert settings.turn_threshold == 10
-    assert settings.pg_host == "127.0.0.1"
-    assert settings.pg_port == 5432
-    assert settings.pg_db == "bookfriend_memory"
-    assert settings.pg_user == "postgres"
-    assert settings.pg_password == ""
+    assert settings.db_path == ""
+    assert not hasattr(settings, "pg_host")
+    assert not hasattr(settings, "embedding_model_dir")
     with pytest.raises(dataclasses.FrozenInstanceError):
         settings.enabled = False  # type: ignore[misc]
 
 
 def test_memory_settings_from_mapping_reads_supported_env_keys() -> None:
-    """锚点：memory-coding-spec §11.2 from_mapping 纯字典解析（不读全局环境）。"""
+    """锚点：memory-sqlite-migration §2 from_mapping 纯字典解析（enabled/threshold/db_path）。"""
     from bookfriend.novel_app.memory.config import MemorySettings
 
     settings = MemorySettings.from_mapping(
         {
             "BOOKFRIEND_MEMORY_ENABLED": "YES",
-            "BOOKFRIEND_MEMORY_PG_HOST": "db.internal",
-            "BOOKFRIEND_MEMORY_PG_PORT": "6543",
-            "BOOKFRIEND_MEMORY_PG_DB": "mem_db",
-            "BOOKFRIEND_MEMORY_PG_USER": "mem_user",
-            "BOOKFRIEND_MEMORY_PG_PASSWORD": "secret-x",
             "BOOKFRIEND_MEMORY_TURN_THRESHOLD": "7",
+            "BOOKFRIEND_MEMORY_DB_PATH": "/tmp/custom-memory.sqlite3",
         }
     )
     assert settings.enabled is True
-    assert settings.pg_host == "db.internal"
-    assert settings.pg_port == 6543
-    assert settings.pg_db == "mem_db"
-    assert settings.pg_user == "mem_user"
-    assert settings.pg_password == "secret-x"
     assert settings.turn_threshold == 7
+    assert settings.db_path == "/tmp/custom-memory.sqlite3"
 
-    empty_password = MemorySettings.from_mapping(
-        {"BOOKFRIEND_MEMORY_ENABLED": "true", "BOOKFRIEND_MEMORY_PG_PASSWORD": ""}
-    )
-    assert empty_password.pg_password == ""
+    default_path = MemorySettings.from_mapping(
+        {"BOOKFRIEND_MEMORY_ENABLED": "true"}
+    ).with_data_dir("/data")
+    assert default_path.db_path == str(Path("/data") / "memory.sqlite3")
 
 
 @pytest.mark.parametrize("raw", ["true", "TRUE", "True", "1", "yes", "YES", "Yes"])
@@ -448,72 +409,57 @@ def test_from_mapping_enabled_accepts_false_literals_case_insensitive(raw: str) 
     ("field", "raw"),
     [
         ("BOOKFRIEND_MEMORY_ENABLED", "maybe"),
-        ("BOOKFRIEND_MEMORY_PG_PORT", "abc"),
-        ("BOOKFRIEND_MEMORY_PG_PORT", "0"),
-        ("BOOKFRIEND_MEMORY_PG_PORT", "-1"),
         ("BOOKFRIEND_MEMORY_TURN_THRESHOLD", "0"),
         ("BOOKFRIEND_MEMORY_TURN_THRESHOLD", "-3"),
         ("BOOKFRIEND_MEMORY_TURN_THRESHOLD", "abc"),
     ],
 )
 def test_from_mapping_rejects_invalid_values_with_value_error(field: str, raw: str) -> None:
-    """锚点：memory-coding-spec §13.2 配置锚点（非法布尔/端口/阈值抛 ValueError，不静默回默认）。"""
+    """锚点：memory-sqlite-migration §2 配置锚点（非法布尔/阈值抛 ValueError，不静默回默认）。"""
     from bookfriend.novel_app.memory.config import MemorySettings
 
     with pytest.raises(ValueError):
         MemorySettings.from_mapping({field: raw})
 
 
-def test_check_runtime_ready_requires_password_and_positive_threshold() -> None:
-    """锚点：memory-coding-spec §11.2 / §13.2（check_runtime_ready 空密码与 turn_threshold<=0 抛 MemoryConfigError）。"""
+def test_check_runtime_ready_requires_positive_threshold_and_rejects_dir_db_path(
+    tmp_path: Path,
+) -> None:
+    """锚点：memory-sqlite-migration §2（check_runtime_ready：阈值>0；db_path 不得指向目录）。"""
     from bookfriend.novel_app.memory.config import MemorySettings, check_runtime_ready
     from bookfriend.novel_app.memory.repo import MemoryConfigError
 
-    valid = MemorySettings.from_mapping({"BOOKFRIEND_MEMORY_PG_PASSWORD": "pw"})
+    valid = MemorySettings(db_path=str(tmp_path / "memory.sqlite3"))
     assert check_runtime_ready(valid) is None
 
-    with pytest.raises(MemoryConfigError):
-        check_runtime_ready(dataclasses.replace(valid, pg_password=""))
     with pytest.raises(MemoryConfigError):
         check_runtime_ready(dataclasses.replace(valid, turn_threshold=0))
     with pytest.raises(MemoryConfigError):
         check_runtime_ready(dataclasses.replace(valid, turn_threshold=-5))
-
-    parsed_empty = MemorySettings.from_mapping(
-        {"BOOKFRIEND_MEMORY_ENABLED": "true", "BOOKFRIEND_MEMORY_PG_PASSWORD": ""}
-    )
     with pytest.raises(MemoryConfigError):
-        check_runtime_ready(parsed_empty)
+        check_runtime_ready(MemorySettings(db_path=str(tmp_path)))
 
 
-def test_from_env_enabled_requires_password_but_disabled_does_not(
+def test_from_env_enabled_does_not_require_external_services(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """锚点：memory-coding-spec §13.2 配置锚点（enabled=true 缺密码 from_env 抛 MemoryConfigError；enabled=false 不要求密码）。"""
+    """锚点：memory-sqlite-migration §2（from_env 不再要求 PG 密码/模型目录；enabled=false 亦可）。"""
     from bookfriend.novel_app.memory.config import MemorySettings
-    from bookfriend.novel_app.memory.repo import MemoryConfigError
-
-    _clear_memory_env(monkeypatch)
-    monkeypatch.setenv("BOOKFRIEND_MEMORY_ENABLED", "true")
-    with pytest.raises(MemoryConfigError):
-        MemorySettings.from_env()
 
     _clear_memory_env(monkeypatch)
     monkeypatch.setenv("BOOKFRIEND_MEMORY_ENABLED", "false")
     disabled = MemorySettings.from_env()
     assert disabled.enabled is False
-    assert disabled.pg_password == ""
+    assert disabled.db_path == ""
 
     _clear_memory_env(monkeypatch)
     monkeypatch.setenv("BOOKFRIEND_MEMORY_ENABLED", "true")
-    monkeypatch.setenv("BOOKFRIEND_MEMORY_PG_PASSWORD", "pw")
-    monkeypatch.setenv("BOOKFRIEND_MEMORY_PG_PORT", "6000")
     monkeypatch.setenv("BOOKFRIEND_MEMORY_TURN_THRESHOLD", "3")
+    monkeypatch.setenv("BOOKFRIEND_MEMORY_DB_PATH", "/tmp/mem.sqlite3")
     enabled = MemorySettings.from_env()
     assert enabled.enabled is True
-    assert enabled.pg_password == "pw"
-    assert enabled.pg_port == 6000
     assert enabled.turn_threshold == 3
+    assert enabled.db_path == "/tmp/mem.sqlite3"
 
 
 # ---------------------------------------------------------------------------
@@ -728,13 +674,12 @@ def test_repo_dataclass_fields_and_frozen_contract() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_ingest_cursor_initial_value_idempotent_inserts_and_corpus_version() -> None:
-    """锚点：memory-coding-spec §6.2 1 对账与游标（初始 -1；重复 (session_id, seq) 忽略；游标只增不减；corpus_version 仅新增时递增）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+def test_ingest_cursor_initial_value_idempotent_inserts_and_cursor_monotonic() -> None:
+    """锚点：memory-coding-spec §6.2 1 对账与游标（初始 -1；重复 (session_id, seq) 忽略；游标只增不减）。"""
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     assert repo.get_ingest_cursor("s1") == -1
-    assert repo.get_corpus_version() == 0
 
     inserted = _insert(
         repo,
@@ -749,7 +694,6 @@ def test_ingest_cursor_initial_value_idempotent_inserts_and_corpus_version() -> 
     )
     assert inserted == 2
     assert repo.get_ingest_cursor("s1") == 5
-    assert repo.get_corpus_version() == 1
 
     duplicate = _insert(
         repo,
@@ -764,7 +708,6 @@ def test_ingest_cursor_initial_value_idempotent_inserts_and_corpus_version() -> 
     )
     assert duplicate == 1
     assert repo.get_ingest_cursor("s1") == 9
-    assert repo.get_corpus_version() == 2
 
     no_new_rows = _insert(
         repo,
@@ -775,7 +718,7 @@ def test_ingest_cursor_initial_value_idempotent_inserts_and_corpus_version() -> 
         now_ms=3000,
     )
     assert no_new_rows == 0
-    assert repo.get_corpus_version() == 2
+    assert repo.get_ingest_cursor("s1") == 20
 
     older_cursor = _insert(
         repo,
@@ -786,8 +729,7 @@ def test_ingest_cursor_initial_value_idempotent_inserts_and_corpus_version() -> 
         now_ms=4000,
     )
     assert older_cursor == 1
-    assert repo.get_ingest_cursor("s1") == 9
-    assert repo.get_corpus_version() == 3
+    assert repo.get_ingest_cursor("s1") == 20
 
     messages = _fetch_all(repo, "book-A")
     assert len(messages) == 4
@@ -798,7 +740,7 @@ def test_ingest_cursor_initial_value_idempotent_inserts_and_corpus_version() -> 
 
 def test_count_unprocessed_closed_turns_groups_by_book_distinct_turns_and_kind() -> None:
     """锚点：memory-coding-spec §6.2 2（按 book_id 统计 DISTINCT (session_id, turn_index)，只算 user/reply；仅 progress 回合不计）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     # book-A: s1 两个回合，s2 一个回合 -> 3
@@ -863,7 +805,7 @@ def test_count_unprocessed_closed_turns_groups_by_book_distinct_turns_and_kind()
 
 def test_fetch_unprocessed_batch_orders_by_turn_session_seq_and_isolates_book() -> None:
     """锚点：memory-coding-spec §6.2 2 fetch_unprocessed_batch（(turn_index, session_id, seq) 排序；不跨 book_id，None 只匹配 NULL）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     sa = "sa"
@@ -930,7 +872,7 @@ def test_fetch_unprocessed_batch_orders_by_turn_session_seq_and_isolates_book() 
 
 def test_fetch_unprocessed_batch_keeps_whole_turn_groups_and_enforces_limits() -> None:
     """锚点：memory-coding-spec §6.2 2 fetch_unprocessed_batch（整回合组批不拆回合、max_messages/max_dialogue_chars 截断、首回合超限单独成批）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     _insert(
@@ -978,7 +920,7 @@ def test_fetch_unprocessed_batch_keeps_whole_turn_groups_and_enforces_limits() -
 
 def test_fetch_unprocessed_batch_includes_progress_and_returns_only_unprocessed() -> None:
     """锚点：memory-coding-spec §6.2 2（同回合 progress 一并返回并计入批次；只返回 memory_processed=0）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     _insert(
@@ -1020,7 +962,8 @@ def test_fetch_unprocessed_batch_includes_progress_and_returns_only_unprocessed(
 
 def test_apply_extraction_result_create_marks_given_messages_and_records_revision() -> None:
     """锚点：memory-coding-spec §6.2 2 apply_extraction_result create 分支（version=1/auto/active、b_auto/create 修订、只翻传入 id、progress 一起翻、返回页列表）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo, WikiPage
+    from bookfriend.novel_app.memory.repo import WikiPage
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     _insert(
@@ -1121,7 +1064,7 @@ def test_apply_extraction_result_create_marks_given_messages_and_records_revisio
 
 def test_apply_extraction_result_empty_operations_still_marks_messages() -> None:
     """锚点：memory-coding-spec §6.2 2（operations=[] 合法成功：不建页、仍把指定消息翻 1）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     _insert(
@@ -1147,9 +1090,9 @@ def test_apply_extraction_result_empty_operations_still_marks_messages() -> None
 def test_apply_extraction_result_explicit_pages_are_protected_and_batch_rolls_back() -> None:
     """锚点：memory-coding-spec §6.2 2a/§13.2 事务与 wiki（update/retire explicit 抛保护异常，整批合法 create 回滚、消息仍为 0）。"""
     from bookfriend.novel_app.memory.repo import (
-        InMemoryMemoryRepo,
         MemoryRepoProtectedError,
     )
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     _insert(
@@ -1251,7 +1194,8 @@ def test_apply_extraction_result_explicit_pages_are_protected_and_batch_rolls_ba
 
 def test_apply_extraction_result_stale_expected_version_conflict_rolls_back() -> None:
     """锚点：memory-coding-spec §6.2 2a / §13.2（expected_versions 过期抛 MemoryRepoConflictError，整批 create 与消息翻转回滚）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo, MemoryRepoConflictError
+    from bookfriend.novel_app.memory.repo import MemoryRepoConflictError
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     _insert(
@@ -1327,10 +1271,10 @@ def test_apply_extraction_result_stale_expected_version_conflict_rolls_back() ->
 def test_apply_extraction_result_conflicts_on_missing_retired_or_scope_mismatch() -> None:
     """锚点：memory-coding-spec §6.2 2a/2c（目标不存在/已 retired/scope-book_id 不一致抛 MemoryRepoConflictError，整批回滚）。"""
     from bookfriend.novel_app.memory.repo import (
-        InMemoryMemoryRepo,
         MemoryPageNotFoundError,
         MemoryRepoConflictError,
     )
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     _insert(
@@ -1509,9 +1453,9 @@ def test_apply_extraction_result_conflicts_on_missing_retired_or_scope_mismatch(
 def test_apply_extraction_result_update_and_retire_versions_and_revisions() -> None:
     """锚点：memory-coding-spec §6.2 2c/2d（update version+1、retire 软废止 version+1 并记录 reason，修订留档）。"""
     from bookfriend.novel_app.memory.repo import (
-        InMemoryMemoryRepo,
         MemoryPageNotFoundError,
     )
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     _insert(
@@ -1628,7 +1572,8 @@ def test_apply_extraction_result_update_and_retire_versions_and_revisions() -> N
 
 def test_apply_extraction_result_unknown_message_id_conflicts_and_duplicates_are_deduped() -> None:
     """锚点：memory-coding-spec §6.2 2e（message_ids_to_mark 含不存在 id 抛冲突并回滚；重复 id 去重后成功）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo, MemoryRepoConflictError
+    from bookfriend.novel_app.memory.repo import MemoryRepoConflictError
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     _insert(
@@ -1690,7 +1635,8 @@ def test_apply_extraction_result_unknown_message_id_conflicts_and_duplicates_are
 
 def test_explicit_upsert_creates_then_merges_same_scope_book_title() -> None:
     """锚点：memory-coding-spec §6.2 3 / §13.2（同名同作用域自动合并：同 id、created=False、origin=explicit、version=2、explicit_tool 修订）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo, WikiPage
+    from bookfriend.novel_app.memory.repo import WikiPage
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     page, created = repo.explicit_upsert(
@@ -1786,9 +1732,9 @@ def test_explicit_upsert_creates_then_merges_same_scope_book_title() -> None:
 def test_explicit_upsert_target_page_upgrades_auto_to_explicit_and_protects_it() -> None:
     """锚点：memory-coding-spec §6.2 3 / §10.3（target_page_id 更新自动页升级 explicit；升级后 B 不可修改/废止）。"""
     from bookfriend.novel_app.memory.repo import (
-        InMemoryMemoryRepo,
         MemoryRepoProtectedError,
     )
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     auto_by_title = _apply(
@@ -1873,10 +1819,10 @@ def test_explicit_upsert_target_page_upgrades_auto_to_explicit_and_protects_it()
 def test_explicit_upsert_rejects_missing_retired_and_scope_mismatched_targets() -> None:
     """锚点：memory-coding-spec §6.2 3（target 不存在/已废止抛 MemoryPageNotFoundError；scope/book_id 不一致抛 MemoryRepoConflictError）。"""
     from bookfriend.novel_app.memory.repo import (
-        InMemoryMemoryRepo,
         MemoryPageNotFoundError,
         MemoryRepoConflictError,
     )
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     with pytest.raises(MemoryPageNotFoundError):
@@ -1986,9 +1932,9 @@ def test_explicit_upsert_rejects_missing_retired_and_scope_mismatched_targets() 
 def test_get_page_enforces_scope_status_and_book_boundary() -> None:
     """锚点：memory-coding-spec §6.2 2 get_page（不存在/已 retired 抛 MemoryPageNotFoundError；book 页跨书或 current_book_id=None 不可读；user 页任意 current_book_id 可读）。"""
     from bookfriend.novel_app.memory.repo import (
-        InMemoryMemoryRepo,
         MemoryPageNotFoundError,
     )
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     user_page, _ = repo.explicit_upsert(
@@ -2055,7 +2001,8 @@ def test_get_page_enforces_scope_status_and_book_boundary() -> None:
 
 def test_list_active_pages_and_pages_for_index_order_and_limits() -> None:
     """锚点：memory-coding-spec §6.2 2 list_active_pages/list_pages_for_index（status=active、scope/book 过滤、updated_at_ms DESC, id ASC、max_user/max_book、current_book_id=None 时 book 组为空）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo, WikiPage
+    from bookfriend.novel_app.memory.repo import WikiPage
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
 
@@ -2145,7 +2092,7 @@ def test_list_active_pages_and_pages_for_index_order_and_limits() -> None:
 
 def test_list_wiki_pages_filters_totals_and_pagination() -> None:
     """锚点：memory-coding-spec §6.2 5 list_wiki_pages（scope/status 过滤、total 精确、limit/offset 分页无重无漏）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
 
@@ -2261,7 +2208,8 @@ def test_list_wiki_pages_filters_totals_and_pagination() -> None:
 
 def test_list_recent_revisions_filters_by_page_and_limit() -> None:
     """锚点：memory-coding-spec §6.2 5 list_recent_revisions（page_id 过滤与 limit 截断）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo, WikiRevision
+    from bookfriend.novel_app.memory.repo import WikiRevision
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     page_p = _apply(
@@ -2349,246 +2297,14 @@ def test_list_recent_revisions_filters_by_page_and_limit() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_save_embeddings_rejects_wrong_dimension_without_writing() -> None:
-    """锚点：memory-coding-spec §6.2 4 save_embeddings（向量长度 != 1792 抛 ValueError 且不写库）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
-
-    repo = InMemoryMemoryRepo()
-    _insert(
-        repo,
-        session_id="s1",
-        book_id="book-A",
-        rows=[_row("s1", 0, 1, "user", "user", "原话", book_id="book-A")],
-        next_last_seq=0,
-    )
-    message = _fetch_all(repo, "book-A")[0]
-
-    with pytest.raises(ValueError):
-        repo.save_embeddings(items=[(message.id, [0.1] * 1791)])
-    with pytest.raises(ValueError):
-        repo.save_embeddings(items=[(message.id, [0.1] * 1793)])
-
-    assert repo.fetch_pending_embeddings(limit=10) == [(message.id, "原话")]
-    results = repo.search_vector_conversations(
-        query_vector=_sparse_vector({0: 1.0}),
-        book_id_filter="book-A",
-        restrict_to_book=True,
-        limit=5,
-    )
-    assert results == []
 
 
-def test_fetch_pending_embeddings_only_user_and_reply_ordered_by_id() -> None:
-    """锚点：memory-coding-spec §6.2 4 fetch_pending_embeddings（仅 embedding IS NULL 且 kind IN ('user','reply')，按 id 升序 limit）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
-
-    repo = InMemoryMemoryRepo()
-    _insert(
-        repo,
-        session_id="s1",
-        book_id="book-A",
-        rows=[
-            _row("s1", 0, 1, "user", "user", "用户原话甲", book_id="book-A"),
-            _row("s1", 1, 1, "assistant", "reply", "书友回复乙", book_id="book-A"),
-            _row("s1", 2, 1, "assistant", "progress", "过程播报丙", book_id="book-A"),
-            _row("s1", 3, 2, "user", "user", "用户原话丁", book_id="book-A"),
-        ],
-        next_last_seq=3,
-    )
-    by_content = _messages_by_content(_fetch_all(repo, "book-A"))
-    expected = [
-        (by_content["用户原话甲"].id, "用户原话甲"),
-        (by_content["书友回复乙"].id, "书友回复乙"),
-        (by_content["用户原话丁"].id, "用户原话丁"),
-    ]
-    assert expected == sorted(expected, key=lambda item: item[0])
-    assert repo.fetch_pending_embeddings(limit=10) == expected
-    assert repo.fetch_pending_embeddings(limit=2) == expected[:2]
-
-    reply_id = by_content["书友回复乙"].id
-    saved = repo.save_embeddings(
-        items=[(reply_id, _sparse_vector({0: 1.0}))]
-    )
-    assert saved == 1
-    assert repo.fetch_pending_embeddings(limit=10) == [expected[0], expected[2]]
-
-    for message_id, _ in expected:
-        repo.save_embeddings(items=[(message_id, _sparse_vector({0: 1.0}))])
-    assert repo.fetch_pending_embeddings(limit=10) == []
-
-
-def test_save_embeddings_is_idempotent_and_never_overwrites_existing() -> None:
-    """锚点：memory-coding-spec §6.2 4 save_embeddings（返回更新行数；二次写同一 id 幂等不覆盖）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
-
-    repo = InMemoryMemoryRepo()
-    _insert(
-        repo,
-        session_id="s1",
-        book_id="book-A",
-        rows=[
-            _row("s1", 0, 1, "user", "user", "甲", book_id="book-A"),
-            _row("s1", 1, 1, "user", "user", "乙", book_id="book-A"),
-        ],
-        next_last_seq=1,
-    )
-    by_content = _messages_by_content(_fetch_all(repo, "book-A"))
-    first_id = by_content["甲"].id
-    second_id = by_content["乙"].id
-
-    origin_vectors = {0: 1.0}
-    saved = repo.save_embeddings(
-        items=[
-            (first_id, _sparse_vector(origin_vectors)),
-            (second_id, _sparse_vector({1: 1.0})),
-        ]
-    )
-    assert saved == 2
-
-    saved_again = repo.save_embeddings(
-        items=[
-            (first_id, _sparse_vector(origin_vectors)),
-            (second_id, _sparse_vector({1: 1.0})),
-        ]
-    )
-    assert saved_again == 0
-
-    overwrite_attempt = repo.save_embeddings(
-        items=[(first_id, _sparse_vector({1: 1.0}))]
-    )
-    assert overwrite_attempt == 0
-
-    results = repo.search_vector_conversations(
-        query_vector=_sparse_vector({0: 1.0}),
-        book_id_filter="book-A",
-        restrict_to_book=True,
-        limit=5,
-    )
-    assert len(results) == 2
-    assert results[0][0].id == first_id
-    assert results[0][1] == pytest.approx(1.0, abs=1e-6)
-    assert results[1][0].id == second_id
-    assert results[1][1] == pytest.approx(0.0, abs=1e-6)
-
-    assert repo.save_embeddings(items=[(987654, _sparse_vector({0: 1.0}))]) == 0
-
-
-def test_search_vector_conversations_orders_by_cosine_then_id() -> None:
-    """锚点：memory-coding-spec §6.2 4 / §6.3（余弦相似度降序、同分 id ASC、仅 user/reply、返回 (DialogueMessage, float)）。"""
-    from bookfriend.novel_app.memory.repo import DialogueMessage, InMemoryMemoryRepo
-
-    repo = InMemoryMemoryRepo()
-    _insert(
-        repo,
-        session_id="s1",
-        book_id="book-A",
-        rows=[
-            _row("s1", 0, 1, "user", "user", "甲", book_id="book-A"),
-            _row("s1", 1, 1, "assistant", "reply", "乙", book_id="book-A"),
-            _row("s1", 2, 1, "user", "user", "丙", book_id="book-A"),
-            _row("s1", 3, 1, "user", "user", "丁", book_id="book-A"),
-            _row("s1", 4, 1, "assistant", "progress", "播报", book_id="book-A"),
-        ],
-        next_last_seq=4,
-    )
-    by_content = _messages_by_content(_fetch_all(repo, "book-A"))
-    vectors = {
-        "甲": _sparse_vector({0: 1.0}),
-        "乙": _sparse_vector({0: 0.6, 1: 0.8}),
-        "丙": _sparse_vector({0: 0.8, 1: 0.6}),
-        "丁": _sparse_vector({0: 1.0}),
-        "播报": _sparse_vector({0: 1.0}),
-    }
-    items = [(by_content[content].id, vector) for content, vector in vectors.items()]
-    saved = repo.save_embeddings(items=items)
-    assert saved == 5
-
-    results = repo.search_vector_conversations(
-        query_vector=_sparse_vector({0: 1.0}),
-        book_id_filter="book-A",
-        restrict_to_book=True,
-        limit=10,
-    )
-    expected_contents = ["甲", "丁", "丙", "乙"]
-    expected_similarities = [1.0, 1.0, 0.8, 0.6]
-    assert len(results) == 4
-    assert [hit[0].content for hit in results] == expected_contents
-    assert [hit[0].id for hit in results] == [
-        by_content[content].id for content in expected_contents
-    ]
-    assert all(isinstance(hit[0], DialogueMessage) for hit in results)
-    assert all(isinstance(hit[1], float) for hit in results)
-    for (message, similarity), expected in zip(results, expected_similarities):
-        assert similarity == pytest.approx(expected, abs=1e-6)
-        assert message.kind in ("user", "reply")
-
-    top_two = repo.search_vector_conversations(
-        query_vector=_sparse_vector({0: 1.0}),
-        book_id_filter="book-A",
-        restrict_to_book=True,
-        limit=2,
-    )
-    assert [hit[0].content for hit in top_two] == ["甲", "丁"]
-
-
-def test_search_vector_conversations_book_restriction_and_kind_filter() -> None:
-    """锚点：memory-coding-spec §6.2 4 search_vector_conversations（restrict_to_book=True 按 book_id 或 IS NULL 过滤；False 不过滤；progress 永不返回）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
-
-    repo = InMemoryMemoryRepo()
-    _insert(
-        repo,
-        session_id="sa",
-        book_id="book-A",
-        rows=[
-            _row("sa", 0, 1, "user", "user", "A用户", book_id="book-A"),
-            _row("sa", 1, 1, "assistant", "reply", "A回复", book_id="book-A"),
-            _row("sa", 2, 1, "assistant", "progress", "A播报", book_id="book-A"),
-        ],
-        next_last_seq=2,
-    )
-    _insert(
-        repo,
-        session_id="sb",
-        book_id="book-B",
-        rows=[_row("sb", 0, 1, "user", "user", "B用户", book_id="book-B")],
-        next_last_seq=0,
-    )
-    _insert(
-        repo,
-        session_id="sn",
-        book_id=None,
-        rows=[_row("sn", 0, 1, "user", "user", "N用户")],
-        next_last_seq=0,
-    )
-    all_messages = _fetch_all(repo, "book-A") + _fetch_all(repo, "book-B") + _fetch_all(repo, None)
-    by_content = {m.content: m for m in all_messages}
-    repo.save_embeddings(
-        items=[
-            (by_content[content].id, _sparse_vector({0: 1.0}))
-            for content in ("A用户", "A回复", "A播报", "B用户", "N用户")
-        ]
-    )
-
-    def search(*, filter_book: str | None, restrict: bool) -> list[str]:
-        hits = repo.search_vector_conversations(
-            query_vector=_sparse_vector({0: 1.0}),
-            book_id_filter=filter_book,
-            restrict_to_book=restrict,
-            limit=10,
-        )
-        return sorted(hit[0].content for hit in hits)
-
-    assert search(filter_book="book-A", restrict=True) == ["A回复", "A用户"]
-    assert search(filter_book="book-B", restrict=True) == ["B用户"]
-    assert search(filter_book=None, restrict=True) == ["N用户"]
-    assert search(filter_book=None, restrict=False) == ["A回复", "A用户", "B用户", "N用户"]
-    assert search(filter_book="book-A", restrict=False) == ["A回复", "A用户", "B用户", "N用户"]
 
 
 def test_get_conversations_by_ids_preserves_first_seen_order_and_skips_missing() -> None:
     """锚点：memory-coding-spec §6.2 4 get_conversations_by_ids（按首次出现顺序、缺失跳过、空列表返回 []）。"""
-    from bookfriend.novel_app.memory.repo import DialogueMessage, InMemoryMemoryRepo
+    from bookfriend.novel_app.memory.repo import DialogueMessage
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     _insert(
@@ -2625,9 +2341,9 @@ def test_get_conversations_by_ids_preserves_first_seen_order_and_skips_missing()
     assert repo.get_conversations_by_ids([123456789]) == []
 
 
-def test_stats_snapshot_returns_exact_counts_for_all_seven_keys() -> None:
-    """锚点：memory-coding-spec §6.2 5 stats_snapshot（7 个键精确计数）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+def test_stats_snapshot_returns_exact_counts_for_all_six_keys() -> None:
+    """锚点：memory-sqlite-migration §2 stats_snapshot（6 个键精确计数，已无 unembedded_messages）。"""
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     _insert(
@@ -2662,7 +2378,6 @@ def test_stats_snapshot_returns_exact_counts_for_all_seven_keys() -> None:
     expected_keys = {
         "total_conversations",
         "unprocessed_messages",
-        "unembedded_messages",
         "active_wiki_pages",
         "user_wiki_pages",
         "book_wiki_pages",
@@ -2674,15 +2389,10 @@ def test_stats_snapshot_returns_exact_counts_for_all_seven_keys() -> None:
     assert all(type(value) is int for value in initial.values())
     assert initial["total_conversations"] == 5
     assert initial["unprocessed_messages"] == 5
-    assert initial["unembedded_messages"] == 5
     assert initial["active_wiki_pages"] == 0
     assert initial["user_wiki_pages"] == 0
     assert initial["book_wiki_pages"] == 0
     assert initial["explicit_wiki_pages"] == 0
-
-    assert repo.save_embeddings(
-        items=[(by_content["甲"].id, _sparse_vector({0: 1.0}))]
-    ) == 1
 
     repo.explicit_upsert(
         scope="user",
@@ -2730,7 +2440,6 @@ def test_stats_snapshot_returns_exact_counts_for_all_seven_keys() -> None:
     assert set(after.keys()) == expected_keys
     assert after["total_conversations"] == 5
     assert after["unprocessed_messages"] == 3
-    assert after["unembedded_messages"] == 4
     assert after["active_wiki_pages"] == 4
     assert after["user_wiki_pages"] == 2
     assert after["book_wiki_pages"] == 2
@@ -2746,7 +2455,7 @@ def test_ingest_filters_roles_sources_and_keeps_only_clean_dialogue(
     tmp_path: Path,
 ) -> None:
     """锚点：memory-coding-spec §7.1 / §13.2 对账锚点（内部注入/非真人来源过滤；user/message 两种 content 形态；assistant/message 取 data.message.content；tool-call+text 为 progress，纯 tool-call 跳过；正式回复为 reply）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     session_path = tmp_path / "sessions" / "s-rich.jsonl"
@@ -2882,7 +2591,7 @@ def test_ingest_filters_roles_sources_and_keeps_only_clean_dialogue(
 
 def test_ingest_keeps_full_content_without_truncation(tmp_path: Path) -> None:
     """锚点：memory-coding-spec §2.1（入库 content 始终完整原文，不因 prompt 展示上限 6000 截断）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     long_user = "长" * 6500 + "用户尾标记"
@@ -2919,7 +2628,7 @@ def test_ingest_unclosed_tail_turn_is_deferred_and_cursor_stays_at_last_turn_end
     tmp_path: Path,
 ) -> None:
     """锚点：memory-coding-spec §6.2 2 / §7.1 / §13.2（未见到 turn/end 的尾部回合不落库、游标不越过最后闭合 turn/end；闭合后补落）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     session_path = tmp_path / "sessions" / "s-tail.jsonl"
@@ -2976,7 +2685,7 @@ def test_ingest_next_turn_start_closes_pending_buffer_and_resumes_turn_numbering
     tmp_path: Path,
 ) -> None:
     """锚点：memory-coding-spec §7.1（遇下一 turn/start 先闭合未闭合缓冲并推进游标到该回合最后扫描事件 seq；续读后回合序号仍单调递增）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     session_path = tmp_path / "sessions" / "s-close.jsonl"
@@ -3029,7 +2738,7 @@ def test_ingest_created_at_ms_uses_event_time_and_falls_back_to_clock(
     tmp_path: Path,
 ) -> None:
     """锚点：memory-coding-spec §7.1（created_at_ms 取事件行顶层 int time；缺失或非 int 时回退注入 clock_ms）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     session_path = tmp_path / "sessions" / "s-time.jsonl"
@@ -3075,7 +2784,7 @@ def test_ingest_created_at_ms_uses_event_time_and_falls_back_to_clock(
 
 def test_ingest_subagent_session_file_is_skipped_entirely(tmp_path: Path) -> None:
     """锚点：memory-coding-spec §7.1 / §13.2（origin==subagent 整个文件跳过：不落库、不建游标行、不计错误）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     session_path = tmp_path / "sessions" / "s-sub.jsonl"
@@ -3107,7 +2816,7 @@ def test_ingest_reconcile_all_handles_multiple_sessions_and_book_isolation(
     tmp_path: Path,
 ) -> None:
     """锚点：memory-coding-spec §7.1（多 session 对账返回 {sid: inserted}；第二次对账全 0 幂等；book_id 隔离；session_id 来自 list_session_ids/session_file_path）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     path_a = tmp_path / "sessions" / "sid-a.jsonl"
@@ -3194,7 +2903,7 @@ def test_ingest_reconcile_all_handles_multiple_sessions_and_book_isolation(
 
 def test_ingest_header_without_book_id_ingests_into_none_book(tmp_path: Path) -> None:
     """锚点：memory-coding-spec §6.2 2 / §7.1（header metadata 无 bookId 时会话归入 book_id=None；book_id=None 只匹配 NULL 行）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     session_path = tmp_path / "sessions" / "s-nobook.jsonl"
@@ -3220,7 +2929,7 @@ def test_ingest_header_without_book_id_ingests_into_none_book(tmp_path: Path) ->
 
 def test_ingest_trailing_incomplete_line_is_ignored_until_complete(tmp_path: Path) -> None:
     """锚点：memory-coding-spec §7.1（文件最后一行无换行且 JSON 不完整时忽略半行：不抛错、不推进游标、不记错误；补全后正常续读）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     session_path = tmp_path / "sessions" / "s-partial.jsonl"
@@ -3271,7 +2980,7 @@ def test_ingest_corrupt_middle_line_is_reported_sanitized_without_advancing_past
     tmp_path: Path,
 ) -> None:
     """锚点：memory-coding-spec §7.1（非末行坏 JSON 捕获到 last_errors：code=INGEST_CORRUPT，message 不含绝对路径/异常原文；游标不越过出错位置；不影响其他会话对账）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     corrupt_path = tmp_path / "sessions" / "s-corrupt.jsonl"
@@ -3331,7 +3040,7 @@ def test_ingest_corrupt_middle_line_is_reported_sanitized_without_advancing_past
 
 def test_ingest_corrupt_header_line_reports_ingest_corrupt(tmp_path: Path) -> None:
     """锚点：memory-coding-spec §7.1（首行 header 非法/损坏 JSON 记 INGEST_CORRUPT，不落库不建游标，message 消毒）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     session_path = tmp_path / "sessions" / "s-badheader.jsonl"
@@ -3363,7 +3072,7 @@ def test_ingest_missing_file_reports_ingest_failed_with_sanitized_message(
     tmp_path: Path,
 ) -> None:
     """锚点：memory-coding-spec §7.1（读取/IO 失败记 INGEST_FAILED，message 不含绝对路径/异常原文；其他会话对账不受影响）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     missing_path = tmp_path / "sessions" / "ghost.jsonl"

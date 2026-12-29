@@ -327,6 +327,19 @@ export function Workspace({
     sessions,
   ]);
 
+  const handleRenameSession = useCallback(
+    async (sessionId: string, title: string) => {
+      await api.renameSession(sessionId, title);
+      await queryClient.invalidateQueries({ queryKey: ["sessions"] });
+      pushToast({
+        tone: "success",
+        message: "会话已重命名。",
+        dedupeKey: `session-renamed:${sessionId}`,
+      });
+    },
+    [pushToast, queryClient],
+  );
+
   const handleExport = useCallback(
     async (format: "markdown" | "json") => {
       if (!activeSessionId || !view || exportBusy) return;
@@ -409,6 +422,7 @@ export function Workspace({
     onNewChat: handleNewChat,
     onSelectSession: handleSelectSession,
     onDeleteSession: requestDelete,
+    onRenameSession: (session, title) => handleRenameSession(session.id, title),
     onCopySessionId: (session) => {
       void handleCopySessionId(session.id);
     },
@@ -466,6 +480,9 @@ export function Workspace({
               if (activeSessionId) void handleCopySessionId(activeSessionId);
             }}
             onDeleteSession={requestDeleteActive}
+            onRenameSession={
+              activeSessionId ? (title) => handleRenameSession(activeSessionId, title) : undefined
+            }
             onNewChat={handleNewChat}
             onExportMarkdown={() => {
               void handleExport("markdown");

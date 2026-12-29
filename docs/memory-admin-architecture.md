@@ -1,5 +1,7 @@
 # 书友记忆管理员独立 Agent 系统架构契约（记忆管理 v1 / Schema v3）
 
+> **迁移提示（2026-12-29，Schema v8）**：本文件成文于 PostgreSQL + pgvector + 本地 ONNX 混合检索时期；现行实现为 **SQLite 单文件（无 FTS5/向量，无 PostgreSQL/pgvector/ONNX 依赖，Schema v8）**，并新增**独立记忆点**一类长期记忆与 6 个记忆点管理工具。现行管理员白名单为 **15 工具 = 13 个管理员专属工具（wiki 页 list/read/update/merge/retire/restore/revert 7 个 + 记忆点 list/read/update/retire/restore/revert 6 个）+ 共享只读 `search_conversation`/`search_wiki`**；书友侧不暴露 13 个专属工具。本文件其余关于 PostgreSQL/9 工具/7 工具/旧检索/旧 Schema 的细节均属历史叙述，以 [memory-system-design.md](memory-system-design.md)、[memory-sqlite-migration.md](memory-sqlite-migration.md) 与当前代码为准；V3 业务语义（证据链、双作用域、explicit 保护、复习/休眠、审批、可恢复遗忘）保持。
+
 > - 地位：在 [memory-coding-spec.md](memory-coding-spec.md)（Spec v2）与 [memory-architecture-v3.md](memory-architecture-v3.md)（V3 增补）之上的**新增架构契约**；Spec v2 / V3 继续管辖书友会话 A、后台整理 B、第三层对话检索与 wiki 存储/检索主体。记忆管理员是**独立于书友对话系统的第三套 Agent 系统**，只共享记忆底座、LLM 运行时与审批基础设施。冲突处以本文件为准。
 > - 设计决定：记忆管理**不做**“读者直接编辑 wiki/记忆页”的页面或表单；它是独立的 AI Agent 系统，与书友对话系统（A 主对话 + B 后台整理）并列，有独立入口、独立会话、独立系统提示词与工具集。核心约束：①遗忘只做**可恢复遗忘**（不提供物理删除）；②入口为独立一级“记忆”工作区，作用域可选跨书通用或某一本书；③写操作前展示具体改动预览并由读者确认（复用本地审批）；④复用当前已配置的对话模型与路由；⑤记忆管理员只处理“记忆与对话证据”，**不读取原著正文**；⑥会话/记忆存储边界（§2.1）：管理对话走本地 JSONL 会话存储，不写入 PostgreSQL 记忆库；记忆内容与修订审计在 PostgreSQL，Schema v3 仅扩修订 actor。
 > - 反降级红线：记忆管理员所有读写必须显式、可观测、可回滚；记忆系统未启用、服务未就绪、页面越界/不存在、版本冲突、参数非法、存储/模型异常必须显式报错（工具错误码或 HTTP `MEMORY_*` 信封），禁止静默兜底、伪造成功、把管理对话混入书友记忆或检索素材；不改 `harness/`，不新增运行时依赖。
@@ -13,7 +15,7 @@
 | 面向 | 读者聊小说、边聊边翻原文 | 读者通过自然语言查看、解释、校正、合并、遗忘与恢复长期记忆 |
 | 会话 | `agentKind` 缺省；`?book=` / 无书旧会话 | `agentKind="memory_admin"`；独立入口 `/?memory=1`；独立会话列表 |
 | 提示词 | `novel-domain` 书友准则 + `memory-wiki-index` 目录快照 | `memory-admin-domain` 管理员准则 + 动态管理范围；**不注入**书友准则和 A 的目录快照 |
-| 工具 | 4 原著只读 + 4 记忆工具（`read_wiki_page/save_memory/search_conversation/search_wiki`） | 7 个管理员专属工具 + 共享只读 `search_conversation/search_wiki`（共 9 个白名单）；**不暴露**原著工具与 `read_wiki_page/save_memory` |
+| 工具 | 4 原著只读 + 5 记忆工具（`read_wiki_page/save_memory/search_conversation/search_wiki/search_memory_points`） | 13 个管理员专属工具（wiki 页 7 + 记忆点 6）+ 共享只读 `search_conversation/search_wiki`（共 15 个白名单）；**不暴露**原著工具与 `read_wiki_page/save_memory/search_memory_points` |
 | 写入 | `save_memory` 显式保存 / B 后台自动整理 | 5 个管理写工具：改页、合并、遗忘、恢复、回退；全部非只读、写入前走本地审批确认 |
 | 作用域 | 书内会话绑定一本书（可含 user 页） | user 作用域会话只管理 `user` 页；book 作用域会话管理该 `book` 页 + `user` 页 |
 | 对话存储 | `data/sessions/*.jsonl`，B 对账摄入 `memory_conversations` | `data/sessions/*.jsonl` 同一运行时持久化（SSE/审批复用），**不写入 PG、不被 B 摄入、不进入 A 的 `search_conversation`** |
@@ -44,8 +46,8 @@
   - 非管理员：保持 `{"bookId": book_id}`（缺失为 `None`），不新增字段。
   - 管理员：`{"bookId": book_id, "agentKind": "memory_admin", "memoryScope": "book" | "user"}`，其中 `memoryScope="book"` 当且仅当 `bookId` 为非空字符串。
 - `tool_filter(header)`：
-  - 管理员：固定返回 9 个白名单（顺序固定）`MEMORY_ADMIN_TOOL_NAMES = ("list_memory_pages", "read_memory_page", "search_conversation", "search_wiki", "update_memory_page", "merge_memory_pages", "retire_memory_page", "restore_memory_page", "revert_memory_page")`。
-  - 非管理员：维持“除 `NOVEL_HIDDEN_TOOL_NAMES` 之外的全部已绑定工具”，并**额外排除** `ADMIN_ONLY_TOOL_NAMES = ("list_memory_pages", "read_memory_page", "update_memory_page", "merge_memory_pages", "retire_memory_page", "restore_memory_page", "revert_memory_page")`；共享只读 `search_conversation/search_wiki` 仍保留。无论 `bind_tools` 是否已调用，非管理员都不得看到管理员专属工具。
+  - 管理员：固定返回 15 个白名单（顺序固定）`MEMORY_ADMIN_TOOL_NAMES`；13 个专属工具 = wiki 页（list/read/update/merge/retire/restore/revert_memory_page）+ 记忆点（list/read/update/retire/restore/revert_memory_point），另含共享只读 `search_conversation`/`search_wiki`。
+  - 非管理员：维持“除 `NOVEL_HIDDEN_TOOL_NAMES` 之外的全部已绑定工具”，并**额外排除** `ADMIN_ONLY_TOOL_NAMES`（13 个 wiki 页/记忆点专属工具）；共享只读 `search_conversation/search_wiki` 与书友工具 `search_memory_points` 仍保留。无论 `bind_tools` 是否已调用，非管理员都不得看到管理员专属工具。
 - 会话创建（HTTP 复用 `POST /api/sessions`）：`{"metadata": {"agentKind": "memory_admin"}}` 创建 user 作用域管理员会话；加 `"bookId": "<已存在书 id>"` 创建 book 作用域管理员会话。`GET /api/sessions` 列表项与 `GET /api/sessions/{id}` 视图通过 `view_fields` 带出 `agentKind` 与 `memoryScope`（管理员会话）；非管理员不出现这两个键。
 
 ### 2.3 提示词上下文
@@ -82,7 +84,7 @@
   - **会话工作区**：复用 `Workspace` 组件（`brandTitle="记忆管理员"`、`backToShelfLabel="返回书架"`、返回跳转 `/`），侧栏仅列 `agentKind==="memory_admin"` 的会话；新对话按钮返回落地页；会话 hash 仅匹配管理员会话；删除会话走既有确认框。
   - 欢迎语：`welcomeHeading="和记忆管理员聊聊你的记忆"`，说明文字明确“独立于书友对话、只处理记忆与对话证据、不读原著正文”，欢迎建议为 3 条中文示例（如“帮我看看你记得我哪些偏好”“为什么你会记下这一条”“有一条记忆我想忘掉”）。
   - 活动会话上方（`beforeComposer`）显示 `data-testid="memory-admin-scope"`：`当前管理范围：跨书通用` 或 `当前管理范围：《书名》`（书已不在时用 bookId）。
-  - 工具准备态中文标签：新增 `MEMORY_ADMIN_TOOL_LABELS` 覆盖 9 个白名单工具（如 `list_memory_pages`→“正在准备查看记忆列表”、`read_memory_page`→“正在准备读取记忆页”、`update_memory_page`→“正在准备修改记忆页”、`merge_memory_pages`→“正在准备合并记忆页”、`retire_memory_page`→“正在准备遗忘记忆页”、`restore_memory_page`→“正在准备恢复记忆页”、`revert_memory_page`→“正在准备回退记忆页”、共享 `search_conversation`→“正在准备检索历史对话”、`search_wiki`→“正在准备检索长期记忆”）；不得回落“正在准备调用”。
+  - 工具准备态中文标签：新增 `MEMORY_ADMIN_TOOL_LABELS` 覆盖 15 个白名单工具（如 `list_memory_pages`→“正在准备查看记忆列表”、`read_memory_page`→“正在准备读取记忆页”、`update_memory_page`→“正在准备修改记忆页”、`merge_memory_pages`→“正在准备合并记忆页”、`retire_memory_page`→“正在准备遗忘记忆页”、`restore_memory_page`→“正在准备恢复记忆页”、`revert_memory_page`→“正在准备回退记忆页”、共享 `search_conversation`→“正在准备检索历史对话”、`search_wiki`→“正在准备检索长期记忆”）；不得回落“正在准备调用”。
   - **写操作审批预览**：`ApprovalTray` 对 5 个管理写工具显示中文结构化预览（`data-testid="memory-approval-preview"`，字段标签+值，不直接把原始 JSON 当主内容）：标题（如“修改记忆页/合并记忆页/遗忘记忆页/恢复记忆页/回退记忆页”）、目标记忆页/版本/新字段/原因/影响提示（遗忘可恢复；回退仅恢复标题摘要正文；合并原页会进入已遗忘可恢复），原始参数放折叠的 `.approval-args`（默认收起）；其他工具（`save_note`、`save_memory`）保持现有审批卡片行为不变。
   - 记忆管理员会话可正常显示工具卡片与结果文本（后端中文 render）；不新增记忆页编辑器或页面内直接改库表单。
   - **E2E fixture 约定（E2E-only，不改生产代码）**：`frontend/e2e/fixture_server.py` 的 `_FakeMemoryService` 实现 `admin_list_pages/admin_read_page/admin_update_page/admin_merge_pages/admin_retire_page/admin_restore_page/admin_revert_page`（固定 fixture 页 `mem_fixture_001`：user/explicit/active/v1/title“阅读偏好”/summary“读武侠最看重人物动机自洽”/正文“读武侠最看重人物前后自洽。”/importance 3）；`FixtureAdapter` 新增触发词：`请看看你记得我什么` → 调用 `list_memory_pages` 参数 `{}`，工具后回复“这是我现在记得的内容。”；`请改掉那条偏好` → 调用 `update_memory_page` 参数 `{"page_id":"mem_fixture_001","base_version":1,"title":"阅读偏好（修订）","summary":"读武侠最看重人物动机前后自洽","reason":"读者说这条记偏了"}`（可慢速分片发送参数以覆盖准备态中文标签），工具后回复“已更新那条记忆。”；假服务 `admin_update_page` 返回 `mem_fixture_001` version=2 的 `WikiPage`（title/summary 应用参数、scope user、bookId None、origin explicit、status active、importance 3）。
@@ -127,7 +129,7 @@
 | `ADMIN_MERGE_MAX_PAGES` | `8` | `merge_memory_pages` 单次最多合并页数 |
 | `ADMIN_TOOL_TIMEOUT_S` | `30.0` | 管理员工具超时秒数 |
 | `ADMIN_ONLY_TOOL_NAMES` | 7 元组 | 仅管理员可见的专属工具（见 §2.2） |
-| `MEMORY_ADMIN_TOOL_NAMES` | 9 元组 | 管理员白名单（7 专属 + 2 共享只读） |
+| `MEMORY_ADMIN_TOOL_NAMES` | 15 元组 | 管理员白名单（13 专属 = wiki 页 7 + 记忆点 6；+ 2 共享只读） |
 
 管理员工具复用 `memory/constants.py` 的 `B_TITLE_MAX_CHARS=40`、`B_SUMMARY_MAX_CHARS=120`、`B_BODY_MAX_CHARS=6000`、`WIKI_IMPORTANCE_MIN=1`、`WIKI_IMPORTANCE_MAX=5`、`WIKI_IMPORTANCE_DEFAULT=3`、`MEMORY_MS_PER_DAY` 等既有登记；不另写魔数。上述 13 个常量同步登记到 `docs/harness-standards.md` §12。
 
@@ -265,7 +267,7 @@
 
 ## 8. 验收锚点
 
-- **后端验收**（`tests/acceptance/test_memory_admin_contracts.py` 等）：管理员常量 13 项值与类型；policy 元数据校验/非法 agentKind 拒绝/管理员与书友 `view_fields`/`tool_filter` 白名单与排除（含绑定工具注册表）；prompt context 管理员注入/书友返回空/书名解析/user 与 book 作用域文案/disabled 追加文案，且书友 `novel-domain` 与 `memory-wiki-index` 对管理员返回空；`ConversationProjector` 跳过管理员会话不落库/不推进游标、生命周期待摄入计数排除管理会话；InMemory 仓储 7 个 admin 方法成功/失败/回滚/证据复制/合并并集去重/回退仅恢复内容/显式源提升 explicit/版本冲突/状态约束/查询过滤与分页；facade 访问规则、作用域调整限制、校验与异常；7 个管理员工具参数校验/会话守卫/disabled/错误码/输出 schema 与 render/写工具非只读标志/审批路径；feature 装配 domain id/name/order/tools/prompt_contexts/router 不变、真实 HTTP 创建管理员会话与 view fields、管理员会话不被摄入；旧 V2/V3 记忆验收与 p15 表面契约按 schema v3/新增常量与策略改动同步且全绿；`tests/test_architecture_boundaries.py` 额外守卫 `shared_contracts.py` 为纯 stdlib 叶子、`memory` 不得导入 `memory_admin/policy/domain`、`memory_admin` 不得导入 `policy/domain/feature/memory.lifecycle/memory.facade`、`policy/domain` 不依赖记忆上下文、管理员工具依赖 `memory_admin.ports`，以及 policy/memory.context/memory.facade/admin.constants/memory 包的懒加载子进程导入断言。
+- **后端验收**（`tests/acceptance/test_memory_admin_contracts.py` 等）：管理员常量 13 项值与类型；policy 元数据校验/非法 agentKind 拒绝/管理员与书友 `view_fields`/`tool_filter` 白名单与排除（含绑定工具注册表）；prompt context 管理员注入/书友返回空/书名解析/user 与 book 作用域文案/disabled 追加文案，且书友 `novel-domain` 与 `memory-wiki-index` 对管理员返回空；`ConversationProjector` 跳过管理员会话不落库/不推进游标、生命周期待摄入计数排除管理会话；InMemory 仓储 7 个 admin 方法成功/失败/回滚/证据复制/合并并集去重/回退仅恢复内容/显式源提升 explicit/版本冲突/状态约束/查询过滤与分页；facade 访问规则、作用域调整限制、校验与异常；13 个管理员专属工具参数校验/会话守卫/disabled/错误码/输出 schema 与 render/写工具非只读标志/审批路径；feature 装配 domain id/name/order/tools/prompt_contexts/router 不变、真实 HTTP 创建管理员会话与 view fields、管理员会话不被摄入；旧 V2/V3 记忆验收与 p15 表面契约按 schema v3/新增常量与策略改动同步且全绿；`tests/test_architecture_boundaries.py` 额外守卫 `shared_contracts.py` 为纯 stdlib 叶子、`memory` 不得导入 `memory_admin/policy/domain`、`memory_admin` 不得导入 `policy/domain/feature/memory.lifecycle/memory.facade`、`policy/domain` 不依赖记忆上下文、管理员工具依赖 `memory_admin.ports`，以及 policy/memory.context/memory.facade/admin.constants/memory 包的懒加载子进程导入断言。
 - **真实 PG 验收**（`tests_pg/test_pg_memory_admin_contracts.py` + 旧 PG 测试同步）：fresh schema_version='3' 且 revisions actor 允许 `memory_admin` 拒绝非法 actor；v2→v3 迁移保留全部旧表/数据/约束并允许 memory_admin；v1→v3 迁移；非法版本 999 回滚零改动；`PgMemoryRepo` 7 个 admin 方法逐项与 InMemory 同语义（事务回滚、`FOR UPDATE`、证据复制/并集去重、合并原子性、过滤分页与大小写不敏感子串、scope 可见性、回退 target_version 校验）；期望独立字面量，不 import 生产常量作 expected。
 - **前端验收**：上述 Vitest 与 E2E 用例；`pnpm lint/typecheck/test:coverage/format:check/build` 与 `BOOKFRIEND_MEMORY_ENABLED=false pnpm e2e` 全绿（新增计数回填 `docs/verification.md`）。
 - **真实模型烟雾（手动验证、仓库外证据）**：隔离数据目录 + 独立 PG 库（如 `bookfriend_memory_admin_smoke`）+ 真实模型，验证管理员真实对话：解释记忆依据、触发审批改/遗忘/恢复、管理会话不污染书友检索与旧会话；完成后清理烟雾库并在 `docs/verification.md` 记录。

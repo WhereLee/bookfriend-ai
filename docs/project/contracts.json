@@ -1328,6 +1328,357 @@
         "frontend/tests/features/NovelApp.test.tsx",
         "frontend/e2e/memory-admin.spec.ts"
       ]
+    },
+    {
+      "id": "MEMORY-SQLITE-FTS",
+      "title": "记忆系统 SQLite + FTS5 迁移（Schema v4 / 关键词检索 / 去 PG+ONNX）",
+      "owner": "书友域/记忆",
+      "doc": "docs/memory-sqlite-migration.md",
+      "heading": "记忆系统 SQLite + FTS5 迁移（2026-12-29 已实施）",
+      "tags": [
+        "memory",
+        "sqlite",
+        "fts5",
+        "keyword-search",
+        "schema-v4",
+        "migration",
+        "记忆",
+        "检索"
+      ],
+      "code": [
+        "docs/memory-sqlite-migration.md",
+        "src/bookfriend/novel_app/memory/*.py",
+        "src/bookfriend/novel_app/memory_admin/*.py",
+        "src/bookfriend/novel_app/feature.py",
+        "src/bookfriend/novel_app/policy.py",
+        "src/bookfriend/novel_app/shared_contracts.py",
+        "pyproject.toml",
+        ".env.example",
+        ".github/workflows/python-ci.yml",
+        "frontend/e2e/fixture_server.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_sqlite_contracts.py",
+        "tests/acceptance/test_memory_p14_retrieval_contracts.py",
+        "tests/acceptance/test_memory_p11_foundation_contracts.py",
+        "tests/acceptance/test_memory_p15_surface_contracts.py",
+        "tests/acceptance/test_memory_v3_lifecycle_contracts.py",
+        "tests/acceptance/test_memory_admin_contracts.py"
+      ]
+    },
+    {
+      "id": "MEMORY-EVENT-INGEST-V5",
+      "title": "记忆摄入事件驱动 + 偏移游标（Schema v5）与默认路径修复契约",
+      "owner": "书友域/记忆",
+      "doc": "docs/memory-sqlite-migration.md",
+      "heading": "11. T1-1 事件驱动摄入与 Schema v5（2026-12-29 实施）",
+      "tags": [
+        "memory",
+        "sqlite",
+        "ingest",
+        "event-driven",
+        "cursor",
+        "schema-v5",
+        "记忆"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/memory/db.py",
+        "src/bookfriend/novel_app/memory/repo.py",
+        "src/bookfriend/novel_app/memory/sqlite_repo.py",
+        "src/bookfriend/novel_app/memory/ingest.py",
+        "src/bookfriend/novel_app/memory/worker.py",
+        "src/bookfriend/novel_app/memory/lifecycle.py",
+        "src/bookfriend/novel_app/memory/extractor.py",
+        "src/bookfriend/novel_app/memory/facade.py",
+        "src/bookfriend/novel_app/memory/constants.py",
+        "docs/memory-sqlite-migration.md"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_production_path_contracts.py",
+        "tests/acceptance/test_memory_event_driven_ingest_contracts.py",
+        "tests/acceptance/test_memory_sqlite_contracts.py",
+        "tests/acceptance/test_memory_p11_foundation_contracts.py",
+        "tests/acceptance/test_memory_p13_extract_worker_contracts.py"
+      ]
+    },
+    {
+      "id": "MEMORY-V7-PIPELINE",
+      "title": "记忆 Schema v7：模型选候选页、用户画像、书本提示词反哺闭环、压缩事件任务与删除清理",
+      "owner": "书友域/记忆",
+      "doc": "docs/memory-sqlite-migration.md",
+      "heading": "13. T2-2/T2-3/T3-1–T3-7/T4-1 实施记录（2026-12-29）",
+      "tags": [
+        "memory",
+        "schema-v7",
+        "profile",
+        "book-prompt",
+        "compaction-jobs",
+        "deletion",
+        "rename"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/memory/db.py",
+        "src/bookfriend/novel_app/memory/repo.py",
+        "src/bookfriend/novel_app/memory/sqlite_repo.py",
+        "src/bookfriend/novel_app/memory/validation.py",
+        "src/bookfriend/novel_app/memory/prompts.py",
+        "src/bookfriend/novel_app/memory/extractor.py",
+        "src/bookfriend/novel_app/memory/worker.py",
+        "src/bookfriend/novel_app/memory/lifecycle.py",
+        "src/bookfriend/novel_app/memory/context.py",
+        "src/bookfriend/novel_app/memory/facade.py",
+        "src/bookfriend/novel_app/memory/http.py",
+        "src/bookfriend/novel_app/memory/constants.py",
+        "src/bookfriend/novel/store.py",
+        "src/bookfriend/novel/service.py",
+        "src/bookfriend/novel_app/http.py",
+        "src/bookfriend/local/session_titles.py",
+        "src/bookfriend/local/runtime.py",
+        "src/bookfriend/local/runtime_index.py",
+        "src/bookfriend/local/runtime_views.py",
+        "src/bookfriend/local/server.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_redesign_v3_contracts.py",
+        "tests/acceptance/test_memory_p13_extract_worker_contracts.py",
+        "tests/acceptance/test_memory_p15_surface_contracts.py",
+        "frontend/tests/features/RenameAndBookEdit.test.tsx"
+      ]
+    },
+    {
+      "id": "HARNESS-EVENT-WAIT",
+      "title": "harness 取消/完成/任务输出等待事件化（移除固定短间隔轮询）",
+      "owner": "harness",
+      "doc": "docs/harness-standards.md",
+      "heading": "12. 记忆域标准（`novel_app/memory/constants.py`、`novel_app/memory_admin/constants.py`、`docs/memory-coding-spec.md`、`docs/memory-architecture-v3.md`、`docs/memory-admin-architecture.md`）",
+      "tags": [
+        "harness",
+        "event-driven",
+        "cancel",
+        "jobs"
+      ],
+      "code": [
+        "src/bookfriend/harness/llm/transport.py",
+        "src/bookfriend/harness/subagent/runtime.py",
+        "src/bookfriend/harness/tools/pipeline.py",
+        "src/bookfriend/harness/tools/batch.py",
+        "src/bookfriend/harness/jobs/types.py",
+        "src/bookfriend/harness/jobs/pump.py",
+        "src/bookfriend/harness/jobs/registry.py",
+        "src/bookfriend/harness/standards.py"
+      ],
+      "tests": [
+        "tests/test_harness_fixes.py",
+        "tests/test_tools_approval_budget.py"
+      ]
+    },
+    {
+      "id": "MEMORY-POINTS-V8",
+      "title": "记忆 Schema v8：独立记忆点（抽取/证据/注入/翻阅/复习/管理员）与反哺去时间门槛",
+      "owner": "书友域/记忆",
+      "doc": "docs/memory-system-design.md",
+      "heading": "4. 提示词与产物",
+      "tags": [
+        "memory",
+        "schema-v8",
+        "memory-points",
+        "prompt-feedback",
+        "admin"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/memory/db.py",
+        "src/bookfriend/novel_app/memory/repo.py",
+        "src/bookfriend/novel_app/memory/sqlite_repo.py",
+        "src/bookfriend/novel_app/memory/validation.py",
+        "src/bookfriend/novel_app/memory/prompts.py",
+        "src/bookfriend/novel_app/memory/extractor.py",
+        "src/bookfriend/novel_app/memory/worker.py",
+        "src/bookfriend/novel_app/memory/point_search.py",
+        "src/bookfriend/novel_app/memory/facade.py",
+        "src/bookfriend/novel_app/memory/context.py",
+        "src/bookfriend/novel_app/memory/tools.py",
+        "src/bookfriend/novel_app/memory/review.py",
+        "src/bookfriend/novel_app/memory/lifecycle.py",
+        "src/bookfriend/novel_app/memory/http.py",
+        "src/bookfriend/novel_app/memory/constants.py",
+        "src/bookfriend/novel_app/memory_admin/tools.py",
+        "src/bookfriend/novel_app/memory_admin/prompts.py",
+        "src/bookfriend/novel_app/memory_admin/ports.py",
+        "src/bookfriend/novel_app/shared_contracts.py",
+        "src/bookfriend/novel_app/policy.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_points_and_feedback_contracts.py",
+        "tests/acceptance/test_memory_admin_contracts.py",
+        "tests/acceptance/test_redesign_v3_contracts.py",
+        "frontend/tests/features/MemoryAdminToolLabels.test.tsx",
+        "frontend/tests/features/MemoryAdminApprovalPreview.test.tsx"
+      ]
+    },
+    {
+      "id": "AI-REVIEW-REMEDIATION-V1",
+      "title": "AI 编码审查整改：单一 surface 折叠、仓储协议直调、测试替身出生产包、宽泛捕获收窄",
+      "owner": "架构/记忆",
+      "doc": "docs/ai-coding-review.md",
+      "heading": "2.3 问题清单",
+      "tags": [
+        "review",
+        "harness",
+        "memory",
+        "architecture",
+        "tests",
+        "remediation"
+      ],
+      "code": [
+        "src/bookfriend/harness/meter/surface_fold.py",
+        "src/bookfriend/harness/meter/meter.py",
+        "src/bookfriend/novel_app/memory/repo.py",
+        "src/bookfriend/novel_app/memory/worker.py",
+        "src/bookfriend/novel_app/memory/extractor.py",
+        "src/bookfriend/novel_app/memory/facade.py",
+        "src/bookfriend/novel_app/memory/tools.py",
+        "src/bookfriend/novel_app/memory_admin/tools.py",
+        "src/bookfriend/novel_app/memory/constants.py",
+        "src/bookfriend/local/runtime.py"
+      ],
+      "tests": [
+        "tests/test_meter_surface_fold_contracts.py",
+        "tests/acceptance/test_memory_repo_parity_contracts.py"
+      ]
+    },
+    {
+      "id": "AI-REVIEW-REMEDIATION-V2",
+      "title": "暂缓项施工：抽取事务拆编排器、装配/注册函数拆构建函数、工具助手合并、JSON 解析统一、提示词档1去重 v0.6",
+      "owner": "架构/记忆",
+      "doc": "docs/ai-coding-review.md",
+      "heading": "2.8 整改记录（二）：暂缓项施工（2026-12-29，DEC-033）",
+      "tags": [
+        "review",
+        "remediation",
+        "memory",
+        "harness",
+        "local",
+        "prompts"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/memory/sqlite_repo.py",
+        "src/bookfriend/novel_app/domain.py",
+        "src/bookfriend/harness/jobs/controls.py",
+        "src/bookfriend/harness/subagent/control.py",
+        "src/bookfriend/local/server.py",
+        "src/bookfriend/novel_app/tool_support.py",
+        "src/bookfriend/novel_app/memory/tools.py",
+        "src/bookfriend/novel_app/memory_admin/tools.py",
+        "src/bookfriend/novel_app/memory/validation.py",
+        "src/bookfriend/novel_app/memory/extractor.py",
+        "src/bookfriend/novel_app/memory/prompts.py",
+        "src/bookfriend/novel_app/memory/constants.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_sqlite_contracts.py",
+        "tests/acceptance/test_memory_p13_extract_worker_contracts.py",
+        "tests/acceptance/test_memory_p11_foundation_contracts.py",
+        "tests/acceptance/test_memory_v3_lifecycle_contracts.py"
+      ]
+    },
+    {
+      "id": "AI-REVIEW-REMEDIATION-V3",
+      "title": "剩余候选清零（_admin_call、worker 报告直读、渲染预算合并、去盲睡）与 except-pass 审计补日志",
+      "owner": "架构/记忆",
+      "doc": "docs/ai-coding-review.md",
+      "heading": "2.9 整改记录（三）：剩余候选清零与吞错审计（2026-12-30，DEC-034）",
+      "tags": [
+        "review",
+        "remediation",
+        "memory",
+        "harness",
+        "local",
+        "logging"
+      ],
+      "code": [
+        "src/bookfriend/novel_app/memory_admin/tools.py",
+        "src/bookfriend/novel_app/memory/worker.py",
+        "src/bookfriend/novel_app/memory/facade.py",
+        "src/bookfriend/backup.py",
+        "src/bookfriend/harness/agent/loop.py",
+        "src/bookfriend/harness/compaction/summarizer.py",
+        "src/bookfriend/harness/llm/fallback.py",
+        "src/bookfriend/harness/llm/retry.py",
+        "src/bookfriend/harness/llm/runtime.py",
+        "src/bookfriend/harness/llm/transport.py",
+        "src/bookfriend/harness/meter/estimate.py",
+        "src/bookfriend/harness/subagent/runtime.py",
+        "src/bookfriend/harness/tools/artifacts.py",
+        "src/bookfriend/local/runtime_events.py",
+        "src/bookfriend/local/session_titles.py",
+        "src/bookfriend/local/sse.py",
+        "src/bookfriend/novel/store.py",
+        "src/bookfriend/novel_app/memory/extractor.py"
+      ],
+      "tests": [
+        "tests/acceptance/test_memory_event_driven_ingest_contracts.py",
+        "tests/acceptance/test_memory_p13_extract_worker_contracts.py"
+      ]
+    },
+    {
+      "id": "AI-REVIEW-REMEDIATION-V4",
+      "title": "全仓 ≥120 行函数清零：43 个超长函数等价拆分，事件校验改分发表，工具/提示词/流翻译/压缩/调度拆子函数",
+      "owner": "架构/harness/记忆",
+      "doc": "docs/ai-coding-review.md",
+      "heading": "2.10 整改记录（四）：全仓 ≥120 行函数清零（2026-12-30，DEC-035）",
+      "tags": [
+        "review",
+        "remediation",
+        "harness",
+        "memory",
+        "refactor"
+      ],
+      "code": [
+        "src/bookfriend/harness/session/events.py",
+        "src/bookfriend/harness/tools/batch.py",
+        "src/bookfriend/harness/tools/pipeline.py",
+        "src/bookfriend/harness/tools/schema.py",
+        "src/bookfriend/harness/llm/adapters/messages_translate.py",
+        "src/bookfriend/harness/llm/adapters/openai_chat.py",
+        "src/bookfriend/harness/llm/adapters/openai_responses.py",
+        "src/bookfriend/harness/llm/fallback.py",
+        "src/bookfriend/harness/llm/retry.py",
+        "src/bookfriend/harness/domain/registry.py",
+        "src/bookfriend/harness/agent/loop.py",
+        "src/bookfriend/harness/subagent/runtime.py",
+        "src/bookfriend/harness/subagent/control.py",
+        "src/bookfriend/harness/compaction/region.py",
+        "src/bookfriend/harness/compaction/summarizer.py",
+        "src/bookfriend/harness/jobs/registry.py",
+        "src/bookfriend/harness/jobs/controls.py",
+        "src/bookfriend/novel_app/memory/sqlite_repo.py",
+        "src/bookfriend/novel_app/memory/validation.py",
+        "src/bookfriend/novel_app/memory/extractor.py",
+        "src/bookfriend/novel_app/memory/facade.py",
+        "src/bookfriend/novel_app/memory/ingest.py",
+        "src/bookfriend/novel_app/memory/lifecycle.py",
+        "src/bookfriend/novel_app/memory/prompts.py",
+        "src/bookfriend/novel_app/memory/http.py",
+        "src/bookfriend/novel_app/memory_admin/tools.py",
+        "src/bookfriend/novel_app/domain.py",
+        "src/bookfriend/novel_app/http.py",
+        "src/bookfriend/novel_app/eval.py",
+        "src/bookfriend/local/config.py",
+        "src/bookfriend/local/runtime.py",
+        "src/bookfriend/backup.py"
+      ],
+      "tests": [
+        "tests/test_harness_fixes.py",
+        "tests/test_agent_lifecycle.py",
+        "tests/test_session_events_repair.py",
+        "tests/test_llm_adapter_contracts.py",
+        "tests/test_llm_resilience.py",
+        "tests/test_compaction_invariants.py",
+        "tests/test_local_orchestration.py",
+        "tests/acceptance/test_memory_sqlite_contracts.py",
+        "tests/acceptance/test_memory_p13_extract_worker_contracts.py",
+        "tests/acceptance/test_eval_case_contracts.py"
+      ]
     }
   ]
 }

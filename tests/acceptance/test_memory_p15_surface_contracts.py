@@ -74,7 +74,7 @@ def _enabled_settings() -> Any:
     return MemorySettings.from_mapping(
         {
             "BOOKFRIEND_MEMORY_ENABLED": "true",
-            "BOOKFRIEND_MEMORY_PG_PASSWORD": "unit-test-placeholder",
+            "BOOKFRIEND_MEMORY_DB_PATH": "/tmp/unit-test-memory.sqlite3",
         }
     )
 
@@ -194,10 +194,10 @@ def _backend_error(kind: str) -> BaseException:
     raise AssertionError(f"unknown error kind: {kind}")
 
 
-def _search_outcome(hits: list[dict[str, Any]], vector_hits: int, bm25_hits: int) -> Any:
+def _search_outcome(hits: list[dict[str, Any]]) -> Any:
     from bookfriend.novel_app.memory.retrieval import SearchOutcome
 
-    return SearchOutcome(hits=hits, vector_hits=vector_hits, bm25_hits=bm25_hits)
+    return SearchOutcome(hits=hits)
 
 
 def _sample_hits() -> list[dict[str, Any]]:
@@ -209,8 +209,6 @@ def _sample_hits() -> list[dict[str, Any]]:
             "bookId": "book-A",
             "sessionId": "sess-1",
             "createdAtMs": 1766880000000,
-            "rerankScore": 0.9123,
-            "similarity": 0.8123,
             "text": "我上次说过不太喜欢郭靖的迂腐",
             "truncated": False,
         },
@@ -221,8 +219,6 @@ def _sample_hits() -> list[dict[str, Any]]:
             "bookId": "book-A",
             "sessionId": "sess-1",
             "createdAtMs": 1766880005000,
-            "rerankScore": 0.5,
-            "similarity": None,
             "text": "上次我们聊到郭靖的迂腐和责任感是一体两面",
             "truncated": True,
         },
@@ -244,17 +240,14 @@ def _status_payload_literal() -> dict[str, Any]:
         "stats": {
             "totalConversations": 42,
             "unprocessedMessages": 7,
-            "unembeddedMessages": 3,
             "activeWikiPages": 5,
             "userWikiPages": 2,
             "bookWikiPages": 3,
             "explicitWikiPages": 1,
         },
         "cooldown": {"active": False, "untilMs": None, "lastError": None},
-        "lastEmbeddingError": None,
+        "cooldownError": None,
         "lastWorkerError": None,
-        "embeddingModel": "ritrieve-zh-v1-onnx-int8",
-        "rerankModel": "bge-reranker-v2-m3-onnx-int8",
     }
 
 
@@ -322,9 +315,7 @@ class _FakeMemoryService:
         self.search_result: Any = None
         self.search_error: BaseException | None = None
         self.search_calls: list[dict[str, Any]] = []
-        self.search_wiki_result: Any = SimpleNamespace(
-            hits=[], vector_hits=0, bm25_hits=0
-        )
+        self.search_wiki_result: Any = SimpleNamespace(hits=[])
         self.search_wiki_error: BaseException | None = None
         self.search_wiki_calls: list[dict[str, Any]] = []
         self.index_text = ""
@@ -332,7 +323,6 @@ class _FakeMemoryService:
         self.index_error: BaseException | None = None
         self.index_calls: list[tuple[Any, Any]] = []
         self.trigger_extract_calls: list[Any] = []
-        self.trigger_vectorize_calls = 0
         self.trigger_review_result: Any = None
         self.trigger_review_error: BaseException | None = None
         self.trigger_review_calls: list[dict[str, Any]] = []
@@ -470,9 +460,6 @@ class _FakeMemoryService:
     def trigger_extract(self, book_id: str | None = None) -> None:
         self.trigger_extract_calls.append(book_id)
 
-    def trigger_vectorize(self) -> None:
-        self.trigger_vectorize_calls += 1
-
     def trigger_review(self) -> Any:
         self.trigger_review_calls.append({})
         if self.trigger_review_error is not None:
@@ -483,6 +470,7 @@ class _FakeMemoryService:
             "evaluated": 0,
             "dormantCount": 0,
             "dormantPageIds": [],
+            "dormantPointIds": [],
             "skippedExplicit": 0,
             "skippedConflicts": 0,
         }
@@ -598,12 +586,13 @@ def test_build_memory_tools_returns_four_tools_in_fixed_order() -> None:
     box = _box_with_service(_FakeMemoryService())
     tools = _build_tools(box)
     assert isinstance(tools, tuple)
-    assert len(tools) == 4
+    assert len(tools) == 5
     assert tuple(tool.name for tool in tools) == (
         "read_wiki_page",
         "save_memory",
         "search_conversation",
         "search_wiki",
+        "search_memory_points",
     )
     assert all(isinstance(tool, ToolDefinition) for tool in tools)
     assert all(callable(tool.execute) for tool in tools)
@@ -767,81 +756,6 @@ def test_save_memory_schema_contract() -> None:
     assert {branch["type"] for branch in book_node["oneOf"]} == {"string", "null"}
 
 
-def test_search_conversation_schema_contract() -> None:
-    """锚点：§10.4 search_conversation parameters、output.schema 与 hits 元素 10 键齐全且 similarity/bookId 用 oneOf；§13.2。"""
-    tool = _tools_by_name(_box_with_service(_FakeMemoryService()))["search_conversation"]
-    params = tool.parameters
-    assert params["type"] == "object"
-    assert params["additionalProperties"] is False
-    assert set(params["properties"]) == {"query", "scope", "limit"}
-    assert list(params["required"]) == ["query"]
-    assert params["properties"]["query"]["type"] == "string"
-    assert params["properties"]["limit"]["type"] == "integer"
-    scope_node = params["properties"]["scope"]
-    assert scope_node["type"] == "string"
-    assert set(scope_node["enum"]) == {"book", "all"}
-
-    out = tool.output.schema
-    assert out["type"] == "object"
-    assert out["additionalProperties"] is False
-    expected_keys = {
-        "query",
-        "scope",
-        "bookId",
-        "count",
-        "vectorHits",
-        "bm25Hits",
-        "hits",
-    }
-    assert set(out["properties"]) == expected_keys
-    assert set(out["required"]) == expected_keys
-    properties = out["properties"]
-    assert properties["query"]["type"] == "string"
-    assert properties["scope"]["type"] == "string"
-    assert properties["count"]["type"] == "integer"
-    assert properties["vectorHits"]["type"] == "integer"
-    assert properties["bm25Hits"]["type"] == "integer"
-    book_node = properties["bookId"]
-    assert "type" not in book_node
-    assert {branch["type"] for branch in book_node["oneOf"]} == {"string", "null"}
-
-    hits_node = properties["hits"]
-    assert hits_node["type"] == "array"
-    hit_schema = hits_node["items"]
-    assert hit_schema["type"] == "object"
-    assert hit_schema["additionalProperties"] is False
-    hit_keys = {
-        "messageId",
-        "role",
-        "speaker",
-        "bookId",
-        "sessionId",
-        "createdAtMs",
-        "rerankScore",
-        "similarity",
-        "text",
-        "truncated",
-    }
-    assert set(hit_schema["properties"]) == hit_keys
-    assert set(hit_schema["required"]) == hit_keys
-    hit_properties = hit_schema["properties"]
-    assert hit_properties["messageId"]["type"] == "integer"
-    assert hit_properties["role"]["type"] == "string"
-    assert hit_properties["speaker"]["type"] == "string"
-    assert hit_properties["sessionId"]["type"] == "string"
-    assert hit_properties["createdAtMs"]["type"] == "integer"
-    assert hit_properties["rerankScore"]["type"] == "number"
-    assert hit_properties["text"]["type"] == "string"
-    assert hit_properties["truncated"]["type"] == "boolean"
-    hit_book = hit_properties["bookId"]
-    assert "type" not in hit_book
-    assert {branch["type"] for branch in hit_book["oneOf"]} == {"string", "null"}
-    hit_similarity = hit_properties["similarity"]
-    assert "type" not in hit_similarity
-    assert {branch["type"] for branch in hit_similarity["oneOf"]} == {
-        "number",
-        "null",
-    }
 
 
 def test_novel_tool_names_append_memory_tools() -> None:
@@ -851,13 +765,15 @@ def test_novel_tool_names_append_memory_tools() -> None:
         "save_memory",
         "search_conversation",
         "search_wiki",
+        "search_memory_points",
     ):
         assert name in NOVEL_TOOL_NAMES
-    assert tuple(NOVEL_TOOL_NAMES[-4:]) == (
+    assert tuple(NOVEL_TOOL_NAMES[-5:]) == (
         "read_wiki_page",
         "save_memory",
         "search_conversation",
         "search_wiki",
+        "search_memory_points",
     )
     for legacy in ("list_books", "list_chapters", "read_chapter", "search_text"):
         assert legacy in NOVEL_TOOL_NAMES
@@ -874,6 +790,7 @@ def test_novel_session_policy_tool_filter_allows_memory_tools_and_hides_subagent
         "save_memory",
         "search_conversation",
         "search_wiki",
+        "search_memory_points",
     ):
         assert name in allowed
     for hidden in HIDDEN_TOOL_NAMES:
@@ -892,6 +809,7 @@ def test_novel_session_policy_tool_filter_allows_memory_tools_and_hides_subagent
         "save_memory",
         "search_conversation",
         "search_wiki",
+        "search_memory_points",
     }
 
 
@@ -1129,7 +1047,7 @@ def test_save_memory_trims_content_and_truncates_long_summary() -> None:
             "scope": "book",
             "book_id": "book-A",
             "title": "长" * 24,
-            "summary": "长" * 120 + "…",
+            "summary": "长" * 119 + "…",
             "body_markdown": "长" * 130,
             "target_page_id": None,
         },
@@ -1318,158 +1236,16 @@ def test_save_memory_then_wiki_index_context_contains_new_title() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_search_conversation_returns_hits_payload_and_render() -> None:
-    """锚点：§10.4 search_conversation 输出 query/scope/bookId/count/vectorHits/bm25Hits/hits 与命中渲染；§13.2。"""
-    service = _FakeMemoryService()
-    hits = _sample_hits()
-    service.search_result = _search_outcome(hits, vector_hits=3, bm25_hits=2)
-    tool = _tools_by_name(_box_with_service(service))["search_conversation"]
-    query = "周伯通 为什么离开大理"
-    args = {"query": query}
-
-    result = tool.execute(args, _tool_context(book_id="book-A"))
-    assert service.search_calls == [
-        {
-            "query": query,
-            "current_book_id": "book-A",
-            "scope": "book",
-            "limit": 5,
-        }
-    ]
-    assert result == {
-        "query": query,
-        "scope": "book",
-        "bookId": "book-A",
-        "count": 2,
-        "vectorHits": 3,
-        "bm25Hits": 2,
-        "hits": hits,
-    }
-    assert validate_schema_value(tool.output.schema, result) == ()
-
-    rendered = _render_text(tool, args, result)
-    assert "读者" in rendered
-    assert "书友" in rendered
-    assert "我上次说过不太喜欢郭靖的迂腐" in rendered
-    assert "上次我们聊到郭靖的迂腐和责任感是一体两面" in rendered
-    assert "0.9123" in rendered
-    assert "0.5" in rendered
 
 
-def test_search_conversation_empty_outcome_renders_zero_counts() -> None:
-    """锚点：§10.4 未命中输出 count=0/hits=[] 且渲染明确「未检索到」与精确 0 计数，不给假数据；§13.2。"""
-    service = _FakeMemoryService()
-    service.search_result = _search_outcome([], vector_hits=0, bm25_hits=0)
-    tool = _tools_by_name(_box_with_service(service))["search_conversation"]
-    args = {"query": "林月如 结局"}
-
-    result = tool.execute(args, _tool_context(book_id="book-A"))
-    assert result == {
-        "query": "林月如 结局",
-        "scope": "book",
-        "bookId": "book-A",
-        "count": 0,
-        "vectorHits": 0,
-        "bm25Hits": 0,
-        "hits": [],
-    }
-    assert validate_schema_value(tool.output.schema, result) == ()
-
-    rendered = _render_text(tool, args, result)
-    assert "未检索到" in rendered
-    assert "向量命中 0" in rendered
-    assert "关键词命中 0" in rendered
 
 
-def test_search_conversation_passes_scope_and_limit_and_defaults() -> None:
-    """锚点：§10.4 scope="all" 透传、limit 透传、缺省 scope="book"/limit=5；§13.2。"""
-    service = _FakeMemoryService()
-    hits = _sample_hits()
-    service.search_result = _search_outcome(hits, vector_hits=4, bm25_hits=1)
-    tool = _tools_by_name(_box_with_service(service))["search_conversation"]
-    context = _tool_context(book_id="book-A")
-    query = "周伯通 离开 大理"
-
-    result_all = tool.execute(
-        {"query": query, "scope": "all", "limit": 10}, context
-    )
-    result_default = tool.execute({"query": query}, context)
-
-    assert service.search_calls == [
-        {
-            "query": query,
-            "current_book_id": "book-A",
-            "scope": "all",
-            "limit": 10,
-        },
-        {
-            "query": query,
-            "current_book_id": "book-A",
-            "scope": "book",
-            "limit": 5,
-        },
-    ]
-    assert result_all["scope"] == "all"
-    assert result_all["bookId"] == "book-A"
-    assert result_all["count"] == len(hits)
-    assert result_all["vectorHits"] == 4
-    assert result_all["bm25Hits"] == 1
-    assert result_default["scope"] == "book"
-    assert result_default["count"] == len(hits)
 
 
-@pytest.mark.parametrize(
-    "args",
-    [
-        {},
-        {"query": ""},
-        {"query": "   "},
-        {"query": 123},
-        {"query": "周伯通", "scope": "user"},
-        {"query": "周伯通", "limit": 0},
-        {"query": "周伯通", "limit": 11},
-        {"query": "周伯通", "limit": True},
-        {"query": "周伯通", "limit": "5"},
-    ],
-)
-def test_search_conversation_invalid_arguments_rejected(args: dict[str, Any]) -> None:
-    """锚点：§10.4/§9.3.1 非法 query/scope/limit（含 bool、字符串）抛 INVALID_ARGS，不静默 clamp、不调服务。"""
-    service = _FakeMemoryService()
-    service.search_result = _search_outcome([], vector_hits=0, bm25_hits=0)
-    tool = _tools_by_name(_box_with_service(service))["search_conversation"]
-
-    error = _tool_error(tool, args, _tool_context(book_id="book-A"))
-    assert error.code == "INVALID_ARGS"
-    assert service.search_calls == []
 
 
-@pytest.mark.parametrize("error_kind", ["service", "runtime"])
-def test_search_conversation_backend_failure_is_unavailable_not_empty(
-    error_kind: str,
-) -> None:
-    """锚点：§10.1/§10.4 存储或模型异常必须抛 ToolRuntimeError MEMORY_UNAVAILABLE，绝不返回空 hits；§13.2。"""
-    service = _FakeMemoryService()
-    service.search_error = _backend_error(error_kind)
-    tool = _tools_by_name(_box_with_service(service))["search_conversation"]
-
-    error = _tool_error(tool, {"query": "周伯通 离开 大理"}, _tool_context())
-    assert error.code == "MEMORY_UNAVAILABLE"
-    assert str(error).strip() != ""
 
 
-def test_search_conversation_subagent_session_rejected() -> None:
-    """锚点：§10.1 子代理会话拒绝 search_conversation，抛 INVALID_ARGS 且不调用检索；§13.2。"""
-    service = _FakeMemoryService()
-    service.search_result = _search_outcome([], vector_hits=0, bm25_hits=0)
-    tool = _tools_by_name(_box_with_service(service))["search_conversation"]
-
-    error = _tool_error(
-        tool,
-        {"query": "周伯通 离开 大理"},
-        _tool_context(origin="subagent"),
-    )
-    assert error.code == "INVALID_ARGS"
-    assert service.search_calls == []
 
 
 # ---------------------------------------------------------------------------
@@ -1485,8 +1261,8 @@ def test_tools_report_memory_unavailable_when_enabled_service_missing() -> None:
     calls = [
         ("read_wiki_page", {"page_id": "mem_page_001"}),
         ("save_memory", {"content": "喜欢金庸早期作品"}),
-        ("search_conversation", {"query": "周伯通 离开 大理"}),
-        ("search_wiki", {"query": "周伯通 离开 大理"}),
+        ("search_conversation", {}),
+        ("search_wiki", {}),
     ]
     for name, args in calls:
         error = _tool_error(tools[name], args, context)
@@ -1502,8 +1278,8 @@ def test_tools_report_memory_disabled_when_settings_disabled() -> None:
     calls = [
         ("read_wiki_page", {"page_id": "mem_page_001"}),
         ("save_memory", {"content": "喜欢金庸早期作品"}),
-        ("search_conversation", {"query": "周伯通 离开 大理"}),
-        ("search_wiki", {"query": "周伯通 离开 大理"}),
+        ("search_conversation", {}),
+        ("search_wiki", {}),
     ]
     for name, args in calls:
         error = _tool_error(tools[name], args, context)
@@ -1683,12 +1459,6 @@ def test_http_disabled_status_ok_and_other_endpoints_unavailable() -> None:
             retryable=True,
         )
         _assert_error_envelope(
-            client.post("/api/memory/vectorize"),
-            status=503,
-            code="MEMORY_UNAVAILABLE",
-            retryable=True,
-        )
-        _assert_error_envelope(
             client.post("/api/memory/review"),
             status=503,
             code="MEMORY_UNAVAILABLE",
@@ -1720,12 +1490,6 @@ def test_http_enabled_without_service_returns_unavailable_envelope() -> None:
         )
         _assert_error_envelope(
             client.post("/api/memory/extract", json={}),
-            status=503,
-            code="MEMORY_UNAVAILABLE",
-            retryable=True,
-        )
-        _assert_error_envelope(
-            client.post("/api/memory/vectorize"),
             status=503,
             code="MEMORY_UNAVAILABLE",
             retryable=True,
@@ -1846,22 +1610,30 @@ def test_http_extract_accepts_optional_body_and_returns_202() -> None:
     """锚点：§10.6/§8.3 POST /api/memory/extract 可选 body，202 固定 accepted+message 并触发 trigger_extract；§13.2。"""
     service = _FakeMemoryService()
     box = _box_with_service(service)
-    expected = {
+    expected_all = {
         "accepted": True,
         "message": "已触发后台记忆整理，可通过 /api/memory/status 查看进度",
+        "scope": "all",
+        "bookId": None,
+    }
+    expected_book = {
+        "accepted": True,
+        "message": "已触发后台记忆整理，可通过 /api/memory/status 查看进度",
+        "scope": "book",
+        "bookId": "book-A",
     }
     with _memory_client(box) as client:
         no_body = client.post("/api/memory/extract")
         assert no_body.status_code == 202
-        assert no_body.json() == expected
+        assert no_body.json() == expected_all
 
         empty_body = client.post("/api/memory/extract", json={})
         assert empty_body.status_code == 202
-        assert empty_body.json() == expected
+        assert empty_body.json() == expected_all
 
         with_book = client.post("/api/memory/extract", json={"book_id": "book-A"})
         assert with_book.status_code == 202
-        assert with_book.json() == expected
+        assert with_book.json() == expected_book
     assert service.trigger_extract_calls == [None, None, "book-A"]
 
 
@@ -1876,17 +1648,6 @@ def test_http_extract_invalid_body_returns_400_invalid_input(body: dict[str, Any
             resp, status=400, code="MEMORY_INVALID_INPUT", retryable=False
         )
     assert service.trigger_extract_calls == []
-
-
-def test_http_vectorize_returns_202_and_triggers_service() -> None:
-    """锚点：§10.6 POST /api/memory/vectorize 返回 202 {"accepted": true} 并调用 trigger_vectorize；§13.2。"""
-    service = _FakeMemoryService()
-    box = _box_with_service(service)
-    with _memory_client(box) as client:
-        resp = client.post("/api/memory/vectorize")
-        assert resp.status_code == 202
-        assert resp.json() == {"accepted": True}
-    assert service.trigger_vectorize_calls == 1
 
 
 # ---------------------------------------------------------------------------
@@ -1917,13 +1678,24 @@ def test_build_memory_components_disabled_wires_domain_router_lifecycle(
         "save_memory",
         "search_conversation",
         "search_wiki",
+        "search_memory_points",
     )
-    assert len(domain.prompt_contexts) == 1
-    index_context = domain.prompt_contexts[0]
-    assert isinstance(index_context, PromptContext)
+    assert [ctx.name for ctx in domain.prompt_contexts] == [
+        "memory-book-prompt",
+        "memory-user-profile",
+        "memory-points",
+        "memory-wiki-index",
+    ]
+    assert all(isinstance(ctx, PromptContext) for ctx in domain.prompt_contexts)
+    index_context = domain.prompt_contexts[3]
     assert index_context.name == "memory-wiki-index"
     assert index_context.order == 25
     assert index_context.channel == "wiki-index"
+    assert domain.prompt_contexts[0].order == 22
+    assert domain.prompt_contexts[1].order == 23
+    assert domain.prompt_contexts[2].name == "memory-points"
+    assert domain.prompt_contexts[2].order == 24
+    assert domain.prompt_contexts[2].channel == "memory-points"
 
     router = components.router
     assert router.prefix == "/api/memory"
@@ -1936,14 +1708,16 @@ def test_build_memory_components_disabled_wires_domain_router_lifecycle(
         "/api/memory/pages",
         "/api/memory/pages/{page_id}",
         "/api/memory/extract",
-        "/api/memory/vectorize",
+        "/api/memory/extract/jobs",
+        "/api/memory/profile",
+        "/api/memory/book-prompts/{book_id}",
+        "/api/memory/book-prompts/{book_id}/revert",
         "/api/memory/review",
     }
     assert "GET" in routes["/api/memory/status"]
     assert "GET" in routes["/api/memory/pages"]
     assert "GET" in routes["/api/memory/pages/{page_id}"]
     assert "POST" in routes["/api/memory/extract"]
-    assert "POST" in routes["/api/memory/vectorize"]
     assert "POST" in routes["/api/memory/review"]
 
     lifecycle = components.lifecycle
@@ -1975,8 +1749,8 @@ def test_disabled_lifecycle_attach_clears_service_and_tools_report_disabled() ->
     for name, args in (
         ("read_wiki_page", {"page_id": "mem_page_001"}),
         ("save_memory", {"content": "喜欢金庸早期作品"}),
-        ("search_conversation", {"query": "周伯通 离开 大理"}),
-        ("search_wiki", {"query": "周伯通 离开 大理"}),
+        ("search_conversation", {}),
+        ("search_wiki", {}),
     ):
         error = _tool_error(tools[name], args, context)
         assert error.code == "MEMORY_UNAVAILABLE"
@@ -2001,8 +1775,8 @@ def test_build_memory_components_disabled_black_box_tools_context_and_router(
     for name, args in (
         ("read_wiki_page", {"page_id": "mem_page_001"}),
         ("save_memory", {"content": "喜欢金庸早期作品"}),
-        ("search_conversation", {"query": "周伯通 离开 大理"}),
-        ("search_wiki", {"query": "周伯通 离开 大理"}),
+        ("search_conversation", {}),
+        ("search_wiki", {}),
     ):
         error = _tool_error(tools[name], args, context)
         assert error.code == "MEMORY_UNAVAILABLE"

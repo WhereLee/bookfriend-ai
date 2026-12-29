@@ -55,6 +55,74 @@ def _require_agent(context: Any, tool_name: str) -> Any:
     return agent
 
 
+_DELEGATE_DESCRIPTION = (
+        "Start an independently managed subagent and immediately return "
+        "its name. If you are still online when it finishes, the runtime "
+        "automatically delivers its completion notice. Use `send_message` "
+        "to steer it while running or continue its conversation after it "
+        "finishes. Use backend `fork` to seed the child with your "
+        "completed conversation prefix, or `spawn` for a fresh context. "
+        "When only waiting for results remains, end your turn instead of "
+        "sleeping or polling; the next result starts a new turn. "
+        "Keep description short and prompt concise: state only the goal, "
+        "scope, and expected evidence or output; the child already inherits "
+        "shared context, so do not repeat it."
+    )
+
+_DELEGATE_PROMPT_DESCRIPTION = (
+        "The task for the subagent. Keep it concise and focused on goal, "
+        "scope, and expected output; do not repeat context the child already "
+        "inherits."
+    )
+
+_DELEGATE_PARAMETERS: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "description": {
+            "type": "string",
+            "description": "A short (3-5 word) description of the delegated task.",
+        },
+        "prompt": {
+            "type": "string",
+            "description": _DELEGATE_PROMPT_DESCRIPTION,
+        },
+        "name": {
+            "type": "string",
+            "description": "Optional short name, lower-case letters, digits, and hyphens, "
+            "starting with a letter, at most 32 characters; lead is reserved.",
+        },
+        "backend": {
+            "type": "string",
+            "enum": ["spawn", "fork"],
+            "description": "spawn starts fresh; fork inherits your completed turns.",
+        },
+        "model": {
+            "type": "string",
+            "description": "Optional model id for the child.",
+        },
+        "reasoning_effort": {
+            "type": "string",
+            "description": "Optional reasoning effort for the child.",
+        },
+        "agent_preset": {
+            "type": "string",
+            "description": "Optional agent preset recorded on the child descriptor.",
+        },
+    },
+    "required": ["description", "prompt"],
+    "additionalProperties": False,
+}
+
+_DELEGATE_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "kind": {"type": "string", "const": "activation"},
+        "name": {"type": "string"},
+    },
+    "required": ["kind", "name"],
+    "additionalProperties": False,
+}
+
 def register_delegate_tool(
     registry: ToolRegistry,
     runtime: SubagentRuntime,
@@ -130,75 +198,13 @@ def register_delegate_tool(
             content=(TextBlock(text),),
         )
 
-    description = (
-        "Start an independently managed subagent and immediately return "
-        "its name. If you are still online when it finishes, the runtime "
-        "automatically delivers its completion notice. Use `send_message` "
-        "to steer it while running or continue its conversation after it "
-        "finishes. Use backend `fork` to seed the child with your "
-        "completed conversation prefix, or `spawn` for a fresh context. "
-        "When only waiting for results remains, end your turn instead of "
-        "sleeping or polling; the next result starts a new turn. "
-        "Keep description short and prompt concise: state only the goal, "
-        "scope, and expected evidence or output; the child already inherits "
-        "shared context, so do not repeat it."
-    )
-    prompt_description = (
-        "The task for the subagent. Keep it concise and focused on goal, "
-        "scope, and expected output; do not repeat context the child already "
-        "inherits."
-    )
     return registry.register(
         ToolDefinition(
             name=tool_name,
-            description=description,
-            parameters={
-                "type": "object",
-                "properties": {
-                    "description": {
-                        "type": "string",
-                        "description": "A short (3-5 word) description of the delegated task.",
-                    },
-                    "prompt": {
-                        "type": "string",
-                        "description": prompt_description,
-                    },
-                    "name": {
-                        "type": "string",
-                        "description": "Optional short name, lower-case letters, digits, and hyphens, "
-                        "starting with a letter, at most 32 characters; lead is reserved.",
-                    },
-                    "backend": {
-                        "type": "string",
-                        "enum": ["spawn", "fork"],
-                        "description": "spawn starts fresh; fork inherits your completed turns.",
-                    },
-                    "model": {
-                        "type": "string",
-                        "description": "Optional model id for the child.",
-                    },
-                    "reasoning_effort": {
-                        "type": "string",
-                        "description": "Optional reasoning effort for the child.",
-                    },
-                    "agent_preset": {
-                        "type": "string",
-                        "description": "Optional agent preset recorded on the child descriptor.",
-                    },
-                },
-                "required": ["description", "prompt"],
-                "additionalProperties": False,
-            },
+            description=_DELEGATE_DESCRIPTION,
+            parameters=_DELEGATE_PARAMETERS,
             output=ToolOutput(
-                schema={
-                    "type": "object",
-                    "properties": {
-                        "kind": {"type": "string", "const": "activation"},
-                        "name": {"type": "string"},
-                    },
-                    "required": ["kind", "name"],
-                    "additionalProperties": False,
-                },
+                schema=_DELEGATE_OUTPUT_SCHEMA,
                 render=_render("started subagent"),
             ),
             execute=execute,
@@ -209,11 +215,9 @@ def register_delegate_tool(
     )
 
 
-def register_control_tools(
+def _register_send_message_tool(
     registry: ToolRegistry, runtime: SubagentRuntime
-) -> list[Callable[[], None]]:
-    disposers: list[Callable[[], None]] = []
-
+) -> Callable[[], None]:
     def send_execute(args: Mapping[str, Any], context: Any) -> dict[str, Any]:
         sender = _require_agent(context, "send_message")
         message = args.get("message")
@@ -228,43 +232,43 @@ def register_control_tools(
             )
         )
         return {"messageId": message_id}
-
-    disposers.append(
-        registry.register(
-            ToolDefinition(
-                name="send_message",
-                description=(
-                    "Send a message to another agent in your subagent tree. It "
-                    "steers a running child at its next step and starts or resumes "
-                    "an idle child."
-                ),
-                parameters={
-                    "type": "object",
-                    "properties": {
-                        "agent": {
-                            "type": "string",
-                            "description": "Target agent name or session id.",
-                        },
-                        "message": {"type": "string"},
+    return registry.register(
+        ToolDefinition(
+            name="send_message",
+            description=(
+                "Send a message to another agent in your subagent tree. It "
+                "steers a running child at its next step and starts or resumes "
+                "an idle child."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "agent": {
+                        "type": "string",
+                        "description": "Target agent name or session id.",
                     },
-                    "required": ["agent", "message"],
+                    "message": {"type": "string"},
+                },
+                "required": ["agent", "message"],
+                "additionalProperties": False,
+            },
+            output=ToolOutput(
+                schema={
+                    "type": "object",
+                    "properties": {"messageId": {"type": "string"}},
+                    "required": ["messageId"],
                     "additionalProperties": False,
                 },
-                output=ToolOutput(
-                    schema={
-                        "type": "object",
-                        "properties": {"messageId": {"type": "string"}},
-                        "required": ["messageId"],
-                        "additionalProperties": False,
-                    },
-                    render=_render("message accepted"),
-                ),
-                execute=send_execute,
-                timeout_s=DELEGATE_TIMEOUT_S,
-            )
+                render=_render("message accepted"),
+            ),
+            execute=send_execute,
+            timeout_s=DELEGATE_TIMEOUT_S,
         )
     )
 
+def _register_interrupt_tool(
+    registry: ToolRegistry, runtime: SubagentRuntime
+) -> Callable[[], None]:
     def interrupt_execute(args: Mapping[str, Any], context: Any) -> dict[str, Any]:
         caller = _require_agent(context, "interrupt_agent")
         def stop() -> None:
@@ -277,41 +281,41 @@ def register_control_tools(
 
         _typed(stop)
         return {"accepted": True}
-
-    disposers.append(
-        registry.register(
-            ToolDefinition(
-                name="interrupt_agent",
-                description=(
-                    "Stop the current turn of a live descendant without disposing "
-                    "its activation. Its queued input is kept."
-                ),
-                parameters={
+    return registry.register(
+        ToolDefinition(
+            name="interrupt_agent",
+            description=(
+                "Stop the current turn of a live descendant without disposing "
+                "its activation. Its queued input is kept."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "agent": {
+                        "type": "string",
+                        "description": "Target agent name or session id.",
+                    }
+                },
+                "required": ["agent"],
+                "additionalProperties": False,
+            },
+            output=ToolOutput(
+                schema={
                     "type": "object",
-                    "properties": {
-                        "agent": {
-                            "type": "string",
-                            "description": "Target agent name or session id.",
-                        }
-                    },
-                    "required": ["agent"],
+                    "properties": {"accepted": {"type": "boolean"}},
+                    "required": ["accepted"],
                     "additionalProperties": False,
                 },
-                output=ToolOutput(
-                    schema={
-                        "type": "object",
-                        "properties": {"accepted": {"type": "boolean"}},
-                        "required": ["accepted"],
-                        "additionalProperties": False,
-                    },
-                    render=_render("interrupt accepted"),
-                ),
-                execute=interrupt_execute,
-                timeout_s=CONTROL_TIMEOUT_S,
-            )
+                render=_render("interrupt accepted"),
+            ),
+            execute=interrupt_execute,
+            timeout_s=CONTROL_TIMEOUT_S,
         )
     )
 
+def _register_list_tool(
+    registry: ToolRegistry, runtime: SubagentRuntime
+) -> Callable[[], None]:
     def list_execute(_args: Mapping[str, Any], context: Any) -> dict[str, Any]:
         caller = _require_agent(context, "list_agents")
         root = runtime.root_of(caller)
@@ -351,39 +355,39 @@ def register_control_tools(
             "limit": capacity.limit,
             "agents": rows,
         }
-
-    disposers.append(
-        registry.register(
-            ToolDefinition(
-                name="list_agents",
-                description=(
-                    "List this subagent tree's agents with running/inactive status "
-                    "and the tree's concurrency capacity."
-                ),
-                parameters={
+    return registry.register(
+        ToolDefinition(
+            name="list_agents",
+            description=(
+                "List this subagent tree's agents with running/inactive status "
+                "and the tree's concurrency capacity."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {},
+                "additionalProperties": False,
+            },
+            output=ToolOutput(
+                schema={
                     "type": "object",
-                    "properties": {},
+                    "properties": {
+                        "running": {"type": "integer"},
+                        "limit": {"type": "integer"},
+                        "agents": {"type": "array"},
+                    },
+                    "required": ["running", "limit", "agents"],
                     "additionalProperties": False,
                 },
-                output=ToolOutput(
-                    schema={
-                        "type": "object",
-                        "properties": {
-                            "running": {"type": "integer"},
-                            "limit": {"type": "integer"},
-                            "agents": {"type": "array"},
-                        },
-                        "required": ["running", "limit", "agents"],
-                        "additionalProperties": False,
-                    },
-                    render=_render("agent tree"),
-                ),
-                execute=list_execute,
-                timeout_s=CONTROL_TIMEOUT_S,
-            )
+                render=_render("agent tree"),
+            ),
+            execute=list_execute,
+            timeout_s=CONTROL_TIMEOUT_S,
         )
     )
 
+def _register_wait_tool(
+    registry: ToolRegistry, runtime: SubagentRuntime
+) -> Callable[[], None]:
     def wait_execute(args: Mapping[str, Any], context: Any) -> dict[str, Any]:
         caller = _require_agent(context, "wait_agent")
         timeout = args.get("timeout_ms")
@@ -418,44 +422,50 @@ def register_control_tools(
                 ) from None
             raise
         return {"timedOut": timed_out}
-
-    disposers.append(
-        registry.register(
-            ToolDefinition(
-                name="wait_agent",
-                description=(
-                    "Wait for input at your next step, including agent messages, "
-                    "completion notifications, and user steering. Returns "
-                    "immediately if new input is pending. `timedOut: false` means "
-                    "new input is pending."
-                ),
-                parameters={
+    return registry.register(
+        ToolDefinition(
+            name="wait_agent",
+            description=(
+                "Wait for input at your next step, including agent messages, "
+                "completion notifications, and user steering. Returns "
+                "immediately if new input is pending. `timedOut: false` means "
+                "new input is pending."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "timeout_ms": {
+                        "type": "integer",
+                        "description": f"Wait duration {WAIT_MIN_MS} through {WAIT_MAX_MS}; defaults to {WAIT_DEFAULT_MS}.",
+                    }
+                },
+                "additionalProperties": False,
+            },
+            output=ToolOutput(
+                schema={
                     "type": "object",
-                    "properties": {
-                        "timeout_ms": {
-                            "type": "integer",
-                            "description": f"Wait duration {WAIT_MIN_MS} through {WAIT_MAX_MS}; defaults to {WAIT_DEFAULT_MS}.",
-                        }
-                    },
+                    "properties": {"timedOut": {"type": "boolean"}},
+                    "required": ["timedOut"],
                     "additionalProperties": False,
                 },
-                output=ToolOutput(
-                    schema={
-                        "type": "object",
-                        "properties": {"timedOut": {"type": "boolean"}},
-                        "required": ["timedOut"],
-                        "additionalProperties": False,
-                    },
-                    render=_render("wait finished"),
-                ),
-                execute=wait_execute,
-                concurrency_safe=lambda _args: False,
-                timeout_s=WAIT_TOOL_TIMEOUT_S,
-            )
+                render=_render("wait finished"),
+            ),
+            execute=wait_execute,
+            concurrency_safe=lambda _args: False,
+            timeout_s=WAIT_TOOL_TIMEOUT_S,
         )
     )
 
-    return disposers
+
+def register_control_tools(
+    registry: ToolRegistry, runtime: SubagentRuntime
+) -> list[Callable[[], None]]:
+    return [
+        _register_send_message_tool(registry, runtime),
+        _register_interrupt_tool(registry, runtime),
+        _register_list_tool(registry, runtime),
+        _register_wait_tool(registry, runtime),
+    ]
 
 
 def register_subagent_tools(

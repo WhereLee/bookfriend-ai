@@ -258,28 +258,11 @@ def parse_citations(answer: str) -> list[dict[str, Any]]:
         masked_chars[start:end] = " " * (end - start)
     masked = "".join(masked_chars)
 
-    markers: list[dict[str, Any]] = []
-    for match in CHAPTER_MENTION_RE.finditer(masked):
-        markers.append(
-            {
-                "start": match.start(),
-                "end": match.end(),
-                "kind": "chapter",
-                "value": int(match.group(1)),
-            }
-        )
-    for match in SEQ_MENTION_RE.finditer(masked):
-        markers.append(
-            {
-                "start": match.start(),
-                "end": match.end(),
-                "kind": "seq",
-                "value": int(match.group(1)),
-            }
-        )
-    markers.sort(key=lambda item: (item["start"], item["end"]))
+    markers = _collect_mention_markers(masked)
     for index, marker in enumerate(markers):
-        next_start = markers[index + 1]["start"] if index + 1 < len(markers) else len(masked)
+        next_start = (
+            markers[index + 1]["start"] if index + 1 < len(markers) else len(masked)
+        )
         segment_end = min(len(masked), marker["end"] + 80, next_start)
         segment = masked[marker["end"] : segment_end]
         newline = segment.find("\n")
@@ -313,45 +296,10 @@ def parse_citations(answer: str) -> list[dict[str, Any]]:
             }
         )
 
-    def _context_for(position: int) -> dict[str, Any] | None:
-        prior = [item for item in markers if item["start"] < position]
-        chapter_only = [
-            item
-            for item in prior
-            if item["kind"] == "chapter" and item["lineMatch"] is None
-        ]
-        if chapter_only:
-            last = chapter_only[-1]
-            return {"kind": last["kind"], "value": last["value"]}
-        if prior:
-            last = prior[-1]
-            return {"kind": last["kind"], "value": last["value"]}
-        return None
-
-    bare: list[tuple[int, int, re.Match[str]]] = []
-    for pattern in (BARE_HANG_LINE_RE, BARE_DI_LINE_RE, BARE_NUM_HANG_RE):
-        for match in pattern.finditer(masked):
-            bare.append((match.start(), match.end(), match))
-    bare.sort(key=lambda item: (item[0], -(item[1] - item[0])))
-    marker_spans = [(item["start"], item["end"]) for item in markers]
-    selected: list[tuple[int, int, re.Match[str]]] = []
-    for start, end, match in bare:
-        if any(
-            start < used_end and end > used_start
-            for used_start, used_end in consumed_line_spans
-        ):
-            continue
-        if any(start < marker_end and end > marker_start for marker_start, marker_end in marker_spans):
-            continue
-        if any(
-            start < kept_end and end > kept_start
-            for kept_start, kept_end in ((item[0], item[1]) for item in selected)
-        ):
-            continue
-        selected.append((start, end, match))
+    selected = _select_bare_line_matches(masked, consumed_line_spans, markers)
 
     for start, end, match in selected:
-        context = _context_for(start)
+        context = _context_for_marker(markers, start)
         if context is None:
             continue
         start_line = int(match.group(1))
@@ -390,6 +338,80 @@ def parse_citations(answer: str) -> list[dict[str, Any]]:
     return citations
 
 
+def _collect_mention_markers(masked: str) -> list[dict[str, Any]]:
+    markers: list[dict[str, Any]] = []
+    for match in CHAPTER_MENTION_RE.finditer(masked):
+        markers.append(
+            {
+                "start": match.start(),
+                "end": match.end(),
+                "kind": "chapter",
+                "value": int(match.group(1)),
+            }
+        )
+    for match in SEQ_MENTION_RE.finditer(masked):
+        markers.append(
+            {
+                "start": match.start(),
+                "end": match.end(),
+                "kind": "seq",
+                "value": int(match.group(1)),
+            }
+        )
+    markers.sort(key=lambda item: (item["start"], item["end"]))
+    return markers
+
+
+def _context_for_marker(
+    markers: list[dict[str, Any]], position: int
+) -> dict[str, Any] | None:
+    prior = [item for item in markers if item["start"] < position]
+    chapter_only = [
+        item
+        for item in prior
+        if item["kind"] == "chapter" and item["lineMatch"] is None
+    ]
+    if chapter_only:
+        last = chapter_only[-1]
+        return {"kind": last["kind"], "value": last["value"]}
+    if prior:
+        last = prior[-1]
+        return {"kind": last["kind"], "value": last["value"]}
+    return None
+
+
+def _select_bare_line_matches(
+    masked: str,
+    consumed_line_spans: list[tuple[int, int]],
+    markers: list[dict[str, Any]],
+) -> list[tuple[int, int, re.Match[str]]]:
+    bare: list[tuple[int, int, re.Match[str]]] = []
+    for pattern in (BARE_HANG_LINE_RE, BARE_DI_LINE_RE, BARE_NUM_HANG_RE):
+        for match in pattern.finditer(masked):
+            bare.append((match.start(), match.end(), match))
+    bare.sort(key=lambda item: (item[0], -(item[1] - item[0])))
+    marker_spans = [(item["start"], item["end"]) for item in markers]
+    selected: list[tuple[int, int, re.Match[str]]] = []
+    for start, end, match in bare:
+        if any(
+            start < used_end and end > used_start
+            for used_start, used_end in consumed_line_spans
+        ):
+            continue
+        if any(
+            start < marker_end and end > marker_start
+            for marker_start, marker_end in marker_spans
+        ):
+            continue
+        if any(
+            start < kept_end and end > kept_start
+            for kept_start, kept_end in ((item[0], item[1]) for item in selected)
+        ):
+            continue
+        selected.append((start, end, match))
+    return selected
+
+
 def _cite_citation(
     match: re.Match[str],
     answer: str,
@@ -411,50 +433,13 @@ def _cite_citation(
     }
 
 
-def _paragraph_spans(text: str) -> list[tuple[int, int]]:
-    spans: list[tuple[int, int]] = []
-    position = 0
-    for match in re.finditer(r"\n\s*\n", text):
-        spans.append((position, match.start()))
-        position = match.end()
-    spans.append((position, len(text)))
-    return spans
-
-
 def verify_answer(
     answer: str,
     evidence: Sequence[Mapping[str, Any]],
     corpus: BookCorpus,
 ) -> dict[str, Any]:
     citations = parse_citations(answer)
-    invalid_chapter = 0
-    invalid_range = 0
-    for citation in citations:
-        seq_hint = citation.get("seqHint")
-        if seq_hint is not None:
-            if seq_hint in corpus.chapters:
-                seq, resolved_by = seq_hint, "seq"
-                if citation.get("chapter") is None:
-                    citation["chapter"] = corpus.chapter_number(seq)
-            else:
-                seq, resolved_by = None, None
-        else:
-            seq, resolved_by = corpus.resolve_chapter(citation["chapter"])
-        citation["resolvedSeq"] = seq
-        citation["resolvedBy"] = resolved_by
-        citation["rangeValid"] = False
-        if seq is None:
-            invalid_chapter += 1
-            continue
-        if citation["startLine"] is None:
-            continue
-        start = citation["startLine"]
-        end = citation["endLine"]
-        if 1 <= start <= end <= corpus.line_count(seq):
-            citation["rangeValid"] = True
-        else:
-            invalid_range += 1
-
+    invalid_chapter, invalid_range = _resolve_citations(citations, corpus)
     required: list[dict[str, Any]] = []
     for evidence_index, anchor in enumerate(evidence):
         seq = anchor["seq"]
@@ -549,6 +534,40 @@ def verify_answer(
         "evidence": evidence_summary,
         "quotes": quote_summary,
     }
+
+
+
+def _resolve_citations(
+    citations: list[dict[str, Any]], corpus: BookCorpus
+) -> tuple[int, int]:
+    invalid_chapter = 0
+    invalid_range = 0
+    for citation in citations:
+        seq_hint = citation.get("seqHint")
+        if seq_hint is not None:
+            if seq_hint in corpus.chapters:
+                seq, resolved_by = seq_hint, "seq"
+                if citation.get("chapter") is None:
+                    citation["chapter"] = corpus.chapter_number(seq)
+            else:
+                seq, resolved_by = None, None
+        else:
+            seq, resolved_by = corpus.resolve_chapter(citation["chapter"])
+        citation["resolvedSeq"] = seq
+        citation["resolvedBy"] = resolved_by
+        citation["rangeValid"] = False
+        if seq is None:
+            invalid_chapter += 1
+            continue
+        if citation["startLine"] is None:
+            continue
+        start = citation["startLine"]
+        end = citation["endLine"]
+        if 1 <= start <= end <= corpus.line_count(seq):
+            citation["rangeValid"] = True
+        else:
+            invalid_range += 1
+    return invalid_chapter, invalid_range
 
 
 def verify_quotes(
@@ -1284,28 +1303,33 @@ def _print_progress(result: Mapping[str, Any]) -> None:
     )
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m bookfriend.novel_app.eval",
-        description="Run the local novel-side evaluation closed loop.",
+    prog="python -m bookfriend.novel_app.eval",
+    description="Run the local novel-side evaluation closed loop.",
     )
     parser.add_argument("--cases", required=True, help="JSONL question bank path")
     parser.add_argument("--book-id", default=None)
     parser.add_argument(
-        "--rescore-run",
-        default=None,
-        help="re-verify an existing run using the question bank (no model calls)",
+    "--rescore-run",
+    default=None,
+    help="re-verify an existing run using the question bank (no model calls)",
     )
     parser.add_argument("--data-dir", default=None, help="source data dir (default from env)")
     parser.add_argument(
-        "--route",
-        default=None,
-        help="configured model route to use: provider/model[/protocol]",
+    "--route",
+    default=None,
+    help="configured model route to use: provider/model[/protocol]",
     )
     parser.add_argument("--timeout", type=float, default=240.0, help="per-case timeout seconds")
     parser.add_argument("--run-dir", default=None)
     parser.add_argument("--ids", default=None, help="comma-separated case ids")
     parser.add_argument("--limit", type=int, default=None)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = _build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     try:

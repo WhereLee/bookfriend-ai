@@ -897,7 +897,6 @@ class Agent:
         *,
         retry: bool = False,
     ) -> dict | None:
-        first_attempt = not retry
         plan = self._plan()
         policy = self.loop.llm.provider_retry_policy(self.options.provider)
         positions = route_positions(plan)
@@ -906,6 +905,121 @@ class Agent:
         last_failure = None
         attempt: AssistantStreamAttempt | None = None
 
+        attempt_factory = self._build_attempt_factory(
+            assembly,
+            tool_step,
+            turn,
+            step,
+            token,
+            retry=retry,
+            plan=plan,
+            policy=policy,
+            positions=positions,
+            schemas=schemas,
+        )
+        executor = FallbackExecutor()
+        frames = executor.stream(
+            plan,
+            attempt_factory,
+            policy,
+            lambda _route, _policy: RetryState(),
+            token,
+            on_scheduled=self._on_retry_scheduled(turn, step),
+            on_started=self._on_retry_started(turn, step),
+            clock=now_ms,
+            circuit=self.loop.circuit_breaker,
+        )
+        for frame in frames:
+            if isinstance(frame, AttemptStart):
+                self._attempt_counter += 1
+                self._tool_progress.reset()
+                attempt = AssistantStreamAttempt(
+                    self.session.id,
+                    frame.attempt_id,
+                    frame.provider,
+                    frame.model,
+                    self._next_revision,
+                    turn,
+                    step,
+                    self.loop.stream_listener,
+                )
+                attempt.start()
+            elif isinstance(frame, AttemptChunk):
+                if attempt is None:
+                    raise AgentError("attempt chunk before attempt start")
+                attempt.push(frame.chunk, frame.time)
+                self._buffer_stream_progress(turn, step, frame.chunk, frame.time)
+                self._check_budget(token)
+            elif isinstance(frame, RetrySchedule | RetryStarted):
+                continue
+            elif isinstance(frame, (FallbackSchedule, CircuitSkip)):
+                self._record_route_switch(frame, turn=turn, step=step)
+            elif isinstance(frame, AttemptEnd):
+                attempt, outcome = self._settle_frame_attempt(
+                    frame,
+                    attempt,
+                    prompt_estimate=prompt_estimate,
+                    turn=turn,
+                    step=step,
+                    token=token,
+                )
+                self._check_budget(token)
+                if isinstance(outcome, SuccessOutcome):
+                    if token.cancelled:
+                        raise AgentCancelled(self._current_cause())
+                    if outcome.finish.kind == "max-tokens":
+                        return {"kind": "max-tokens"}
+                    calls = [
+                        block
+                        for block in outcome.message.content
+                        if isinstance(block, ToolCallBlock)
+                    ]
+                    if not calls:
+                        return {"kind": "completed"}
+                    if (
+                        self.options.max_tool_calls is not None
+                        and self._turn_tool_calls + len(calls)
+                        > self.options.max_tool_calls
+                    ):
+                        with self._lock:
+                            self._cancel_cause = AgentCancelCause(
+                                "hook", "turn-tool-call-budget"
+                            )
+                        token.cancel(CancelReason.USER)
+                        raise AgentCancelled(self._current_cause())
+                    self._turn_tool_calls += len(calls)
+                    concluded = self._execute_tools(
+                        calls, tool_step, turn, step, token
+                    )
+                    if concluded:
+                        return {"kind": "completed"}
+                    return None
+                elif isinstance(outcome, FailureOutcome):
+                    last_failure = outcome.failure
+                    attempt = None
+                elif isinstance(outcome, AbortedOutcome):
+                    raise AgentCancelled(self._current_cause())
+        if token.cancelled:
+            raise AgentCancelled(self._current_cause())
+        if last_failure is not None:
+            raise LlmError.from_failure(last_failure)
+        raise AgentError("LLM stream ended without an outcome")
+
+    def _build_attempt_factory(
+        self,
+        assembly: PromptAssembly,
+        tool_step: ToolStep,
+        turn: int,
+        step: int,
+        token: CancelToken,
+        *,
+        retry: bool,
+        plan: Any,
+        policy: Any,
+        positions: Any,
+        schemas: Any,
+    ) -> Any:
+        first_attempt = not retry
         def attempt_factory(route: Route):
             route_index = positions.get((route.provider, route.model), 0)
 
@@ -957,150 +1071,87 @@ class Agent:
                 return build_attempt_run(route, prepared, options)
 
             return make
+        return attempt_factory
 
-        executor = FallbackExecutor()
-        frames = executor.stream(
-            plan,
-            attempt_factory,
-            policy,
-            lambda _route, _policy: RetryState(),
-            token,
-            on_scheduled=self._on_retry_scheduled(turn, step),
-            on_started=self._on_retry_started(turn, step),
-            clock=now_ms,
-            circuit=self.loop.circuit_breaker,
-        )
-        for frame in frames:
-            if isinstance(frame, AttemptStart):
-                self._attempt_counter += 1
-                self._tool_progress.reset()
-                attempt = AssistantStreamAttempt(
-                    self.session.id,
-                    frame.attempt_id,
-                    frame.provider,
-                    frame.model,
-                    self._next_revision,
-                    turn,
-                    step,
-                    self.loop.stream_listener,
-                )
-                attempt.start()
-            elif isinstance(frame, AttemptChunk):
-                if attempt is None:
-                    raise AgentError("attempt chunk before attempt start")
-                attempt.push(frame.chunk, frame.time)
-                self._buffer_stream_progress(turn, step, frame.chunk, frame.time)
-                self._check_budget(token)
-            elif isinstance(frame, RetrySchedule | RetryStarted):
-                continue
-            elif isinstance(frame, FallbackSchedule):
-                self.session.append(
-                    "llm/fallback",
-                    llm_fallback_data(
-                        turn=turn,
-                        step=step,
-                        kind="switch",
-                        from_provider=frame.from_provider,
-                        from_model=frame.from_model,
-                        to_provider=frame.to_provider,
-                        to_model=frame.to_model,
-                        failure=frame.failure.to_record(),
-                    ),
-                )
-            elif isinstance(frame, CircuitSkip):
-                self.session.append(
-                    "llm/fallback",
-                    llm_fallback_data(
-                        turn=turn,
-                        step=step,
-                        kind="circuit-skip",
-                        from_provider=frame.provider,
-                        from_model=frame.model,
-                        to_provider=frame.next_provider,
-                        to_model=frame.next_model,
-                        failure={
-                            "code": PROVIDER_CIRCUIT_OPEN,
-                            "message": "provider circuit breaker is open",
-                        },
-                    ),
-                )
-            elif isinstance(frame, AttemptEnd):
-                outcome = frame.outcome
-                usage_estimated = False
-                usage_estimate = None
-                if isinstance(outcome, SuccessOutcome) and outcome.usage is None:
-                    outcome = replace(
-                        outcome,
-                        usage=self._estimate_usage(
-                            prompt_estimate, outcome.message.content
-                        ),
-                    )
-                    usage_estimated = True
-                elif isinstance(outcome, AbortedOutcome) and outcome.usage is None:
-                    if outcome.visible_blocks:
-                        outcome = replace(
-                            outcome,
-                            usage=self._estimate_usage(
-                                prompt_estimate, outcome.visible_blocks
-                            ),
-                        )
-                        usage_estimated = True
-                    else:
-                        usage_estimate = {
-                            "inputTokens": prompt_estimate,
-                            "outputTokens": 0,
-                            "source": "cancelled_before_output",
-                        }
-                attempt = self._settle_attempt(
-                    attempt,
+    def _record_route_switch(self, frame: Any, *, turn: int, step: int) -> None:
+        if isinstance(frame, FallbackSchedule):
+            self.session.append(
+                "llm/fallback",
+                llm_fallback_data(
+                    turn=turn,
+                    step=step,
+                    kind="switch",
+                    from_provider=frame.from_provider,
+                    from_model=frame.from_model,
+                    to_provider=frame.to_provider,
+                    to_model=frame.to_model,
+                    failure=frame.failure.to_record(),
+                ),
+            )
+        elif isinstance(frame, CircuitSkip):
+            self.session.append(
+                "llm/fallback",
+                llm_fallback_data(
+                    turn=turn,
+                    step=step,
+                    kind="circuit-skip",
+                    from_provider=frame.provider,
+                    from_model=frame.model,
+                    to_provider=frame.next_provider,
+                    to_model=frame.next_model,
+                    failure={
+                        "code": PROVIDER_CIRCUIT_OPEN,
+                        "message": "provider circuit breaker is open",
+                    },
+                ),
+            )
+
+    def _settle_frame_attempt(
+        self,
+        frame: Any,
+        attempt: AssistantStreamAttempt | None,
+        *,
+        prompt_estimate: int,
+        turn: int,
+        step: int,
+        token: CancelToken,
+    ) -> tuple[AssistantStreamAttempt | None, Any]:
+        outcome = frame.outcome
+        usage_estimated = False
+        usage_estimate = None
+        if isinstance(outcome, SuccessOutcome) and outcome.usage is None:
+            outcome = replace(
+                outcome,
+                usage=self._estimate_usage(
+                    prompt_estimate, outcome.message.content
+                ),
+            )
+            usage_estimated = True
+        elif isinstance(outcome, AbortedOutcome) and outcome.usage is None:
+            if outcome.visible_blocks:
+                outcome = replace(
                     outcome,
-                    turn,
-                    step,
-                    token,
-                    usage_estimated=usage_estimated,
-                    usage_estimate=usage_estimate,
+                    usage=self._estimate_usage(
+                        prompt_estimate, outcome.visible_blocks
+                    ),
                 )
-                self._check_budget(token)
-                if isinstance(outcome, SuccessOutcome):
-                    if token.cancelled:
-                        raise AgentCancelled(self._current_cause())
-                    if outcome.finish.kind == "max-tokens":
-                        return {"kind": "max-tokens"}
-                    calls = [
-                        block
-                        for block in outcome.message.content
-                        if isinstance(block, ToolCallBlock)
-                    ]
-                    if not calls:
-                        return {"kind": "completed"}
-                    if (
-                        self.options.max_tool_calls is not None
-                        and self._turn_tool_calls + len(calls)
-                        > self.options.max_tool_calls
-                    ):
-                        with self._lock:
-                            self._cancel_cause = AgentCancelCause(
-                                "hook", "turn-tool-call-budget"
-                            )
-                        token.cancel(CancelReason.USER)
-                        raise AgentCancelled(self._current_cause())
-                    self._turn_tool_calls += len(calls)
-                    concluded = self._execute_tools(
-                        calls, tool_step, turn, step, token
-                    )
-                    if concluded:
-                        return {"kind": "completed"}
-                    return None
-                elif isinstance(outcome, FailureOutcome):
-                    last_failure = outcome.failure
-                    attempt = None
-                elif isinstance(outcome, AbortedOutcome):
-                    raise AgentCancelled(self._current_cause())
-        if token.cancelled:
-            raise AgentCancelled(self._current_cause())
-        if last_failure is not None:
-            raise LlmError.from_failure(last_failure)
-        raise AgentError("LLM stream ended without an outcome")
+                usage_estimated = True
+            else:
+                usage_estimate = {
+                    "inputTokens": prompt_estimate,
+                    "outputTokens": 0,
+                    "source": "cancelled_before_output",
+                }
+        attempt = self._settle_attempt(
+            attempt,
+            outcome,
+            turn,
+            step,
+            token,
+            usage_estimated=usage_estimated,
+            usage_estimate=usage_estimate,
+        )
+        return attempt, outcome
 
     def _buffer_stream_progress(
         self,
@@ -1494,8 +1545,12 @@ class Agent:
                     1,
                     int(meter.measure(self.session, tools=selected).total),
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                log.warning(
+                    "token meter measure failed; falling back to estimate: %s",
+                    type(exc).__name__,
+                    exc_info=True,
+                )
         records = self.session.derive_messages()
         return max(
             1, estimate_messages(records) + estimate_tools(selected)

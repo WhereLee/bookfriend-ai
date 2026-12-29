@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 
+import logging
 import socket
 import threading
 import time
@@ -12,6 +13,8 @@ from typing import Iterator, Literal, Mapping, Protocol
 
 from ..standards import LLM_TRANSPORT_READ_BYTES
 from .cancel import CancelToken
+
+log = logging.getLogger(__name__)
 
 TransportErrorKind = Literal["timeout", "network", "cancelled"]
 
@@ -114,7 +117,7 @@ class _UrllibResponse:
                 try:
                     self._queue.put(("error", exc), timeout=1.0)
                 except queue.Full:
-                    pass
+                    log.warning("llm stream error enqueue dropped: queue full")
 
         threading.Thread(
             target=read_loop,
@@ -181,8 +184,10 @@ class _UrllibResponse:
         _shutdown_raw_socket(self._raw)
         try:
             self._raw.close()
-        except (OSError, AttributeError, ValueError):
-            pass
+        except (OSError, AttributeError, ValueError) as exc:
+            log.warning(
+                "llm transport raw close failed: %s", type(exc).__name__, exc_info=True
+            )
 
 
 def _shutdown_raw_socket(raw: object) -> None:
@@ -201,8 +206,12 @@ def _shutdown_raw_socket(raw: object) -> None:
             continue
         try:
             sock.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
+        except OSError as exc:
+            log.warning(
+                "llm transport socket shutdown failed: %s",
+                type(exc).__name__,
+                exc_info=True,
+            )
         return
 
 
@@ -229,41 +238,67 @@ class UrllibHttpTransport:
                     if callable(close):
                         try:
                             close()
-                        except OSError:
-                            pass
+                        except OSError as exc:
+                            log.warning(
+                                "llm transport abandoned close failed: %s",
+                                type(exc).__name__,
+                                exc_info=True,
+                            )
                 result["error"] = exc
             else:
                 if abandoned.is_set():
                     try:
                         raw.close()
-                    except OSError:
-                        pass
+                    except OSError as exc:
+                        log.warning(
+                            "llm transport abandoned raw close failed: %s",
+                            type(exc).__name__,
+                            exc_info=True,
+                        )
                 else:
                     result["raw"] = raw
             finally:
                 completed.set()
 
+        wake = threading.Event()
+
+        def _connect_with_wake() -> None:
+            try:
+                connect()
+            finally:
+                wake.set()
+
         worker = threading.Thread(
-            target=connect,
+            target=_connect_with_wake,
             name="llm-connect",
             daemon=True,
         )
-        worker.start()
-        while not completed.wait(0.05):
-            if cancel.cancelled:
-                abandoned.set()
-                raise TransportError(
-                    "HTTP request was cancelled",
-                    "cancelled",
-                )
+        remove_cancel = cancel.add_callback(wake.set)
+        try:
+            worker.start()
+            while not completed.is_set():
+                if cancel.cancelled:
+                    abandoned.set()
+                    raise TransportError(
+                        "HTTP request was cancelled",
+                        "cancelled",
+                    )
+                wake.wait()
+                wake.clear()
+        finally:
+            remove_cancel()
         if cancel.cancelled:
             abandoned.set()
             raw = result.get("raw")
             if raw is not None:
                 try:
                     raw.close()
-                except OSError:
-                    pass
+                except OSError as exc:
+                    log.warning(
+                        "llm transport raw close failed: %s",
+                        type(exc).__name__,
+                        exc_info=True,
+                    )
             raise TransportError("HTTP request was cancelled", "cancelled")
         error = result.get("error")
         if error is not None:

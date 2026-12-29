@@ -144,11 +144,13 @@ def _seed_messages(repo: Any, *, book_id: str = "book-A") -> list[int]:
         _row("s1", 0, 1, "user", "user", "读者明确说请记住", book_id=book_id),
         _row("s1", 1, 1, "assistant", "reply", "好的记住了", book_id=book_id),
     ]
-    inserted = repo.insert_messages_and_advance_cursor(
+    inserted = repo.commit_ingest_batch(
         session_id="s1",
         book_id=book_id,
         rows=rows,
         next_last_seq=1,
+        byte_offset=0,
+        turn_counter=0,
         now_ms=1_000,
     )
     assert inserted == 2
@@ -178,7 +180,7 @@ def _has_omission_marker(text: str) -> bool:
 
 def test_render_index_returns_empty_string_when_both_groups_empty() -> None:
     """锚点：memory-coding-spec §10.5（user 与 book 两组目录均为空时 render_index 返回空字符串）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     store = _store(repo)
@@ -189,7 +191,7 @@ def test_render_index_returns_empty_string_when_both_groups_empty() -> None:
 
 def test_render_index_user_only_group_omits_book_block_and_lists_tools() -> None:
     """锚点：memory-coding-spec §10.5 / 设计文档 §2.6（6）（仅有 user 页时不渲染 book 块；固定首行；工具名 read_wiki_page 与 search_conversation）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     user_page = _explicit(
@@ -222,7 +224,7 @@ def test_render_index_user_only_group_omits_book_block_and_lists_tools() -> None
 
 def test_render_index_with_current_book_renders_user_then_book_groups() -> None:
     """锚点：memory-coding-spec §10.5 / 设计文档 §2.6（6）（有当前书页时同时渲染 user 与 book 两组，book 组带书名，user 组在前）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     user_page = _explicit(
@@ -267,7 +269,7 @@ def test_render_index_with_current_book_renders_user_then_book_groups() -> None:
 
 def test_render_index_limits_user_items_to_20_and_book_items_to_30() -> None:
     """锚点：memory-coding-spec §4.2 WIKI_INDEX_MAX_USER_ITEMS=20 / WIKI_INDEX_MAX_BOOK_ITEMS=30（超限截断并附省略说明）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     user_pages = [
@@ -327,7 +329,7 @@ def test_render_index_limits_user_items_to_20_and_book_items_to_30() -> None:
 
 def test_render_index_respects_total_char_budget_6000_without_breaking_tags() -> None:
     """锚点：memory-coding-spec §4.2 WIKI_INDEX_MAX_CHARS=6000（总字符数不超 6000、优先截断尾部条目并附省略说明、不截断单行 XML 标签）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     user_pages = [
@@ -382,7 +384,7 @@ def test_render_index_respects_total_char_budget_6000_without_breaking_tags() ->
 
 def test_render_index_flattens_newlines_in_title_and_summary() -> None:
     """锚点：memory-coding-spec §10.5 / 设计文档 §2.6（6）（title/summary 换行压平为单个空格，单行条目不被换行拆散）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     page = _explicit(
@@ -405,7 +407,7 @@ def test_render_index_flattens_newlines_in_title_and_summary() -> None:
 
 def test_render_index_only_renders_active_pages_and_excludes_other_books() -> None:
     """锚点：memory-coding-spec §6.2 2 / §10.5（目录只渲染 active 页；别书的 book 页不出现）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     active_user = _explicit(
@@ -465,7 +467,8 @@ def test_render_index_only_renders_active_pages_and_excludes_other_books() -> No
 
 def test_list_index_returns_user_and_current_book_groups_only() -> None:
     """锚点：memory-coding-spec §6.4（list_index 返回 (user 组, 当前 book 组)，其他书不混入，空 book_id 时 book 组为 []；排序 updated_at_ms DESC, id ASC）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo, WikiPage
+    from bookfriend.novel_app.memory.repo import WikiPage
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     user_one = _explicit(
@@ -513,206 +516,12 @@ def test_list_index_returns_user_and_current_book_groups_only() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_select_candidate_pages_scores_keyword_hits_and_excludes_other_books() -> None:
-    """锚点：memory-coding-spec §6.4（候选池=全部活跃 user 页+当前书活跃 book 页；关键词交集命中数降序，同分 updated_at_ms DESC, id ASC；其他书高分页绝不出现）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo, WikiPage
-
-    repo = InMemoryMemoryRepo()
-    user_page = _explicit(
-        repo,
-        scope="user",
-        book_id=None,
-        title="阅读偏好",
-        summary="读者偏好 小说 情节",
-        body="用户正文",
-        now_ms=2_000,
-    )
-    hit_three = _explicit(
-        repo,
-        scope="book",
-        book_id="book-A",
-        title="人物档案：大理旧事",
-        summary="大理 人物 武侠 记忆",
-        body="三命中正文",
-        now_ms=1_000,
-    )
-    hit_two = _explicit(
-        repo,
-        scope="book",
-        book_id="book-A",
-        title="阅读偏好",
-        summary="读者偏好 小说 情节",
-        body="两命中正文",
-        now_ms=3_000,
-    )
-    zero_hit = _explicit(
-        repo,
-        scope="book",
-        book_id="book-A",
-        title="无关散步",
-        summary="今天天气很好去公园散步",
-        body="零命中正文",
-        now_ms=500,
-    )
-    other_book = _explicit(
-        repo,
-        scope="book",
-        book_id="book-B",
-        title="人物档案：大理旧事",
-        summary="大理 人物 武侠 记忆 小说 偏好",
-        body="别书高分正文",
-        now_ms=9_000,
-    )
-    retired_user = _auto_page(
-        repo,
-        scope="user",
-        book_id=None,
-        title="废止的高分页",
-        summary="大理 人物 记忆 小说 偏好",
-        now_ms=10_000,
-    )
-    _retire_auto(repo, retired_user, now_ms=11_000)
-
-    store = _store(repo)
-    batch_text = "大理 人物 记忆 小说 偏好"
-    candidates = store.select_candidate_pages(
-        book_id="book-A",
-        batch_text=batch_text,
-        max_pages=12,
-        max_total_chars=100_000,
-    )
-    assert all(isinstance(page, WikiPage) for page in candidates)
-    candidate_ids = [page.id for page in candidates]
-    assert other_book.id not in candidate_ids
-    assert retired_user.id not in candidate_ids
-    assert zero_hit.id not in candidate_ids
-    assert candidate_ids == [hit_three.id, hit_two.id, user_page.id]
-
-    top_two = store.select_candidate_pages(
-        book_id="book-A",
-        batch_text=batch_text,
-        max_pages=2,
-        max_total_chars=100_000,
-    )
-    assert [page.id for page in top_two] == [hit_three.id, hit_two.id]
-
-    user_only = store.select_candidate_pages(
-        book_id=None,
-        batch_text=batch_text,
-        max_pages=12,
-        max_total_chars=100_000,
-    )
-    user_only_ids = [page.id for page in user_only]
-    assert user_page.id in user_only_ids
-    assert hit_three.id not in user_only_ids
-    assert hit_two.id not in user_only_ids
-    assert other_book.id not in user_only_ids
 
 
-def test_select_candidate_pages_zero_hit_fills_recent_pages_up_to_three() -> None:
-    """锚点：memory-coding-spec §6.4 / §4.2 B_MIN_CANDIDATE_FILL=3（零命中时按最近更新补足，排序 updated_at_ms DESC, id ASC，max_pages 上限不突破）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo, WikiPage
-
-    repo = InMemoryMemoryRepo()
-    pages = [
-        _explicit(
-            repo,
-            scope="book",
-            book_id="book-A",
-            title=f"无关条目{index}",
-            summary="今天天气很好去公园散步",
-            body="正文",
-            now_ms=100 * index,
-        )
-        for index in range(1, 6)
-    ]
-    store = _store(repo)
-
-    filled = store.select_candidate_pages(
-        book_id="book-A",
-        batch_text="量子力学 相对论",
-        max_pages=12,
-        max_total_chars=100_000,
-    )
-    assert len(filled) >= 3
-    assert all(isinstance(page, WikiPage) for page in filled)
-    ordered = sorted(pages, key=lambda p: (-p.updated_at_ms, p.id))
-    assert [page.id for page in filled] == [page.id for page in ordered][: len(filled)]
-    assert {page.id for page in filled} <= {page.id for page in pages}
-
-    capped = store.select_candidate_pages(
-        book_id="book-A",
-        batch_text="量子力学 相对论",
-        max_pages=2,
-        max_total_chars=100_000,
-    )
-    assert len(capped) <= 2
-    assert [page.id for page in capped] == [page.id for page in ordered][: len(capped)]
 
 
-def test_select_candidate_pages_skips_pages_over_char_budget_without_truncating_body() -> None:
-    """锚点：memory-coding-spec §6.4（累加 len(body_markdown) 超过 max_total_chars 的页跳过不截断，其后的短页仍可入选）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
-
-    repo = InMemoryMemoryRepo()
-    long_page = _explicit(
-        repo,
-        scope="book",
-        book_id="book-A",
-        title="人物档案长页",
-        summary="大理 人物 记忆 小说 偏好",
-        body="长" * 2_000,
-        now_ms=2_000,
-    )
-    short_page = _explicit(
-        repo,
-        scope="book",
-        book_id="book-A",
-        title="大理短页",
-        summary="大理",
-        body="短" * 50,
-        now_ms=1_000,
-    )
-    store = _store(repo)
-    selected = store.select_candidate_pages(
-        book_id="book-A",
-        batch_text="大理 人物 记忆 小说 偏好",
-        max_pages=12,
-        max_total_chars=500,
-    )
-    selected_ids = [page.id for page in selected]
-    assert short_page.id in selected_ids
-    assert long_page.id not in selected_ids
-    assert selected_ids == [short_page.id]
 
 
-def test_select_candidate_pages_enforces_max_pages() -> None:
-    """锚点：memory-coding-spec §6.4（最多返回 max_pages 个候选页；同命中数按 updated_at_ms DESC, id ASC）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
-
-    repo = InMemoryMemoryRepo()
-    pages = [
-        _explicit(
-            repo,
-            scope="book",
-            book_id="book-A",
-            title=f"条目{index}",
-            summary="大理",
-            body="正文",
-            now_ms=100 * index,
-        )
-        for index in range(1, 6)
-    ]
-    store = _store(repo)
-    selected = store.select_candidate_pages(
-        book_id="book-A",
-        batch_text="大理",
-        max_pages=3,
-        max_total_chars=100_000,
-    )
-    expected = sorted(pages, key=lambda p: (-p.updated_at_ms, p.id))[:3]
-    assert len(selected) == 3
-    assert [page.id for page in selected] == [page.id for page in expected]
 
 
 # ---------------------------------------------------------------------------
@@ -722,7 +531,8 @@ def test_select_candidate_pages_enforces_max_pages() -> None:
 
 def test_explicit_save_passes_through_upsert_semantics_and_returns_created_flags() -> None:
     """锚点：memory-coding-spec §6.4 / §6.2 3（explicit_save 透传 explicit_upsert：新建 created=True、同名合并 created=False、origin=explicit、version+1、指定 target 更新升级）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo, WikiPage
+    from bookfriend.novel_app.memory.repo import WikiPage
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     store = _store(repo)
@@ -817,7 +627,7 @@ def test_explicit_save_passes_through_upsert_semantics_and_returns_created_flags
 
 def test_p12_explicit_upsert_same_title_twice_merges_same_id_explicit_version_two() -> None:
     """锚点：memory-coding-spec §13.2 事务与 wiki（P1.2）锚点（explicit_upsert 同 (scope, book_id, title) 两次：同 id、第二次 created=False、origin='explicit'、version=2）。"""
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     first, first_created = repo.explicit_upsert(
@@ -861,10 +671,10 @@ def test_p12_explicit_upsert_same_title_twice_merges_same_id_explicit_version_tw
 def test_p12_apply_extraction_result_protects_explicit_and_rolls_back_whole_batch() -> None:
     """锚点：memory-coding-spec §13.2 事务与 wiki（P1.2）锚点（B 对 explicit 页 update/retire 抛保护异常；同批合法 create 一起回滚；消息 memory_processed 仍为 0）。"""
     from bookfriend.novel_app.memory.repo import (
-        InMemoryMemoryRepo,
         MemoryOperationInput,
         MemoryRepoProtectedError,
     )
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     message_ids = _seed_messages(repo)
@@ -937,10 +747,10 @@ def test_p12_apply_extraction_result_protects_explicit_and_rolls_back_whole_batc
 def test_p12_expected_version_conflict_rolls_back_batch() -> None:
     """锚点：memory-coding-spec §13.2 事务与 wiki（P1.2）锚点（expected_versions 过期抛 MemoryRepoConflictError 且整批回滚）。"""
     from bookfriend.novel_app.memory.repo import (
-        InMemoryMemoryRepo,
         MemoryOperationInput,
         MemoryRepoConflictError,
     )
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     message_ids = _seed_messages(repo)
@@ -996,11 +806,11 @@ def test_p12_expected_version_conflict_rolls_back_batch() -> None:
 def test_p12_get_page_cross_book_raises_not_found_and_update_scope_mismatch_conflicts() -> None:
     """锚点：memory-coding-spec §13.2 事务与 wiki（P1.2）锚点（get_page 跨 book_id 抛 MemoryPageNotFoundError；update 改 scope/book_id 抛 MemoryRepoConflictError）。"""
     from bookfriend.novel_app.memory.repo import (
-        InMemoryMemoryRepo,
         MemoryOperationInput,
         MemoryPageNotFoundError,
         MemoryRepoConflictError,
     )
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     book_page = _auto_page(
@@ -1049,10 +859,10 @@ def test_p12_get_page_cross_book_raises_not_found_and_update_scope_mismatch_conf
 def test_wiki_store_candidates_and_repo_allowed_updates_share_current_book_boundary() -> None:
     """锚点：memory-coding-spec §6.4 / §13.2 事务与 wiki（P1.2）（候选页只含当前书；B 只能更新候选页：候选页更新成功，别书页借当前书作用域更新冲突）。"""
     from bookfriend.novel_app.memory.repo import (
-        InMemoryMemoryRepo,
         MemoryOperationInput,
         MemoryRepoConflictError,
     )
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     repo = InMemoryMemoryRepo()
     user_candidate = _auto_page(

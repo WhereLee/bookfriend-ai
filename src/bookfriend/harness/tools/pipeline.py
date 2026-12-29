@@ -73,7 +73,6 @@ _RESULT_VIEWS = (
 )
 
 _BODY_DRAIN_GRACE_S = DEFAULT_TOOL_POLICY.body_drain_grace_s
-_BODY_POLL_S = DEFAULT_TOOL_POLICY.body_poll_s
 
 
 class _BodyTimeout(Exception):
@@ -302,30 +301,10 @@ class ToolPipeline:
     ) -> ToolResult:
         if cancel is not None and cancel.cancelled:
             return self.abort_before_dispatch(prepared.execution.call)
-        definition = prepared.execution.definition
-        if self.source_registry is not None:
-            try:
-                current = self.source_registry.get(definition.name)
-            except Exception:
-                current = None
-            if current is not definition:
-                return failure_result(
-                    prepared.execution.call,
-                    UNKNOWN_TOOL,
-                    f'unknown tool "{definition.name}"',
-                    name="ToolNotFoundError",
-                )
-        if self.checkpoint is not None:
-            try:
-                self.checkpoint()
-            except Exception as error:
-                return failure_result(
-                    prepared.execution.call,
-                    TOOL_ERROR,
-                    f'tool "{definition.name}" checkpoint failed: '
-                    f"{_safe_message(error)}",
-                    name="ToolCheckpointError",
-                )
+        resolved = self._dispatch_definition(prepared)
+        if isinstance(resolved, ToolResult):
+            return resolved
+        definition = resolved
         timeout_s = (
             definition.timeout_s
             if definition.timeout_s is not None
@@ -411,108 +390,9 @@ class ToolPipeline:
                     prepared,
                     _aborted_result(prepared),
                 )
-            try:
-                detached = snapshot_json(value, path="tool output")
-            except Exception as error:
-                return self._output_failure(
-                    prepared,
-                    tracker,
-                    timeout_s,
-                    f'tool "{definition.name}" returned non-JSON output: '
-                    f"{_safe_message(error)}",
-                )
-            try:
-                violations = validate_schema_value(
-                    definition.output.schema, detached
-                )
-            except Exception as error:
-                return self._output_failure(
-                    prepared,
-                    tracker,
-                    timeout_s,
-                    f'tool "{definition.name}" returned invalid output: '
-                    f"{_safe_message(error)}",
-                )
-            if violations:
-                return self._output_failure(
-                    prepared,
-                    tracker,
-                    timeout_s,
-                    f'tool "{definition.name}" returned invalid output: '
-                    + "; ".join(violations),
-                )
-            try:
-                frozen_value = freeze_json(detached)
-            except Exception as error:
-                return self._output_failure(
-                    prepared,
-                    tracker,
-                    timeout_s,
-                    f'tool "{definition.name}" returned invalid output: '
-                    f"{_safe_message(error)}",
-                )
-            try:
-                rendered = tuple(definition.output.render(prepared.execution.arguments, frozen_value))
-            except Exception as error:
-                return self._output_failure(
-                    prepared,
-                    tracker,
-                    timeout_s,
-                    f'tool "{definition.name}" render failed: '
-                    f"{_safe_message(error)}",
-                )
-            if any(not isinstance(block, TextBlock) for block in rendered):
-                return self._output_failure(
-                    prepared,
-                    tracker,
-                    timeout_s,
-                    f'tool "{definition.name}" render must return text blocks',
-                )
-            meta = None
-            if definition.output.presentation_meta is not None:
-                try:
-                    meta = freeze_json(
-                        snapshot_json(
-                            definition.output.presentation_meta(
-                                prepared.execution.arguments, frozen_value
-                            ),
-                            path="tool presentation meta",
-                        )
-                    )
-                except Exception as error:
-                    return self._output_failure(
-                        prepared,
-                        tracker,
-                        timeout_s,
-                        f'tool "{definition.name}" presentation_meta failed: '
-                        f"{_safe_message(error)}",
-                    )
-            if tracker.timeout_won:
-                return self._finish(
-                    prepared,
-                    _timeout_result(prepared, timeout_s),
-                )
-            if tracker.caller_won:
-                return self._finish(
-                    prepared,
-                    _aborted_result(prepared),
-                )
-            result = ToolResult(
-                call=prepared.execution.call,
-                is_error=False,
-                content=rendered,
-                value=frozen_value,
-                meta=meta,
-                call_view=prepared.call_view,
+            return self._finalize_tool_output(
+                prepared, definition, tracker, timeout_s, value
             )
-            finished = self._finish(prepared, result)
-            if tracker.timeout_won:
-                return self._late_outcome(
-                    prepared, _timeout_result(prepared, timeout_s)
-                )
-            if tracker.caller_won:
-                return self._late_outcome(prepared, _aborted_result(prepared))
-            return finished
         finally:
             tracker.close()
             if deadline is not None:
@@ -686,6 +566,145 @@ class ToolPipeline:
 
         return replace(result, call_view=prepared.call_view)
 
+    def _dispatch_definition(self, prepared: PreparedToolCall) -> ToolResult | ToolDefinition:
+        definition = prepared.execution.definition
+        if self.source_registry is not None:
+            try:
+                current = self.source_registry.get(definition.name)
+            except Exception:
+                current = None
+            if current is not definition:
+                return failure_result(
+                    prepared.execution.call,
+                    UNKNOWN_TOOL,
+                    f'unknown tool "{definition.name}"',
+                    name="ToolNotFoundError",
+                )
+        if self.checkpoint is not None:
+            try:
+                self.checkpoint()
+            except Exception as error:
+                return failure_result(
+                    prepared.execution.call,
+                    TOOL_ERROR,
+                    f'tool "{definition.name}" checkpoint failed: '
+                    f"{_safe_message(error)}",
+                    name="ToolCheckpointError",
+                )
+        return definition
+
+    def _finalize_tool_output(
+        self,
+        prepared: PreparedToolCall,
+        definition: ToolDefinition,
+        tracker: _AbortTracker,
+        timeout_s: float | None,
+        value: Any,
+    ) -> ToolResult:
+        try:
+            detached = snapshot_json(value, path="tool output")
+        except Exception as error:
+            return self._output_failure(
+                prepared,
+                tracker,
+                timeout_s,
+                f'tool "{definition.name}" returned non-JSON output: '
+                f"{_safe_message(error)}",
+            )
+        try:
+            violations = validate_schema_value(
+                definition.output.schema, detached
+            )
+        except Exception as error:
+            return self._output_failure(
+                prepared,
+                tracker,
+                timeout_s,
+                f'tool "{definition.name}" returned invalid output: '
+                f"{_safe_message(error)}",
+            )
+        if violations:
+            return self._output_failure(
+                prepared,
+                tracker,
+                timeout_s,
+                f'tool "{definition.name}" returned invalid output: '
+                + "; ".join(violations),
+            )
+        try:
+            frozen_value = freeze_json(detached)
+        except Exception as error:
+            return self._output_failure(
+                prepared,
+                tracker,
+                timeout_s,
+                f'tool "{definition.name}" returned invalid output: '
+                f"{_safe_message(error)}",
+            )
+        try:
+            rendered = tuple(definition.output.render(prepared.execution.arguments, frozen_value))
+        except Exception as error:
+            return self._output_failure(
+                prepared,
+                tracker,
+                timeout_s,
+                f'tool "{definition.name}" render failed: '
+                f"{_safe_message(error)}",
+            )
+        if any(not isinstance(block, TextBlock) for block in rendered):
+            return self._output_failure(
+                prepared,
+                tracker,
+                timeout_s,
+                f'tool "{definition.name}" render must return text blocks',
+            )
+        meta = None
+        if definition.output.presentation_meta is not None:
+            try:
+                meta = freeze_json(
+                    snapshot_json(
+                        definition.output.presentation_meta(
+                            prepared.execution.arguments, frozen_value
+                        ),
+                        path="tool presentation meta",
+                    )
+                )
+            except Exception as error:
+                return self._output_failure(
+                    prepared,
+                    tracker,
+                    timeout_s,
+                    f'tool "{definition.name}" presentation_meta failed: '
+                    f"{_safe_message(error)}",
+                )
+        if tracker.timeout_won:
+            return self._finish(
+                prepared,
+                _timeout_result(prepared, timeout_s),
+            )
+        if tracker.caller_won:
+            return self._finish(
+                prepared,
+                _aborted_result(prepared),
+            )
+        result = ToolResult(
+            call=prepared.execution.call,
+            is_error=False,
+            content=rendered,
+            value=frozen_value,
+            meta=meta,
+            call_view=prepared.call_view,
+        )
+        finished = self._finish(prepared, result)
+        if tracker.timeout_won:
+            return self._late_outcome(
+                prepared, _timeout_result(prepared, timeout_s)
+            )
+        if tracker.caller_won:
+            return self._late_outcome(prepared, _aborted_result(prepared))
+        return finished
+
+
     def _finish(
         self,
         prepared: PreparedToolCall,
@@ -807,21 +826,20 @@ def _run_with_timeout(
             reset_tool_context(token)
 
     future = executor.submit(run_body)
+    wake = threading.Event()
+    future.add_done_callback(lambda _future: wake.set())
+    remove_cancel = tracker.combined.add_callback(wake.set)
     drained = False
     try:
-        while True:
-            try:
-                value = future.result(timeout=_BODY_POLL_S)
-            except (FutureTimeoutError, TimeoutError):
-                if future.done():
-                    drained = True
-                    return future.result()
-                if not tracker.combined.cancelled:
-                    continue
+        while not future.done():
+            if tracker.combined.cancelled:
                 break
-            else:
-                drained = True
-                return value
+            wake.wait()
+            wake.clear()
+        remove_cancel()
+        if future.done():
+            drained = True
+            return future.result()
         if tracker.deadline is not None:
             tracker.deadline.cancel(CancelReason.DEADLINE)
         context.cancel.cancel(CancelReason.DEADLINE)

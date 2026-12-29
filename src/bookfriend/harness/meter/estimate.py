@@ -1,10 +1,13 @@
 
 from __future__ import annotations
 
+import logging
 import json
 from typing import Any, Mapping, Sequence
 
 from ..standards import DEFAULT_TOKEN_POLICY, TokenPolicy
+
+log = logging.getLogger(__name__)
 
 
 def estimate_text(
@@ -31,12 +34,12 @@ def _serialized_tokens(
                 )
             )
         )
-    except (TypeError, ValueError, RecursionError):
-        pass
+    except (TypeError, ValueError, RecursionError) as exc:
+        log.debug("value json serialization failed: %s", type(exc).__name__)
     try:
         sizes.append(len(str(value)))
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("value str size failed: %s", type(exc).__name__)
     if not sizes:
         sizes.append(len(type(value).__name__))
     return estimate_text("x" * max(sizes), policy)

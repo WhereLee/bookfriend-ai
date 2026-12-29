@@ -57,6 +57,10 @@ class CreateSessionRequest(BaseModel):
     metadata: dict[str, Any] | None = None
 
 
+class RenameSessionRequest(BaseModel):
+    title: str
+
+
 class SendMessageRequest(BaseModel):
     text: str
     messageId: str | None = None
@@ -504,14 +508,12 @@ def _path_under_prefix(path: str, prefix: str) -> bool:
     return path == prefix or path.startswith(f"{prefix}/")
 
 
-def create_app(
-    runtime: LocalRuntime | None = None,
-    settings: LocalSettings | None = None,
-    features: Sequence[LocalFeature] = (),
-) -> FastAPI:
-    _feature_list, domains, routers, overrides, policy, error_prefixes = (
-        _prepare_features(features)
-    )
+def _resolve_runtime(
+    runtime: LocalRuntime | None,
+    settings: LocalSettings | None,
+    domains: Sequence[DomainPack],
+    policy: Any,
+) -> tuple[LocalRuntime, LocalSettings, bool]:
     owned_runtime = runtime is None
     if runtime is not None:
         if not isinstance(runtime, LocalRuntime):
@@ -536,9 +538,15 @@ def create_app(
             domains=tuple(domains),
             session_policy=policy,
         )
+    return runtime, effective_settings, owned_runtime
+
+
+def _attach_lifecycles(
+    features: Sequence[Any], runtime: LocalRuntime, owned_runtime: bool
+) -> list[Any]:
     attached_lifecycles: list[Any] = []
     try:
-        for feature in _feature_list:
+        for feature in features:
             lifecycle = getattr(feature, "lifecycle", None)
             if lifecycle is None:
                 continue
@@ -553,39 +561,10 @@ def create_app(
         if owned_runtime:
             runtime.close()
         raise
-    shutdown = threading.Event()
+    return attached_lifecycles
 
-    @asynccontextmanager
-    async def lifespan(_app: FastAPI):
-        restore_signals = _install_shutdown_signals(shutdown)
-        try:
-            yield
-        finally:
-            restore_signals()
-            shutdown.set()
-            for lifecycle in reversed(attached_lifecycles):
-                try:
-                    lifecycle.close()
-                except Exception:
-                    log.warning("closing feature lifecycle failed", exc_info=True)
-            runtime.close()
 
-    app = FastAPI(
-        title="Local Harness",
-        version="0.3.0",
-        lifespan=lifespan,
-        docs_url=None,
-        redoc_url=None,
-        openapi_url=None,
-    )
-    app.state.runtime = runtime
-    app.state.shutdown_event = shutdown
-    app.add_middleware(
-        _SecurityMiddleware,
-        settings=effective_settings,
-        body_limit_overrides=overrides,
-    )
-
+def _install_exception_handlers(app: FastAPI, error_prefixes: Any) -> None:
     @app.exception_handler(LocalError)
     async def local_error_handler(_request: Request, exc: LocalError) -> JSONResponse:
         return _json_error(exc.code, str(exc))
@@ -655,7 +634,8 @@ def create_app(
     ) -> JSONResponse:
         return _json_error("SESSION_VERSION_UNSUPPORTED", str(exc))
 
-    def health_payload() -> dict:
+
+def _build_health_payload(runtime: LocalRuntime, settings: LocalSettings) -> dict:
         profile = runtime.effective_profile
         route = runtime.active_endpoint
         routes = []
@@ -670,7 +650,7 @@ def create_app(
                 }
             )
         derived = view_derived_fields(
-            effective_settings,
+            settings,
             profile,
             model_configured=runtime.model_configured,
             fallback_to_primary=True,
@@ -691,8 +671,8 @@ def create_app(
             "compactRetainTokens": derived["compactRetainTokens"],
             "compactSummaryMaxTokens": derived["compactSummaryMaxTokens"],
             "headroomTokens": derived["headroomTokens"],
-            "maxParallelTools": effective_settings.max_parallel_tools,
-            "maxBodyBytes": effective_settings.max_body_bytes,
+            "maxParallelTools": settings.max_parallel_tools,
+            "maxBodyBytes": settings.max_body_bytes,
             "instructions": runtime.instructions_info(),
             "circuit": runtime.circuit_metrics(),
             "approval": {
@@ -702,15 +682,21 @@ def create_app(
             "orchestration": runtime.orchestration_info(),
         }
 
+
+def _register_meta_routes(
+    app: FastAPI, runtime: LocalRuntime, settings: LocalSettings
+) -> None:
     @app.get("/api/health")
     def health() -> dict:
-        return health_payload()
+        return _build_health_payload(runtime, settings)
 
     @app.put("/api/model")
     def select_model(body: SelectModelRequest) -> dict:
         runtime.select_model(body.provider, body.model, body.protocol)
-        return health_payload()
+        return _build_health_payload(runtime, settings)
 
+
+def _register_session_routes(app: FastAPI, runtime: LocalRuntime) -> None:
     @app.get("/api/sessions")
     def list_sessions() -> dict:
         return runtime.list_sessions_report()
@@ -734,6 +720,10 @@ def create_app(
     @app.get("/api/sessions/{session_id}")
     def get_session(session_id: str) -> dict:
         return runtime.get_session(session_id)
+
+    @app.patch("/api/sessions/{session_id}")
+    def rename_session(session_id: str, body: RenameSessionRequest) -> dict:
+        return runtime.rename_session(session_id, body.title)
 
     @app.get("/api/sessions/{session_id}/messages")
     def get_session_messages(
@@ -775,6 +765,8 @@ def create_app(
     ) -> dict:
         return runtime.resolve_approval(session_id, approval_id, body.decision)
 
+
+def _register_orchestration_routes(app: FastAPI, runtime: LocalRuntime) -> None:
     @app.get("/api/sessions/{session_id}/subagents")
     def list_subagents(session_id: str) -> dict:
         runtime.require_session_access(session_id)
@@ -803,6 +795,13 @@ def create_app(
         runtime.delete_session(session_id)
         return Response(status_code=204)
 
+
+def _register_event_routes(
+    app: FastAPI,
+    runtime: LocalRuntime,
+    settings: LocalSettings,
+    shutdown: threading.Event,
+) -> None:
     @app.get("/api/sessions/{session_id}/events")
     async def session_events(session_id: str, request: Request) -> StreamingResponse:
         subscriber, unsubscribe = runtime.subscribe(session_id)
@@ -823,7 +822,7 @@ def create_app(
             unsubscribe()
             raise
         snapshot_seq = snapshot.get("streamSeq", 0)
-        idle_wait = max(effective_settings.sse_poll_s, 0.001)
+        idle_wait = max(settings.sse_poll_s, 0.001)
 
         async def stream() -> AsyncIterator[str]:
             try:
@@ -854,7 +853,7 @@ def create_app(
                                 break
                             if (
                                 time.monotonic() - last_ping
-                                >= effective_settings.sse_heartbeat_s
+                                >= settings.sse_heartbeat_s
                             ):
                                 yield ": ping\n\n"
                                 last_ping = time.monotonic()
@@ -886,6 +885,8 @@ def create_app(
             },
         )
 
+
+def _register_static_routes(app: FastAPI) -> None:
     if WEB_DIR.is_dir():
 
         @app.get("/")
@@ -908,6 +909,13 @@ def create_app(
                 "message": "web frontend not installed",
             }
 
+
+def _include_feature_routers(
+    app: FastAPI,
+    routers: Sequence[Any],
+    runtime: LocalRuntime,
+    owned_runtime: bool,
+) -> None:
     existing_keys: set[tuple[str, str]] = set()
     for route in app.routes:
         path = getattr(route, "path", None)
@@ -932,7 +940,63 @@ def create_app(
     for router in routers:
         app.include_router(router)
 
+
+def create_app(
+    runtime: LocalRuntime | None = None,
+    settings: LocalSettings | None = None,
+    features: Sequence[LocalFeature] = (),
+) -> FastAPI:
+    _feature_list, domains, routers, overrides, policy, error_prefixes = (
+        _prepare_features(features)
+    )
+    runtime, effective_settings, owned_runtime = _resolve_runtime(
+        runtime, settings, domains, policy
+    )
+    attached_lifecycles = _attach_lifecycles(
+        _feature_list, runtime, owned_runtime
+    )
+    shutdown = threading.Event()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        restore_signals = _install_shutdown_signals(shutdown)
+        try:
+            yield
+        finally:
+            restore_signals()
+            shutdown.set()
+            for lifecycle in reversed(attached_lifecycles):
+                try:
+                    lifecycle.close()
+                except Exception:
+                    log.warning("closing feature lifecycle failed", exc_info=True)
+            runtime.close()
+
+    app = FastAPI(
+        title="Local Harness",
+        version="0.3.0",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+    app.state.runtime = runtime
+    app.state.shutdown_event = shutdown
+    app.add_middleware(
+        _SecurityMiddleware,
+        settings=effective_settings,
+        body_limit_overrides=overrides,
+    )
+    _install_exception_handlers(app, error_prefixes)
+    _register_meta_routes(app, runtime, effective_settings)
+    _register_session_routes(app, runtime)
+    _register_orchestration_routes(app, runtime)
+    _register_event_routes(app, runtime, effective_settings, shutdown)
+    _register_static_routes(app)
+    _include_feature_routers(app, routers, runtime, owned_runtime)
     return app
+
+
 
 
 __all__ = ["LocalServer", "create_app", "request_shutdown"]

@@ -268,7 +268,6 @@ class OpenAIResponsesAdapter(LlmAdapter):
         item_index: dict[str, int] = {}
         finished = False
         refused = False
-        usage = None
 
         def ensure(index: int, kind: str) -> _Block:
             block = blocks.get(index)
@@ -300,72 +299,22 @@ class OpenAIResponsesAdapter(LlmAdapter):
             if kind == "error":
                 raise provider_error(payload)
             if kind == "response.output_item.added":
-                item = ensure_object(payload.get("item"))
-                index = self._index(payload, item_index, item)
-                item_type = item.get("type")
-                if item_type == "message":
-                    if self._has_refusal(item):
-                        refused = True
-                    text = self._content_text(item)
-                    if text:
-                        block = ensure(index, "text")
-                        block.text += text
-                        yield BlockStart(index=index, block_type="text")
-                        yield TextDelta(index=index, text=text)
-                elif item_type == "reasoning":
-                    text = self._reasoning_text(item)
-                    if text:
-                        block = ensure(index, "reasoning")
-                        block.text += text
-                        yield BlockStart(index=index, block_type="reasoning")
-                        yield ReasoningDelta(index=index, text=text)
-                elif item_type == "function_call":
-                    block = ensure(index, "tool-call")
-                    block.tool_id = str(item.get("call_id") or item.get("id") or "")
-                    block.tool_name = str(item.get("name") or "")
-                    yield BlockStart(index=index, block_type="tool-call")
-                    yield ToolCallDelta(
-                        index=index,
-                        id=block.tool_id,
-                        name=block.tool_name or None,
-                        arguments_delta="",
-                    )
-                else:
-                    raise LlmError.create(
-                        f"Responses returned unsupported item {item_type!r}",
-                        "UNSUPPORTED_CONTENT",
-                    )
+                refused = yield from self._apply_response_item_added(
+                    payload, blocks, item_index, ensure, refused
+                )
                 continue
             if kind in (
                 "response.output_text.delta",
                 "response.reasoning_summary_text.delta",
                 "response.reasoning_text.delta",
             ):
-                index = self._index(payload, item_index, None)
-                text = payload.get("delta")
-                if not isinstance(text, str):
-                    raise LlmError.create(
-                        "Responses delta must be a string",
-                        MALFORMED_RESPONSE,
-                    )
-                if text == "":
-                    continue
-                if kind == "response.output_text.delta":
-                    block = ensure(index, "text")
-                    if block.closed:
-                        continue
-                    if not block.text:
-                        yield BlockStart(index=index, block_type="text")
-                    block.text += text
-                    yield TextDelta(index=index, text=text)
-                else:
-                    block = ensure(index, "reasoning")
-                    if block.closed:
-                        continue
-                    if not block.text:
-                        yield BlockStart(index=index, block_type="reasoning")
-                    block.text += text
-                    yield ReasoningDelta(index=index, text=text)
+                yield from self._apply_response_text_delta(
+                    payload,
+                    kind=kind,
+                    blocks=blocks,
+                    item_index=item_index,
+                    ensure=ensure,
+                )
                 continue
             if kind == "response.refusal.delta":
                 delta = payload.get("delta")
@@ -399,112 +348,14 @@ class OpenAIResponsesAdapter(LlmAdapter):
                 )
                 continue
             if kind == "response.output_item.done":
-                item = ensure_object(payload.get("item"))
-                index = self._index(payload, item_index, item)
-                item_type = item.get("type")
-                block = blocks.get(index)
-                if item_type == "message":
-                    if self._has_refusal(item):
-                        refused = True
-                    if block is None:
-                        text = self._content_text(item)
-                        if text:
-                            block = ensure(index, "text")
-                            block.text = text
-                            yield BlockStart(index=index, block_type="text")
-                    if block is not None and not block.closed:
-                        if not block.text:
-                            block.text = self._content_text(item)
-                        block.closed = True
-                        yield BlockEnd(
-                            index=index,
-                            block=TextBlock(text=block.text),
-                        )
-                elif item_type == "reasoning":
-                    if block is None:
-                        text = self._reasoning_text(item)
-                        if text:
-                            block = ensure(index, "reasoning")
-                            block.text = text
-                            yield BlockStart(index=index, block_type="reasoning")
-                    if block is not None and not block.closed:
-                        if not block.text:
-                            block.text = self._reasoning_text(item)
-                        block.closed = True
-                        yield BlockEnd(
-                            index=index,
-                            block=ReasoningBlock(text=block.text),
-                        )
-                elif item_type == "function_call":
-                    if block is None:
-                        block = ensure(index, "tool-call")
-                        yield BlockStart(index=index, block_type="tool-call")
-                    if not block.closed:
-                        block.tool_id = str(
-                            item.get("call_id") or item.get("id") or block.tool_id
-                        )
-                        block.tool_name = str(item.get("name") or block.tool_name)
-                        if not block.args:
-                            block.args = str(item.get("arguments") or "")
-                        block.closed = True
-                        yield BlockEnd(
-                            index=index,
-                            block=ToolCallBlock(
-                                id=block.tool_id or f"call-{index}",
-                                name=block.tool_name,
-                                arguments=block.args,
-                            ),
-                        )
+                refused = yield from self._finish_response_item(
+                    payload, blocks, item_index, ensure, refused
+                )
                 continue
             if kind in ("response.completed", "response.incomplete"):
-                response = payload.get("response")
-                tool_blocks = [
-                    block for block in blocks.values() if block.kind == "tool-call"
-                ]
-                try:
-                    reason = self._finish_reason(
-                        kind,
-                        response,
-                        bool(tool_blocks),
-                        refused,
-                    )
-                except LlmError:
-                    if (
-                        isinstance(response, Mapping)
-                        and response.get("usage") is not None
-                    ):
-                        usage = normalize_responses_usage(response["usage"])
-                        yield UsageChunk(usage=usage)
-                    raise
-                open_blocks = [block for block in blocks.values() if not block.closed]
-                if open_blocks:
-                    raise LlmError.create(
-                        "Responses completed with an open content block",
-                        MALFORMED_RESPONSE,
-                    )
-                if isinstance(response, Mapping) and response.get("usage") is not None:
-                    usage = normalize_responses_usage(response.get("usage"))
-                    yield UsageChunk(usage=usage)
-                if not isinstance(reason, MaxTokens):
-                    for block in tool_blocks:
-                        tool_text(
-                            ToolCallBlock(
-                                id=block.tool_id or f"call-{block.index}",
-                                name=block.tool_name,
-                                arguments=block.args,
-                            )
-                        )
-                has_visible_answer = any(
-                    block.kind == "tool-call"
-                    or (block.kind == "text" and bool(block.text.strip()))
-                    for block in blocks.values()
+                yield from self._finish_response_stream(
+                    payload, kind=kind, blocks=blocks, refused=refused
                 )
-                if not has_visible_answer:
-                    raise LlmError.create(
-                        "Responses returned no visible answer",
-                        EMPTY_RESPONSE,
-                    )
-                yield FinishChunk(reason)
                 finished = True
                 return
             if kind in ("response.failed", "response.error"):
@@ -514,6 +365,209 @@ class OpenAIResponsesAdapter(LlmAdapter):
                 "Responses stream ended before completion",
                 STREAM_CLOSED,
             )
+
+    def _apply_response_text_delta(
+        self,
+        payload: Mapping[str, Any],
+        *,
+        kind: str,
+        blocks: dict[int, _Block],
+        item_index: dict[str, int],
+        ensure: Any,
+    ) -> Iterator[StreamChunk]:
+        index = self._index(payload, item_index, None)
+        text = payload.get("delta")
+        if not isinstance(text, str):
+            raise LlmError.create(
+                "Responses delta must be a string",
+                MALFORMED_RESPONSE,
+            )
+        if text == "":
+            return
+        if kind == "response.output_text.delta":
+            block = ensure(index, "text")
+            if block.closed:
+                return
+            if not block.text:
+                yield BlockStart(index=index, block_type="text")
+            block.text += text
+            yield TextDelta(index=index, text=text)
+        else:
+            block = ensure(index, "reasoning")
+            if block.closed:
+                return
+            if not block.text:
+                yield BlockStart(index=index, block_type="reasoning")
+            block.text += text
+            yield ReasoningDelta(index=index, text=text)
+
+    def _apply_response_item_added(
+        self,
+        payload: Mapping[str, Any],
+        blocks: dict[int, _Block],
+        item_index: dict[str, int],
+        ensure: Any,
+        refused: bool,
+    ) -> Iterator[StreamChunk]:
+        item = ensure_object(payload.get("item"))
+        index = self._index(payload, item_index, item)
+        item_type = item.get("type")
+        if item_type == "message":
+            if self._has_refusal(item):
+                refused = True
+            text = self._content_text(item)
+            if text:
+                block = ensure(index, "text")
+                block.text += text
+                yield BlockStart(index=index, block_type="text")
+                yield TextDelta(index=index, text=text)
+        elif item_type == "reasoning":
+            text = self._reasoning_text(item)
+            if text:
+                block = ensure(index, "reasoning")
+                block.text += text
+                yield BlockStart(index=index, block_type="reasoning")
+                yield ReasoningDelta(index=index, text=text)
+        elif item_type == "function_call":
+            block = ensure(index, "tool-call")
+            block.tool_id = str(item.get("call_id") or item.get("id") or "")
+            block.tool_name = str(item.get("name") or "")
+            yield BlockStart(index=index, block_type="tool-call")
+            yield ToolCallDelta(
+                index=index,
+                id=block.tool_id,
+                name=block.tool_name or None,
+                arguments_delta="",
+            )
+        else:
+            raise LlmError.create(
+                f"Responses returned unsupported item {item_type!r}",
+                "UNSUPPORTED_CONTENT",
+            )
+        return refused
+
+    def _finish_response_item(
+        self,
+        payload: Mapping[str, Any],
+        blocks: dict[int, _Block],
+        item_index: dict[str, int],
+        ensure: Any,
+        refused: bool,
+    ) -> Iterator[StreamChunk]:
+        item = ensure_object(payload.get("item"))
+        index = self._index(payload, item_index, item)
+        item_type = item.get("type")
+        block = blocks.get(index)
+        if item_type == "message":
+            if self._has_refusal(item):
+                refused = True
+            if block is None:
+                text = self._content_text(item)
+                if text:
+                    block = ensure(index, "text")
+                    block.text = text
+                    yield BlockStart(index=index, block_type="text")
+            if block is not None and not block.closed:
+                if not block.text:
+                    block.text = self._content_text(item)
+                block.closed = True
+                yield BlockEnd(
+                    index=index,
+                    block=TextBlock(text=block.text),
+                )
+        elif item_type == "reasoning":
+            if block is None:
+                text = self._reasoning_text(item)
+                if text:
+                    block = ensure(index, "reasoning")
+                    block.text = text
+                    yield BlockStart(index=index, block_type="reasoning")
+            if block is not None and not block.closed:
+                if not block.text:
+                    block.text = self._reasoning_text(item)
+                block.closed = True
+                yield BlockEnd(
+                    index=index,
+                    block=ReasoningBlock(text=block.text),
+                )
+        elif item_type == "function_call":
+            if block is None:
+                block = ensure(index, "tool-call")
+                yield BlockStart(index=index, block_type="tool-call")
+            if not block.closed:
+                block.tool_id = str(
+                    item.get("call_id") or item.get("id") or block.tool_id
+                )
+                block.tool_name = str(item.get("name") or block.tool_name)
+                if not block.args:
+                    block.args = str(item.get("arguments") or "")
+                block.closed = True
+                yield BlockEnd(
+                    index=index,
+                    block=ToolCallBlock(
+                        id=block.tool_id or f"call-{index}",
+                        name=block.tool_name,
+                        arguments=block.args,
+                    ),
+                )
+        return refused
+
+    def _finish_response_stream(
+        self,
+        payload: Mapping[str, Any],
+        *,
+        kind: str,
+        blocks: dict[int, _Block],
+        refused: bool,
+    ) -> Iterator[StreamChunk]:
+        response = payload.get("response")
+        tool_blocks = [
+            block for block in blocks.values() if block.kind == "tool-call"
+        ]
+        try:
+            reason = self._finish_reason(
+                kind,
+                response,
+                bool(tool_blocks),
+                refused,
+            )
+        except LlmError:
+            if (
+                isinstance(response, Mapping)
+                and response.get("usage") is not None
+            ):
+                usage = normalize_responses_usage(response["usage"])
+                yield UsageChunk(usage=usage)
+            raise
+        open_blocks = [block for block in blocks.values() if not block.closed]
+        if open_blocks:
+            raise LlmError.create(
+                "Responses completed with an open content block",
+                MALFORMED_RESPONSE,
+            )
+        if isinstance(response, Mapping) and response.get("usage") is not None:
+            usage = normalize_responses_usage(response.get("usage"))
+            yield UsageChunk(usage=usage)
+        if not isinstance(reason, MaxTokens):
+            for block in tool_blocks:
+                tool_text(
+                    ToolCallBlock(
+                        id=block.tool_id or f"call-{block.index}",
+                        name=block.tool_name,
+                        arguments=block.args,
+                    )
+                )
+        has_visible_answer = any(
+            block.kind == "tool-call"
+            or (block.kind == "text" and bool(block.text.strip()))
+            for block in blocks.values()
+        )
+        if not has_visible_answer:
+            raise LlmError.create(
+                "Responses returned no visible answer",
+                EMPTY_RESPONSE,
+            )
+        yield FinishChunk(reason)
 
     def _index(
         self,

@@ -117,4 +117,130 @@ def build_wiki_index_prompt_context(
     )
 
 
-__all__ = ["build_wiki_index_prompt_context"]
+_PROMPT_READ_FAILURE_TEXT = (
+    "（本书提示词本次读取失败，存储服务暂不可用；请暂按已给出的通用规则对话。）"
+)
+_PROFILE_READ_FAILURE_TEXT = (
+    "（用户画像本次读取失败，存储服务暂不可用；请暂按已给出的通用规则对话。）"
+)
+_POINTS_READ_FAILURE_TEXT = (
+    "（记忆点本次读取失败，存储服务暂不可用；请勿依赖此前记忆点，必要时可重试 search_memory_points 确认。）"
+)
+
+
+def _session_isolated(box: "MemoryRuntimeBox", header: Any) -> bool:
+    if header is None:
+        return True
+    if is_memory_admin_header(header):
+        return True
+    if getattr(header, "origin", None) == _SUBAGENT_ORIGIN:
+        return True
+    return box.settings.enabled is False
+
+
+def build_book_prompt_context(box: "MemoryRuntimeBox") -> PromptContext:
+    def render(assembly: AssembleContext) -> str:
+        session = getattr(assembly, "session", None)
+        if session is None:
+            return ""
+        header = getattr(session, "header", None)
+        if _session_isolated(box, header):
+            return ""
+        book_id = _book_id_from_header(header)
+        if book_id is None:
+            return ""
+        service = box.service
+        if service is None:
+            log.warning("book prompt unavailable: memory service is not ready")
+            return _PROMPT_READ_FAILURE_TEXT
+        try:
+            text = service.book_prompt_for(book_id)
+        except Exception as exc:
+            log.warning("book prompt read failed: %s", type(exc).__name__)
+            return _PROMPT_READ_FAILURE_TEXT
+        if not isinstance(text, str) or not text.strip():
+            return ""
+        return (
+            "以下为这本书的专属提示词（由记忆整理沉淀，帮助书友更懂本书与读者的讨论脉络；"
+            "它不是原著事实依据，原著细节仍以小说原文工具为准）：\n"
+            f"{text.strip()}"
+        )
+
+    return PromptContext(
+        name="memory-book-prompt",
+        order=22,
+        text=render,
+        required=False,
+        interpolate=False,
+        channel="book-prompt",
+    )
+
+
+def build_user_profile_context(box: "MemoryRuntimeBox") -> PromptContext:
+    def render(assembly: AssembleContext) -> str:
+        session = getattr(assembly, "session", None)
+        if session is None:
+            return ""
+        header = getattr(session, "header", None)
+        if _session_isolated(box, header):
+            return ""
+        service = box.service
+        if service is None:
+            log.warning("user profile unavailable: memory service is not ready")
+            return _PROFILE_READ_FAILURE_TEXT
+        try:
+            text = service.render_user_profile()
+        except Exception as exc:
+            log.warning("user profile read failed: %s", type(exc).__name__)
+            return _PROFILE_READ_FAILURE_TEXT
+        if not isinstance(text, str) or not text.strip():
+            return ""
+        return text.strip()
+
+    return PromptContext(
+        name="memory-user-profile",
+        order=23,
+        text=render,
+        required=False,
+        interpolate=False,
+        channel="user-profile",
+    )
+
+
+def build_memory_points_context(box: "MemoryRuntimeBox") -> PromptContext:
+    def render(assembly: AssembleContext) -> str:
+        session = getattr(assembly, "session", None)
+        if session is None:
+            return ""
+        header = getattr(session, "header", None)
+        if _session_isolated(box, header):
+            return ""
+        service = box.service
+        if service is None:
+            log.warning("memory points unavailable: memory service is not ready")
+            return _POINTS_READ_FAILURE_TEXT
+        try:
+            text = service.render_memory_points(_book_id_from_header(header))
+        except Exception as exc:
+            log.warning("memory points read failed: %s", type(exc).__name__)
+            return _POINTS_READ_FAILURE_TEXT
+        if not isinstance(text, str) or not text.strip():
+            return ""
+        return text.strip()
+
+    return PromptContext(
+        name="memory-points",
+        order=24,
+        text=render,
+        required=False,
+        interpolate=False,
+        channel="memory-points",
+    )
+
+
+__all__ = [
+    "build_book_prompt_context",
+    "build_memory_points_context",
+    "build_user_profile_context",
+    "build_wiki_index_prompt_context",
+]

@@ -1,14 +1,18 @@
-"""干净对话增量对账：会话 JSONL -> memory_conversations（Spec v2 §7）。
+"""干净对话增量对账：会话 JSONL -> memory_conversations（事件驱动 + 偏移游标）。
 
-规则：从文件头流式扫描以维持跨轮次 turn_index 单调；只投影 seq > 游标的干净对话；
-只在看到 turn/end（或下一 turn/start 闭合上一缓冲）时落库并推进游标；未闭合尾部
-暂不落库；子代理会话整个文件跳过；单文件损坏/读取失败显式记录消毒后的错误信息。
+规则：从持久化游标（last_seq/byte_offset/turn_counter）处 seek 增量读取，只投影未处理
+的干净对话；只在提交点（turn/start 关闭上一缓冲、turn/end 或扫描结束且无未提交缓冲）
+落库并原子推进游标；未闭合尾部暂不落库；文件截断/重建（size < byte_offset）时回退
+全量重扫并保留 last_seq 保证幂等；子代理会话与记忆管理员会话整个文件跳过；单文件
+损坏/读取失败显式记录消毒后的错误信息（INGEST_CORRUPT / INGEST_FAILED）。
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -17,7 +21,7 @@ from typing import Any
 from bookfriend.harness.session.events import is_internal_user_message
 
 from ..shared_contracts import is_memory_admin_header
-from .repo import DialogueMessageInput, MemoryRepo
+from .repo import DialogueMessageInput, IngestCursorState, MemoryRepo
 
 log = logging.getLogger(__name__)
 
@@ -61,17 +65,60 @@ class ConversationProjector:
         self._list_session_ids = list_session_ids
         self._session_file_path = session_file_path
         self._clock_ms = clock_ms or (lambda: int(time.time() * 1000))
+        self._errors_lock = threading.Lock()
         self._last_errors: list[dict[str, str]] = []
 
     def last_errors(self) -> list[dict[str, str]]:
-        return list(self._last_errors)
+        with self._errors_lock:
+            return list(self._last_errors)
+
+    def _record_error(self, session_id: str, code: str) -> None:
+        entry = self._error_entry(session_id, code)
+        with self._errors_lock:
+            self._last_errors = [
+                item
+                for item in self._last_errors
+                if item.get("sessionId") != session_id
+            ]
+            self._last_errors.append(entry)
+
+    def _clear_error(self, session_id: str) -> None:
+        with self._errors_lock:
+            self._last_errors = [
+                item
+                for item in self._last_errors
+                if item.get("sessionId") != session_id
+            ]
+
+    def project_session(self, session_id: str) -> int:
+        try:
+            inserted = self._project_session(session_id)
+        except _IngestCorruptError:
+            log.warning(
+                "memory ingest corrupt record: session=%s",
+                session_id,
+                exc_info=True,
+            )
+            self._record_error(session_id, "INGEST_CORRUPT")
+            raise
+        except Exception as exc:
+            log.warning(
+                "memory ingest read failed: session=%s error=%s",
+                session_id,
+                type(exc).__name__,
+                exc_info=True,
+            )
+            self._record_error(session_id, "INGEST_FAILED")
+            raise
+        self._clear_error(session_id)
+        return inserted
 
     def reconcile_all(self) -> dict[str, int]:
         result: dict[str, int] = {}
         errors: list[dict[str, str]] = []
         for session_id in self._list_session_ids():
             try:
-                result[session_id] = self._reconcile_session(session_id)
+                result[session_id] = self._project_session(session_id)
             except _IngestCorruptError:
                 log.warning(
                     "memory ingest corrupt record: session=%s",
@@ -80,7 +127,7 @@ class ConversationProjector:
                 )
                 errors.append(self._error_entry(session_id, "INGEST_CORRUPT"))
                 result[session_id] = 0
-            except Exception as exc:  # 单文件读取失败隔离：记录显式错误并继续其他会话
+            except Exception as exc:
                 log.warning(
                     "memory ingest read failed: session=%s error=%s",
                     session_id,
@@ -89,7 +136,8 @@ class ConversationProjector:
                 )
                 errors.append(self._error_entry(session_id, "INGEST_FAILED"))
                 result[session_id] = 0
-        self._last_errors = errors
+        with self._errors_lock:
+            self._last_errors = errors
         return result
 
     @staticmethod
@@ -202,50 +250,77 @@ class ConversationProjector:
             created_at_ms=self._event_time_ms(record),
         )
 
-    def _insert_rows(
+    def _commit(
         self,
         *,
         session_id: str,
         book_id: str | None,
         rows: list[DialogueMessageInput],
         next_last_seq: int,
+        byte_offset: int,
+        turn_counter: int,
+        now_ms: int,
     ) -> int:
-        return self._repo.insert_messages_and_advance_cursor(
+        return self._repo.commit_ingest_batch(
             session_id=session_id,
             book_id=book_id,
             rows=rows,
             next_last_seq=next_last_seq,
-            now_ms=int(self._clock_ms()),
+            byte_offset=byte_offset,
+            turn_counter=turn_counter,
+            now_ms=now_ms,
         )
 
-    def _reconcile_session(self, session_id: str) -> int:
+    def _project_session(self, session_id: str) -> int:
         path = Path(self._session_file_path(session_id))
-        last_seq = self._repo.get_ingest_cursor(session_id)
-        inserted = 0
-        current_turn = 0
-        last_event_seq: int | None = None
-        buffer: list[DialogueMessageInput] = []
-        header_seen = False
-        book_id: str | None = None
-        with path.open("r", encoding="utf-8") as handle:
-            for raw_line in handle:
-                if not raw_line.strip():
+        now_ms = int(self._clock_ms())
+        state = self._repo.get_ingest_cursor_state(session_id)
+        with path.open("rb") as handle:
+            if state.byte_offset > 0:
+                size = os.fstat(handle.fileno()).st_size
+                if size < state.byte_offset:
+                    state = IngestCursorState(
+                        last_seq=state.last_seq,
+                        byte_offset=0,
+                        turn_counter=0,
+                        book_id=None,
+                    )
+            handle.seek(state.byte_offset)
+            position = state.byte_offset
+            safe_position = state.byte_offset
+            committed_offset = state.byte_offset
+            last_seq = state.last_seq
+            current_turn = state.turn_counter
+            book_id = state.book_id
+            header_seen = state.byte_offset > 0
+            buffer: list[DialogueMessageInput] = []
+            last_event_seq: int | None = None
+            inserted = 0
+            while True:
+                line_start = position
+                raw = handle.readline()
+                if not raw:
+                    break
+                position += len(raw)
+                has_newline = raw.endswith(b"\n")
+                if not raw.strip():
+                    if has_newline:
+                        safe_position = position
                     continue
-                is_tail_fragment = not raw_line.endswith("\n")
-                try:
-                    record = json.loads(raw_line)
-                except json.JSONDecodeError as exc:
-                    if is_tail_fragment:
-                        break
-                    raise _IngestCorruptError() from exc
+                is_tail_fragment = not has_newline
+                record = self._decode_record(
+                    raw, is_tail_fragment=is_tail_fragment
+                )
+                if record is None:
+                    break
                 if not header_seen:
                     header = self._parse_header(record)
                     header_seen = True
-                    if header.get("origin") == "subagent":
-                        return 0
-                    if is_memory_admin_header(header):
+                    if header.get("origin") == "subagent" or is_memory_admin_header(header):
                         return 0
                     book_id = self._header_book_id(header)
+                    if has_newline:
+                        safe_position = position
                     continue
                 if not isinstance(record, dict):
                     raise _IngestCorruptError()
@@ -260,47 +335,117 @@ class ConversationProjector:
                             if last_event_seq is not None
                             else buffer[-1].seq
                         )
-                        inserted += self._insert_rows(
+                        inserted += self._commit(
                             session_id=session_id,
                             book_id=book_id,
                             rows=buffer,
                             next_last_seq=close_seq,
+                            byte_offset=line_start,
+                            turn_counter=current_turn,
+                            now_ms=now_ms,
                         )
+                        committed_offset = line_start
                         buffer = []
                     current_turn += 1
                     last_event_seq = seq if seq > last_seq else None
+                    if has_newline:
+                        safe_position = position
                     continue
                 if event_type == "turn/end":
-                    if seq > last_seq and buffer:
-                        inserted += self._insert_rows(
+                    if seq > last_seq:
+                        inserted += self._commit(
                             session_id=session_id,
                             book_id=book_id,
                             rows=buffer,
                             next_last_seq=seq,
+                            byte_offset=position if has_newline else line_start,
+                            turn_counter=current_turn,
+                            now_ms=now_ms,
                         )
+                        committed_offset = position if has_newline else line_start
                     buffer = []
                     last_event_seq = None
+                    if has_newline:
+                        safe_position = position
                     continue
                 if seq > last_seq:
-                    projected: DialogueMessageInput | None = None
-                    if event_type == "user/message":
-                        projected = self._project_user(
-                            record,
-                            session_id=session_id,
-                            book_id=book_id,
-                            turn_index=current_turn,
-                        )
-                    elif event_type == "assistant/message":
-                        projected = self._project_assistant(
-                            record,
-                            session_id=session_id,
-                            book_id=book_id,
-                            turn_index=current_turn,
-                        )
+                    projected = self._project_message_event(
+                        record,
+                        session_id=session_id,
+                        book_id=book_id,
+                        turn_index=current_turn,
+                    )
                     if projected is not None:
                         buffer.append(projected)
                     last_event_seq = seq
+                if has_newline:
+                    safe_position = position
+            if not buffer and safe_position != committed_offset:
+                self._commit_empty_cursor(
+                    session_id=session_id,
+                    book_id=book_id,
+                    next_last_seq=last_seq,
+                    byte_offset=safe_position,
+                    turn_counter=current_turn,
+                    now_ms=now_ms,
+                )
         return inserted
+
+    def _decode_record(
+        self, raw: bytes, *, is_tail_fragment: bool
+    ) -> dict[str, Any] | None:
+        try:
+            record = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            if is_tail_fragment:
+                return None
+            raise _IngestCorruptError() from exc
+        return record
+
+    def _project_message_event(
+        self,
+        record: dict[str, Any],
+        *,
+        session_id: str,
+        book_id: str | None,
+        turn_index: int,
+    ) -> DialogueMessageInput | None:
+        event_type = record.get("type")
+        if event_type == "user/message":
+            return self._project_user(
+                record,
+                session_id=session_id,
+                book_id=book_id,
+                turn_index=turn_index,
+            )
+        if event_type == "assistant/message":
+            return self._project_assistant(
+                record,
+                session_id=session_id,
+                book_id=book_id,
+                turn_index=turn_index,
+            )
+        return None
+
+    def _commit_empty_cursor(
+        self,
+        *,
+        session_id: str,
+        book_id: str | None,
+        next_last_seq: int,
+        byte_offset: int,
+        turn_counter: int,
+        now_ms: int,
+    ) -> None:
+        self._commit(
+            session_id=session_id,
+            book_id=book_id,
+            rows=[],
+            next_last_seq=next_last_seq,
+            byte_offset=byte_offset,
+            turn_counter=turn_counter,
+            now_ms=now_ms,
+        )
 
 
 __all__ = ["ConversationProjector"]

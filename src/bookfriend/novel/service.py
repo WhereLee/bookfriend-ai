@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 from . import store
 from .cache import BookTextCache
@@ -14,6 +15,7 @@ class NovelLibrary:
     def __init__(self, data_dir: str | Path = "data") -> None:
         self.data_dir = Path(data_dir)
         self._search_cache = BookTextCache()
+        self._book_removed_listeners: list[Callable[[str], None]] = []
 
     def import_upload(
         self,
@@ -89,9 +91,42 @@ class NovelLibrary:
     def remove_rule(self, rule_id: str) -> dict[str, Any]:
         return store.remove_rule(rule_id, self.data_dir)
 
+    def update_book_meta(
+        self,
+        book_id: str,
+        *,
+        title: str | None = None,
+        author: str | None = None,
+    ) -> dict[str, Any]:
+        return store.update_book_meta(
+            book_id, title=title, author=author, data_dir=self.data_dir
+        )
+
+    def add_book_removed_listener(
+        self, listener: Callable[[str], None]
+    ) -> Callable[[], None]:
+        if not callable(listener):
+            raise TypeError("book removed listener must be callable")
+        self._book_removed_listeners.append(listener)
+
+        def unsubscribe() -> None:
+            try:
+                self._book_removed_listeners.remove(listener)
+            except ValueError:
+                pass
+
+        return unsubscribe
+
     def remove_book(self, book_id: str) -> dict[str, Any]:
         result = store.remove_book(book_id, self.data_dir)
         self._search_cache.invalidate(book_id)
+        for listener in tuple(self._book_removed_listeners):
+            try:
+                listener(book_id)
+            except Exception:
+                logging.getLogger(__name__).warning(
+                    "book removed listener failed", exc_info=True
+                )
         return result
 
 

@@ -51,6 +51,7 @@ class JobOutputSource:
 
     read: Callable[[int], JobSourceRead]
     channel: str | None = None
+    wait: Callable[[float | None], bool] | None = None
 
 
 @dataclass(frozen=True)

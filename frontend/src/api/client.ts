@@ -237,6 +237,12 @@ export const api = {
   deleteSession: (sessionId: string) =>
     apiRequest<void>(sessionPath(sessionId), { method: "DELETE" }),
 
+  renameSession: (sessionId: string, title: string) =>
+    apiRequest<SessionView>(sessionPath(sessionId), {
+      method: "PATCH",
+      body: { title },
+    }),
+
   sendMessage: (
     sessionId: string,
     text: string,

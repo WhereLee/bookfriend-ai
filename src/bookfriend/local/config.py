@@ -5,7 +5,7 @@ import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Mapping
+from typing import Any, Mapping
 
 from ..harness.standards import (
     COMPACTION_EXTRA_RETRIES,
@@ -338,25 +338,7 @@ class LocalSettings:
     max_body_bytes: int = DEFAULT_MAX_BODY_BYTES
 
     def __post_init__(self) -> None:
-        if self.host not in LOOPBACK_HOSTS:
-            raise ValueError(
-                "HARNESS_HOST must be a loopback address "
-                "(127.0.0.1, localhost, or ::1); remote listeners are not supported"
-            )
-        if not 0 < self.port <= 65535:
-            raise ValueError("port must be in 1..65535")
-        if not 0 < self.compact_threshold_ratio < 1:
-            raise ValueError("compact_threshold_ratio must be in (0, 1)")
-        if not 0 <= self.compact_retain_ratio < 1:
-            raise ValueError("compact_retain_ratio must be in [0, 1)")
-        if self.compact_headroom_tokens < 0:
-            raise ValueError("compact_headroom_tokens must be non-negative")
-        if self.compact_retain_tokens is not None and self.compact_retain_tokens <= 0:
-            raise ValueError("compact_retain_tokens must be positive")
-        if self.compact_summary_max_tokens is not None and (
-            self.compact_summary_max_tokens <= 0
-        ):
-            raise ValueError("compact_summary_max_tokens must be positive")
+        self._validate_core_settings()
         for name in (
             "max_parallel_tools",
             "title_max_chars",
@@ -378,27 +360,7 @@ class LocalSettings:
             value = _finite(getattr(self, name), name)
             if value <= 0:
                 raise ValueError(f"{name} must be positive")
-        if (
-            isinstance(self.session_max_loaded, bool)
-            or not isinstance(self.session_max_loaded, int)
-            or self.session_max_loaded < 0
-        ):
-            raise ValueError("session_max_loaded must be a non-negative integer")
-        idle_unload = _finite(self.session_idle_unload_s, "session_idle_unload_s")
-        if idle_unload < 0:
-            raise ValueError("session_idle_unload_s must be non-negative")
-        if (
-            isinstance(self.session_message_window, bool)
-            or not isinstance(self.session_message_window, int)
-            or self.session_message_window <= 0
-        ):
-            raise ValueError("session_message_window must be a positive integer")
-        if (
-            isinstance(self.artifacts_max_bytes, bool)
-            or not isinstance(self.artifacts_max_bytes, int)
-            or self.artifacts_max_bytes < 0
-        ):
-            raise ValueError("artifacts_max_bytes must be a non-negative integer")
+        self._validate_session_settings()
         if self.temperature is not None:
             _finite(self.temperature, "temperature")
             if self.temperature < 0:
@@ -478,6 +440,50 @@ class LocalSettings:
         if self.configured_endpoints():
             self.effective_profile()
 
+    def _validate_core_settings(self) -> None:
+        if self.host not in LOOPBACK_HOSTS:
+            raise ValueError(
+                "HARNESS_HOST must be a loopback address "
+                "(127.0.0.1, localhost, or ::1); remote listeners are not supported"
+            )
+        if not 0 < self.port <= 65535:
+            raise ValueError("port must be in 1..65535")
+        if not 0 < self.compact_threshold_ratio < 1:
+            raise ValueError("compact_threshold_ratio must be in (0, 1)")
+        if not 0 <= self.compact_retain_ratio < 1:
+            raise ValueError("compact_retain_ratio must be in [0, 1)")
+        if self.compact_headroom_tokens < 0:
+            raise ValueError("compact_headroom_tokens must be non-negative")
+        if self.compact_retain_tokens is not None and self.compact_retain_tokens <= 0:
+            raise ValueError("compact_retain_tokens must be positive")
+        if self.compact_summary_max_tokens is not None and (
+            self.compact_summary_max_tokens <= 0
+        ):
+            raise ValueError("compact_summary_max_tokens must be positive")
+
+    def _validate_session_settings(self) -> None:
+        if (
+            isinstance(self.session_max_loaded, bool)
+            or not isinstance(self.session_max_loaded, int)
+            or self.session_max_loaded < 0
+        ):
+            raise ValueError("session_max_loaded must be a non-negative integer")
+        idle_unload = _finite(self.session_idle_unload_s, "session_idle_unload_s")
+        if idle_unload < 0:
+            raise ValueError("session_idle_unload_s must be non-negative")
+        if (
+            isinstance(self.session_message_window, bool)
+            or not isinstance(self.session_message_window, int)
+            or self.session_message_window <= 0
+        ):
+            raise ValueError("session_message_window must be a positive integer")
+        if (
+            isinstance(self.artifacts_max_bytes, bool)
+            or not isinstance(self.artifacts_max_bytes, int)
+            or self.artifacts_max_bytes < 0
+        ):
+            raise ValueError("artifacts_max_bytes must be a non-negative integer")
+
     @classmethod
     def from_env(
         cls, env: Mapping[str, str] | None = None
@@ -485,173 +491,12 @@ class LocalSettings:
         if env is None:
             load_env()
             env = os.environ
-        primary = _primary_from_env(env)
-        fallback = _fallback_from_env(env)
-        third = _third_from_env(env)
         return cls(
-            data_dir=Path(_text(env, "HARNESS_DATA_DIR", "data")),
-            host=_text(env, "HARNESS_HOST", "127.0.0.1").lower(),
-            port=_int(env, "HARNESS_PORT", 8000),
-            primary=primary,
-            fallback=fallback,
-            third=third,
-            system_prompt=_text(
-                env, "HARNESS_SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT
-            ),
-            temperature=(
-                _float(env, "HARNESS_TEMPERATURE", 0.0)
-                if _text(env, "HARNESS_TEMPERATURE")
-                else None
-            ),
-            turn_time_budget_s=_optional_positive_float(
-                env, "HARNESS_TURN_TIME_BUDGET_S"
-            ),
-            max_steps=_optional_positive_int(env, "HARNESS_MAX_STEPS"),
-            max_tool_calls=_optional_positive_int(
-                env, "HARNESS_MAX_TOOL_CALLS"
-            ),
-            compact_enabled=_bool(env, "HARNESS_COMPACT_ENABLED", True),
-            compact_threshold_ratio=_float(
-                env,
-                "HARNESS_COMPACT_THRESHOLD_RATIO",
-                COMPACTION_THRESHOLD_RATIO,
-                minimum=0.01,
-            ),
-            compact_headroom_tokens=_int(
-                env,
-                "HARNESS_COMPACT_HEADROOM_TOKENS",
-                COMPACTION_HEADROOM_TOKENS,
-                minimum=0,
-            ),
-            compact_retain_ratio=_float(
-                env,
-                "HARNESS_COMPACT_RETAIN_RATIO",
-                COMPACTION_RETAIN_RATIO,
-                minimum=0.0,
-            ),
-            compact_retain_tokens=_optional_positive_int(
-                env, "HARNESS_COMPACT_RETAIN_TOKENS"
-            ),
-            compact_summary_max_tokens=_optional_positive_int(
-                env, "HARNESS_COMPACT_SUMMARY_MAX_TOKENS"
-            ),
-            compact_retries=_int(
-                env,
-                "HARNESS_COMPACT_RETRIES",
-                COMPACTION_EXTRA_RETRIES,
-                minimum=0,
-            ),
-            compact_overflow_retries=_int(
-                env,
-                "HARNESS_COMPACT_OVERFLOW_RETRIES",
-                COMPACTION_MAX_OVERFLOW_RETRIES,
-                minimum=0,
-            ),
-            compact_prune_max_tokens=_optional_positive_int(
-                env, "HARNESS_COMPACT_PRUNE_MAX_TOKENS"
-            ),
-            compact_pin_user_brief=_bool(
-                env, "HARNESS_COMPACT_PIN_USER_BRIEF", True
-            ),
-            compact_warm_prefix=_bool(
-                env, "HARNESS_COMPACT_WARM_PREFIX", True
-            ),
-            tool_output_max_tokens=_optional_positive_int(
-                env, "HARNESS_TOOL_OUTPUT_MAX_TOKENS"
-            ),
-            tool_default_timeout_s=_optional_positive_float(
-                env, "HARNESS_TOOL_DEFAULT_TIMEOUT_S"
-            ),
-            instructions_files=_instruction_files_from_env(env),
-            instructions_max_bytes=_int(
-                env,
-                "HARNESS_INSTRUCTIONS_MAX_BYTES",
-                DEFAULT_INSTRUCTIONS_MAX_BYTES,
-                minimum=1,
-            ),
-            jobs_enabled=_bool(env, "HARNESS_JOBS_ENABLED", True),
-            job_max_concurrent_total=_int(
-                env,
-                "HARNESS_JOB_GLOBAL_LIMIT",
-                DEFAULT_MAX_CONCURRENT_TOTAL,
-            ),
-            job_max_concurrent_per_owner=_int(
-                env,
-                "HARNESS_JOB_MAX_CONCURRENT_PER_OWNER",
-                DEFAULT_MAX_CONCURRENT_PER_OWNER,
-            ),
-            subagents_enabled=_bool(env, "HARNESS_SUBAGENTS_ENABLED", True),
-            subagent_max_active=_int(
-                env,
-                "HARNESS_SUBAGENT_MAX_ACTIVE",
-                DEFAULT_SUBAGENT_MAX_ACTIVE,
-            ),
-            subagent_max_depth=_int(
-                env,
-                "HARNESS_SUBAGENT_MAX_DEPTH",
-                DEFAULT_SUBAGENT_MAX_DEPTH,
-                minimum=0,
-            ),
-            subagent_max_active_total=_int(
-                env,
-                "HARNESS_MAX_ACTIVE_SUBAGENTS",
-                DEFAULT_SUBAGENT_MAX_ACTIVE_TOTAL,
-            ),
-            max_parallel_tools=_int(
-                env,
-                "HARNESS_MAX_PARALLEL_TOOLS",
-                DEFAULT_TOOL_POLICY.max_parallel,
-            ),
-            title_max_chars=_int(
-                env, "HARNESS_TITLE_MAX_CHARS", TITLE_MAX_CHARS
-            ),
-            sse_queue_max_events=_int(
-                env,
-                "HARNESS_SSE_QUEUE_MAX_EVENTS",
-                DEFAULT_SSE_QUEUE_MAX_EVENTS,
-            ),
-            sse_heartbeat_s=_float(
-                env,
-                "HARNESS_SSE_HEARTBEAT_S",
-                DEFAULT_SSE_HEARTBEAT_S,
-                minimum=0.1,
-            ),
-            sse_poll_s=_float(
-                env,
-                "HARNESS_SSE_POLL_S",
-                DEFAULT_SSE_POLL_S,
-                minimum=0.001,
-            ),
-            session_max_loaded=_int(
-                env,
-                "HARNESS_SESSION_MAX_LOADED",
-                DEFAULT_SESSION_MAX_LOADED,
-                minimum=0,
-            ),
-            session_idle_unload_s=_float(
-                env,
-                "HARNESS_SESSION_IDLE_UNLOAD_S",
-                DEFAULT_SESSION_IDLE_UNLOAD_S,
-                minimum=0.0,
-            ),
-            session_message_window=_int(
-                env,
-                "HARNESS_SESSION_MESSAGE_WINDOW",
-                DEFAULT_SESSION_MESSAGE_WINDOW,
-            ),
-            artifacts_max_bytes=_int(
-                env,
-                "HARNESS_ARTIFACTS_MAX_BYTES",
-                DEFAULT_ARTIFACTS_MAX_BYTES,
-                minimum=0,
-            ),
-            max_body_bytes=_int(
-                env,
-                "HARNESS_MAX_BODY_BYTES",
-                DEFAULT_MAX_BODY_BYTES,
-                minimum=1024,
-            ),
+            **_core_env_kwargs(env),
+            **_compaction_env_kwargs(env),
+            **_runtime_env_kwargs(env),
         )
+
 
     def configured_endpoints(self) -> tuple[ModelEndpoint, ...]:
         endpoints: list[ModelEndpoint] = []
@@ -907,3 +752,184 @@ __all__ = [
     "ModelEndpoint",
     "load_env",
 ]
+
+
+def _core_env_kwargs(env: Mapping[str, str]) -> dict[str, Any]:
+    primary = _primary_from_env(env)
+    fallback = _fallback_from_env(env)
+    third = _third_from_env(env)
+    return dict(
+        data_dir=Path(_text(env, "HARNESS_DATA_DIR", "data")),
+        host=_text(env, "HARNESS_HOST", "127.0.0.1").lower(),
+        port=_int(env, "HARNESS_PORT", 8000),
+        primary=primary,
+        fallback=fallback,
+        third=third,
+        system_prompt=_text(
+            env, "HARNESS_SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT
+        ),
+        temperature=(
+            _float(env, "HARNESS_TEMPERATURE", 0.0)
+            if _text(env, "HARNESS_TEMPERATURE")
+            else None
+        ),
+        turn_time_budget_s=_optional_positive_float(
+            env, "HARNESS_TURN_TIME_BUDGET_S"
+        ),
+        max_steps=_optional_positive_int(env, "HARNESS_MAX_STEPS"),
+        max_tool_calls=_optional_positive_int(
+            env, "HARNESS_MAX_TOOL_CALLS"
+        ),
+    )
+
+
+def _compaction_env_kwargs(env: Mapping[str, str]) -> dict[str, Any]:
+    return dict(
+        compact_enabled=_bool(env, "HARNESS_COMPACT_ENABLED", True),
+        compact_threshold_ratio=_float(
+            env,
+            "HARNESS_COMPACT_THRESHOLD_RATIO",
+            COMPACTION_THRESHOLD_RATIO,
+            minimum=0.01,
+        ),
+        compact_headroom_tokens=_int(
+            env,
+            "HARNESS_COMPACT_HEADROOM_TOKENS",
+            COMPACTION_HEADROOM_TOKENS,
+            minimum=0,
+        ),
+        compact_retain_ratio=_float(
+            env,
+            "HARNESS_COMPACT_RETAIN_RATIO",
+            COMPACTION_RETAIN_RATIO,
+            minimum=0.0,
+        ),
+        compact_retain_tokens=_optional_positive_int(
+            env, "HARNESS_COMPACT_RETAIN_TOKENS"
+        ),
+        compact_summary_max_tokens=_optional_positive_int(
+            env, "HARNESS_COMPACT_SUMMARY_MAX_TOKENS"
+        ),
+        compact_retries=_int(
+            env,
+            "HARNESS_COMPACT_RETRIES",
+            COMPACTION_EXTRA_RETRIES,
+            minimum=0,
+        ),
+        compact_overflow_retries=_int(
+            env,
+            "HARNESS_COMPACT_OVERFLOW_RETRIES",
+            COMPACTION_MAX_OVERFLOW_RETRIES,
+            minimum=0,
+        ),
+        compact_prune_max_tokens=_optional_positive_int(
+            env, "HARNESS_COMPACT_PRUNE_MAX_TOKENS"
+        ),
+        compact_pin_user_brief=_bool(
+            env, "HARNESS_COMPACT_PIN_USER_BRIEF", True
+        ),
+        compact_warm_prefix=_bool(
+            env, "HARNESS_COMPACT_WARM_PREFIX", True
+        ),
+        tool_output_max_tokens=_optional_positive_int(
+            env, "HARNESS_TOOL_OUTPUT_MAX_TOKENS"
+        ),
+        tool_default_timeout_s=_optional_positive_float(
+            env, "HARNESS_TOOL_DEFAULT_TIMEOUT_S"
+        ),
+        instructions_files=_instruction_files_from_env(env),
+        instructions_max_bytes=_int(
+            env,
+            "HARNESS_INSTRUCTIONS_MAX_BYTES",
+            DEFAULT_INSTRUCTIONS_MAX_BYTES,
+            minimum=1,
+        ),
+    )
+
+
+def _runtime_env_kwargs(env: Mapping[str, str]) -> dict[str, Any]:
+    return dict(
+        jobs_enabled=_bool(env, "HARNESS_JOBS_ENABLED", True),
+        job_max_concurrent_total=_int(
+            env,
+            "HARNESS_JOB_GLOBAL_LIMIT",
+            DEFAULT_MAX_CONCURRENT_TOTAL,
+        ),
+        job_max_concurrent_per_owner=_int(
+            env,
+            "HARNESS_JOB_MAX_CONCURRENT_PER_OWNER",
+            DEFAULT_MAX_CONCURRENT_PER_OWNER,
+        ),
+        subagents_enabled=_bool(env, "HARNESS_SUBAGENTS_ENABLED", True),
+        subagent_max_active=_int(
+            env,
+            "HARNESS_SUBAGENT_MAX_ACTIVE",
+            DEFAULT_SUBAGENT_MAX_ACTIVE,
+        ),
+        subagent_max_depth=_int(
+            env,
+            "HARNESS_SUBAGENT_MAX_DEPTH",
+            DEFAULT_SUBAGENT_MAX_DEPTH,
+            minimum=0,
+        ),
+        subagent_max_active_total=_int(
+            env,
+            "HARNESS_MAX_ACTIVE_SUBAGENTS",
+            DEFAULT_SUBAGENT_MAX_ACTIVE_TOTAL,
+        ),
+        max_parallel_tools=_int(
+            env,
+            "HARNESS_MAX_PARALLEL_TOOLS",
+            DEFAULT_TOOL_POLICY.max_parallel,
+        ),
+        title_max_chars=_int(
+            env, "HARNESS_TITLE_MAX_CHARS", TITLE_MAX_CHARS
+        ),
+        sse_queue_max_events=_int(
+            env,
+            "HARNESS_SSE_QUEUE_MAX_EVENTS",
+            DEFAULT_SSE_QUEUE_MAX_EVENTS,
+        ),
+        sse_heartbeat_s=_float(
+            env,
+            "HARNESS_SSE_HEARTBEAT_S",
+            DEFAULT_SSE_HEARTBEAT_S,
+            minimum=0.1,
+        ),
+        sse_poll_s=_float(
+            env,
+            "HARNESS_SSE_POLL_S",
+            DEFAULT_SSE_POLL_S,
+            minimum=0.001,
+        ),
+        session_max_loaded=_int(
+            env,
+            "HARNESS_SESSION_MAX_LOADED",
+            DEFAULT_SESSION_MAX_LOADED,
+            minimum=0,
+        ),
+        session_idle_unload_s=_float(
+            env,
+            "HARNESS_SESSION_IDLE_UNLOAD_S",
+            DEFAULT_SESSION_IDLE_UNLOAD_S,
+            minimum=0.0,
+        ),
+        session_message_window=_int(
+            env,
+            "HARNESS_SESSION_MESSAGE_WINDOW",
+            DEFAULT_SESSION_MESSAGE_WINDOW,
+        ),
+        artifacts_max_bytes=_int(
+            env,
+            "HARNESS_ARTIFACTS_MAX_BYTES",
+            DEFAULT_ARTIFACTS_MAX_BYTES,
+            minimum=0,
+        ),
+        max_body_bytes=_int(
+            env,
+            "HARNESS_MAX_BODY_BYTES",
+            DEFAULT_MAX_BODY_BYTES,
+            minimum=1024,
+        ),
+    )
+

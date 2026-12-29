@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Menu as MenuIcon, MoreHorizontal, PanelRight, Square } from "lucide-react";
 
 import type { HealthPayload, SessionView } from "@/api/types";
@@ -13,6 +14,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import { Spinner } from "@/components/ui/Spinner";
 import type { ConnectionState } from "@/features/thread/useThread";
 import { cn } from "@/lib/cn";
+import { RenameSessionDialog } from "./RenameSessionDialog";
 import {
   TONE_TEXT_CLASS,
   connectionNotice,
@@ -40,6 +42,7 @@ export interface TopbarProps {
   compactDisabledReason: string | null;
   onCopySessionId: () => void;
   onDeleteSession: () => void;
+  onRenameSession?: (title: string) => Promise<void> | void;
   onNewChat: () => void;
   onExportMarkdown?: () => void;
   onExportJson?: () => void;
@@ -65,6 +68,7 @@ export function Topbar({
   compactDisabledReason,
   onCopySessionId,
   onDeleteSession,
+  onRenameSession,
   onNewChat,
   onExportMarkdown,
   onExportJson,
@@ -73,7 +77,8 @@ export function Topbar({
   const modelConfigured = healthError ? null : health ? health.modelConfigured : null;
   const stateOptions = { subagentsEnabled };
   const status = topbarStatus(view, modelConfigured, stateOptions);
-  const title = view?.title || sessionTitle || (sessionId ? "会话" : "新对话");
+  const [renameOpen, setRenameOpen] = useState(false);
+  const title = sessionTitle || view?.title || (sessionId ? "会话" : "新对话");
   const flags = sessionFlags(view, sessionId, stateOptions);
   const connectionDetail = connectionNotice(connection);
   const state = threadState(view, sessionId, stateOptions);
@@ -186,6 +191,12 @@ export function Topbar({
             >
               {compactBusy ? "压缩中…" : "手动压缩上下文"}
             </MenuItem>
+            <MenuItem
+              disabled={!sessionId || readOnly || !onRenameSession}
+              onSelect={() => setRenameOpen(true)}
+            >
+              重命名会话
+            </MenuItem>
             <MenuItem disabled={!flags.canDelete} onSelect={onCopySessionId}>
               复制会话 ID
             </MenuItem>
@@ -206,6 +217,18 @@ export function Topbar({
           </MenuContent>
         </Menu>
       </div>
+      {renameOpen ? (
+        <RenameSessionDialog
+          key={sessionId ?? "new"}
+          open
+          initialTitle={title}
+          onOpenChange={setRenameOpen}
+          onSubmit={async (nextTitle) => {
+            if (!onRenameSession) return;
+            await onRenameSession(nextTitle);
+          }}
+        />
+      ) : null}
     </header>
   );
 }

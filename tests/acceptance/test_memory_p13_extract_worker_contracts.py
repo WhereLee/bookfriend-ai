@@ -23,8 +23,9 @@ import pytest
 
 FIXED_TAIL_LINE = (
     "以上是本批全部输入。请严格按照 system 中的规则输出一个 JSON 对象"
-    "（schema_version=1，含 operations 数组）；本批没有值得长期保留的读者信息时，"
-    "直接输出空 operations 数组。"
+    "（schema_version=1，含 operations、profile_updates、memory_points、prompt_feedback）；"
+    "本批没有值得长期保留的读者信息时，输出空的 operations、profile_updates 与 memory_points，"
+    "并把 prompt_feedback.should_update 设为 false（reason 仍必须说明本批为什么不需要改）。"
 )
 
 TRUNCATION_SUFFIX = "……（本条过长，仅展示前段）"
@@ -41,14 +42,14 @@ def _make_settings(*, turn_threshold: int = 2):
     return MemorySettings.from_mapping(
         {
             "BOOKFRIEND_MEMORY_ENABLED": "true",
-            "BOOKFRIEND_MEMORY_PG_PASSWORD": "test-password",
+            "BOOKFRIEND_MEMORY_DB_PATH": "/tmp/test-memory.sqlite3",
             "BOOKFRIEND_MEMORY_TURN_THRESHOLD": str(turn_threshold),
         }
     )
 
 
 def _new_repo():
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     return InMemoryMemoryRepo()
 
@@ -147,6 +148,12 @@ def _payload(operations, *, schema_version=1) -> str:
     return json.dumps(
         {"schema_version": schema_version, "operations": operations},
         ensure_ascii=False,
+    )
+
+
+def _selection_payload(page_ids) -> str:
+    return json.dumps(
+        {"schema_version": 1, "page_ids": list(page_ids)}, ensure_ascii=False
     )
 
 
@@ -806,9 +813,20 @@ def test_prompt_system_prompt_is_static_rules_text() -> None:
     # V3 §4.1/§4.2：提示词新增证据与重要度字段要求，版本升级为 v0.2
     for marker in ("evidence_message_ids", "importance", "msg_id", "1", "5"):
         assert marker in prompt
+    for marker in ("profile_updates", "prompt_feedback", "should_update"):
+        assert marker in prompt
+    for marker in ("显式页不替代画像", "不替书友立传", "不把单次表现写成长期习惯"):
+        assert marker in prompt
+    for marker in ("memory_points", "existing_memory_points", "默认 should_update=false"):
+        assert marker in prompt
+    assert len(prompt) <= 9700
+    assert "证据与重要度规则同第五节" in prompt
+    assert "证据规则与 wiki 相同" not in prompt
+    assert "importance 与 wiki 页同义" not in prompt
+    assert "create 时：target_page_id 必须为 null" not in prompt
     from bookfriend.novel_app.memory.constants import MEMORY_PROMPT_VERSION
 
-    assert MEMORY_PROMPT_VERSION == "memory-b-v0.2"
+    assert MEMORY_PROMPT_VERSION == "memory-b-v0.6"
 
 
 def test_prompt_renders_batch_meta_and_section_order() -> None:
@@ -1042,11 +1060,13 @@ def _insert_message(
         content=content,
         created_at_ms=created_at_ms,
     )
-    return repo.insert_messages_and_advance_cursor(
+    return repo.commit_ingest_batch(
         session_id=session_id,
         book_id=book_id,
         rows=[row],
         next_last_seq=seq,
+        byte_offset=0,
+        turn_counter=0,
         now_ms=created_at_ms + 1,
     )
 
@@ -1536,13 +1556,14 @@ def test_extractor_updates_existing_auto_page_after_direct_create() -> None:
     cooldown = _FakeCooldownStore()
     llm = _ScriptedLLMRunner(
         [
+            _selection_payload([page_id]),
             _update_json(
                 target_page_id=page_id,
                 title="周伯通态度（更新）",
                 summary="读者对周伯通的新态度",
                 body_markdown="更新后的正文内容",
                 evidence_message_ids=[_batch_ids(repo)[0]],
-            )
+            ),
         ]
     )
     extractor = _make_extractor(
@@ -1557,8 +1578,10 @@ def test_extractor_updates_existing_auto_page_after_direct_create() -> None:
     assert report.status == "ok"
     assert report.applied_operations == 1
     assert report.message_count == 4
-    assert len(llm.calls) == 1
+    assert len(llm.calls) == 2
     assert page_id in llm.calls[0][1]
+    assert page_id in llm.calls[1][1]
+    assert "更新后的正文内容" not in llm.calls[0][1]
     updated = repo.get_page(page_id, current_book_id="book-A")
     assert updated.version == 2
     assert updated.title == "周伯通态度（更新）"
@@ -1570,7 +1593,7 @@ def test_extractor_updates_existing_auto_page_after_direct_create() -> None:
 
 
 def test_extractor_update_explicit_page_is_rejected_without_modifying_it() -> None:
-    """锚点：Spec §8.2 explicit 双保险与 §8.3（B 试图改 explicit 页被校验器拒绝→重试→冷却，原页与消息均不变）。"""
+    """锚点：T2-2 候选页模型选择 + explicit 双保险（explicit 页在目录中标记受保护，模型试图选择/改它被拒并冷却，原页与消息不变）。"""
     repo = _new_repo()
     explicit_page, created = repo.explicit_upsert(
         scope="book",
@@ -1595,15 +1618,9 @@ def test_extractor_update_explicit_page_is_rejected_without_modifying_it() -> No
         ],
         reply_texts=["书友回一 周伯通", "书友回二 周伯通"],
     )
-    bad_update = _update_json(
-        target_page_id=explicit_page.id,
-        title="周伯通 显式记忆",
-        summary="试图覆盖显式页的摘要",
-        body_markdown="试图改写显式页的正文",
-        evidence_message_ids=[_batch_ids(repo)[0]],
-    )
+    selection_attempt = _selection_payload([explicit_page.id])
     cooldown = _FakeCooldownStore()
-    llm = _ScriptedLLMRunner([bad_update, bad_update])
+    llm = _ScriptedLLMRunner([selection_attempt, selection_attempt])
     extractor = _make_extractor(
         repo,
         llm_runner=llm,
@@ -1618,8 +1635,9 @@ def test_extractor_update_explicit_page_is_rejected_without_modifying_it() -> No
     first_prompt = llm.calls[0][1]
     assert explicit_page.id in first_prompt
     assert "独有句甲" in first_prompt
-    assert "用户显式锁定，禁止修改" in first_prompt
+    assert "origin=explicit" in first_prompt
     assert cooldown.get() is not None
+    assert "显式保护" in (report.error or "") or "explicit" in (report.error or "")
 
     unchanged = repo.get_page(explicit_page.id, current_book_id="book-A")
     assert unchanged.version == 1
@@ -1657,12 +1675,19 @@ class _FakeProjector:
         self.calls = 0
         self.fail = fail
         self.event = threading.Event()
+        self.projected: list[str] = []
+        self.projected_event = threading.Event()
 
     def reconcile_all(self):
         self.calls += 1
         self.event.set()
         if self.fail:
             raise RuntimeError("reconcile boom")
+        return 0
+
+    def project_session(self, session_id: str):
+        self.projected.append(session_id)
+        self.projected_event.set()
         return 0
 
 
@@ -1673,7 +1698,7 @@ class _FakeExtractor:
         self.manual_event = threading.Event()
         self.cooldown_store = _FakeCooldownStore()
 
-    def run_once(self, *, manual: bool = False):
+    def run_once(self, *, manual: bool = False, book_id=None, trigger="threshold"):
         from bookfriend.novel_app.memory.extractor import ExtractRunReport
 
         self.calls.append(bool(manual))
@@ -1690,42 +1715,6 @@ class _FakeExtractor:
         return [flag for flag in self.calls if flag]
 
 
-class _FakeEmbedder:
-    def __init__(self, *, vectors=None, error=None) -> None:
-        self.vectors = dict(vectors or {})
-        self.error = error
-        self.calls: list[list[str]] = []
-
-    def encode(self, texts):
-        texts = list(texts)
-        self.calls.append(texts)
-        if self.error is not None:
-            raise self.error
-        return [list(self.vectors[text]) for text in texts]
-
-
-def _new_recording_repo():
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
-
-    class RecordingRepo(InMemoryMemoryRepo):
-        def __init__(self) -> None:
-            super().__init__()
-            self.saved_batches: list[list[tuple[int, list[float]]]] = []
-
-        def save_embeddings(self, *, items):
-            batch = [(item_id, list(vector)) for item_id, vector in items]
-            self.saved_batches.append(batch)
-            return super().save_embeddings(items=items)
-
-    return RecordingRepo()
-
-
-def _unit_vector(dim_index: int = 0, dim: int = 1792) -> list[float]:
-    vector = [0.0] * dim
-    vector[dim_index] = 1.0
-    return vector
-
-
 def _report(status: str, **kwargs):
     from bookfriend.novel_app.memory.extractor import ExtractRunReport
 
@@ -1737,7 +1726,6 @@ def _make_worker(
     projector=None,
     extractor=None,
     repo=None,
-    embedder=None,
     turn_threshold: int = 10,
 ):
     from bookfriend.novel_app.memory.worker import MemoryWorker
@@ -1746,7 +1734,6 @@ def _make_worker(
         projector if projector is not None else _FakeProjector(),
         extractor if extractor is not None else _FakeExtractor(),
         repo if repo is not None else _new_repo(),
-        embedder,
         settings=_make_settings(turn_threshold=turn_threshold),
     )
 
@@ -1761,13 +1748,13 @@ def test_worker_not_started_snapshot_and_idempotent_start_close() -> None:
         assert set(snapshot.keys()) == {
             "alive",
             "lastWorkerError",
-            "lastEmbeddingError",
             "cooldown",
+            "cooldownError",
         }
         assert snapshot["alive"] is False
         assert snapshot["lastWorkerError"] is None
-        assert snapshot["lastEmbeddingError"] is None
         assert snapshot["cooldown"] is None
+        assert snapshot["cooldownError"] is None
         assert _worker_threads() == []
 
         worker.start()
@@ -1827,105 +1814,25 @@ def test_worker_manual_extract_stops_on_cooldown_started() -> None:
         worker.start()
         worker.request_manual_extract()
         assert extractor.manual_event.wait(2.0)
-        time.sleep(0.4)
+        assert _wait_until(
+            lambda: not worker._manual_event.is_set(), timeout_s=2.0
+        )
         assert extractor.manual_calls() == [True]
     finally:
         worker.close(timeout_s=2.0)
 
 
-def test_worker_vectorize_pending_embeddings_are_encoded_and_saved() -> None:
-    """锚点：Spec §8.4 步骤 2 与 §6.2（request_vectorize 取待向量行 → embedder.encode → save_embeddings 落库）。"""
-    repo = _new_recording_repo()
-    _insert_message(
-        repo,
-        session_id="sess-a",
-        book_id="book-A",
-        seq=1,
-        turn_index=1,
-        role="user",
-        kind="user",
-        content="你好",
-        created_at_ms=1000,
-    )
-    _insert_message(
-        repo,
-        session_id="sess-a",
-        book_id="book-A",
-        seq=2,
-        turn_index=1,
-        role="assistant",
-        kind="reply",
-        content="世界",
-        created_at_ms=2000,
-    )
-    pending = repo.fetch_pending_embeddings(limit=16)
-    assert [text for _row_id, text in pending] == ["你好", "世界"]
-    first_id, second_id = pending[0][0], pending[1][0]
-    vector_hello = _unit_vector(0)
-    vector_world = _unit_vector(1)
-    embedder = _FakeEmbedder(vectors={"你好": vector_hello, "世界": vector_world})
-    worker = _make_worker(repo=repo, embedder=embedder)
-    try:
-        worker.start()
-        worker.request_vectorize()
-        assert _wait_until(
-            lambda: repo.stats_snapshot()["unembedded_messages"] == 0,
-            timeout_s=3.0,
-        )
-    finally:
-        worker.close(timeout_s=2.0)
-
-    assert embedder.calls == [["你好", "世界"]]
-    flattened = [item for batch in repo.saved_batches for item in batch]
-    saved = {item_id: vector for item_id, vector in flattened}
-    assert set(saved.keys()) == {first_id, second_id}
-    assert saved[first_id] == vector_hello
-    assert saved[second_id] == vector_world
-
-
-def test_worker_embedding_failure_is_reported_and_thread_survives() -> None:
-    """锚点：Spec §8.4 步骤 2（embedding 异常不吞：写入 lastEmbeddingError、线程仍存活、未向量行保留待重试）。"""
-    repo = _new_recording_repo()
-    _insert_message(
-        repo,
-        session_id="sess-a",
-        book_id="book-A",
-        seq=1,
-        turn_index=1,
-        role="user",
-        kind="user",
-        content="你好",
-        created_at_ms=1000,
-    )
-    embedder = _FakeEmbedder(error=RuntimeError("embedding boom at /secret/path"))
-    worker = _make_worker(repo=repo, embedder=embedder)
-    try:
-        worker.start()
-        worker.request_vectorize()
-        assert _wait_until(
-            lambda: worker.status_snapshot()["lastEmbeddingError"] is not None,
-            timeout_s=3.0,
-        )
-        snapshot = worker.status_snapshot()
-        assert snapshot["alive"] is True
-        assert isinstance(snapshot["lastEmbeddingError"], str)
-        assert snapshot["lastEmbeddingError"].strip() != ""
-        assert "lastWorkerError" in snapshot
-        assert repo.stats_snapshot()["unembedded_messages"] == 1
-        assert _worker_threads() != []
-    finally:
-        worker.close(timeout_s=2.0)
-    assert worker.status_snapshot()["alive"] is False
-
-
-def test_worker_periodic_reconcile_runs_within_interval() -> None:
-    """锚点：Spec §8.4 步骤 1（后台主循环按 MEMORY_INGEST_INTERVAL_S=5s 周期执行 projector.reconcile_all）。"""
+def test_worker_startup_catchup_once_without_periodic_polling() -> None:
+    """锚点：T1-1 事件驱动摄入（启动只 catch-up 一次 projector.reconcile_all，不再周期轮询）。"""
     projector = _FakeProjector()
     worker = _make_worker(projector=projector)
     try:
         worker.start()
-        assert projector.event.wait(7.0) is True
-        assert projector.calls >= 1
+        assert projector.event.wait(2.0) is True
+        worker.notify_session("probe-session")
+        assert projector.projected_event.wait(2.0) is True
+        assert projector.calls == 1
+        assert projector.projected == ["probe-session"]
         assert worker.status_snapshot()["lastWorkerError"] is None
         assert worker.status_snapshot()["alive"] is True
     finally:

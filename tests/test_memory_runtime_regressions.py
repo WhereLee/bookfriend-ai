@@ -3,17 +3,13 @@ from __future__ import annotations
 from pathlib import Path
 
 from support.loopback import Action, Provider
+from support.memory_doubles import InMemoryCooldownStore
+from support.memory_inmemory import InMemoryMemoryRepo
 
 from bookfriend.local.config import ModelEndpoint
 from bookfriend.novel_app.memory.config import MemorySettings
-from bookfriend.novel_app.memory.extractor import (
-    InMemoryCooldownStore,
-    MemoryExtractor,
-)
-from bookfriend.novel_app.memory.repo import (
-    DialogueMessageInput,
-    InMemoryMemoryRepo,
-)
+from bookfriend.novel_app.memory.extractor import MemoryExtractor
+from bookfriend.novel_app.memory.repo import DialogueMessageInput
 from bookfriend.novel_app.memory.wiki_store import WikiStore
 
 
@@ -60,16 +56,18 @@ def test_extractor_real_llm_path_mirrors_prepared_config_and_parses_output(
         settings = MemorySettings.from_mapping(
             {
                 "BOOKFRIEND_MEMORY_ENABLED": "true",
-                "BOOKFRIEND_MEMORY_PG_PASSWORD": "pw",
+                "BOOKFRIEND_MEMORY_DB_PATH": str(tmp_path / "memory.sqlite3"),
                 "BOOKFRIEND_MEMORY_TURN_THRESHOLD": "1",
             }
         )
         repo = InMemoryMemoryRepo()
-        repo.insert_messages_and_advance_cursor(
+        repo.commit_ingest_batch(
             session_id="s1",
             book_id="book-A",
             rows=[_message("s1", 0, "user", "user", "我喜欢人物动机扎实的故事")],
             next_last_seq=0,
+            byte_offset=0,
+            turn_counter=0,
             now_ms=1_000,
         )
         extractor = MemoryExtractor(
@@ -93,31 +91,3 @@ def test_extractor_real_llm_path_mirrors_prepared_config_and_parses_output(
         provider.close()
 
 
-def test_stats_snapshot_unembedded_excludes_progress_rows() -> None:
-    repo = InMemoryMemoryRepo()
-    repo.insert_messages_and_advance_cursor(
-        session_id="s1",
-        book_id="book-A",
-        rows=[
-            _message("s1", 0, "user", "user", "问"),
-            _message("s1", 1, "assistant", "progress", "播报"),
-            _message("s1", 2, "assistant", "reply", "答"),
-        ],
-        next_last_seq=2,
-        now_ms=1_000,
-    )
-    messages = repo.fetch_unprocessed_batch(
-        book_id="book-A",
-        max_messages=10,
-        max_dialogue_chars=10_000,
-        context_per_message_chars=6_000,
-    )
-    by_kind = {message.kind: message for message in messages}
-    assert repo.stats_snapshot()["unembedded_messages"] == 2
-    repo.save_embeddings(
-        items=[
-            (by_kind["user"].id, [1.0] + [0.0] * 1791),
-            (by_kind["reply"].id, [1.0] + [0.0] * 1791),
-        ]
-    )
-    assert repo.stats_snapshot()["unembedded_messages"] == 0

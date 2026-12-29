@@ -54,7 +54,7 @@ class RuntimeViewsMixin:
         load_events: Callable[[], Sequence[Any]],
     ) -> str:
         max_chars = self.settings.title_max_chars
-        title = normalise_title(header.metadata.get("title") or "", max_chars)
+        title = self._stored_title(header)
         if title:
             return title
         try:
@@ -413,7 +413,7 @@ class RuntimeViewsMixin:
         self, header: SessionHeader, projection: SessionProjection
     ) -> str:
         max_chars = self.settings.title_max_chars
-        title = normalise_title(header.metadata.get("title") or "", max_chars)
+        title = self._stored_title(header)
         if title:
             return title
         raw = projection.title_text or ""

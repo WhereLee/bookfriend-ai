@@ -30,10 +30,10 @@
 
 ## 产品与架构边界
 
-- **产品形态**：本地单用户 loopback 应用——书架导入单本 TXT → 书友“边说边查”对话；长期记忆（wiki + 对话 RAG + 证据链 + 复习休眠）；独立记忆管理员工作区 `/?memory=1`（只读/解释/校正/合并/可恢复遗忘/回退，写前审批中文预览，不读原著正文）。
+- **产品形态**：本地单用户 loopback 应用——书架导入单本 TXT → 书友“边说边查”对话；长期记忆（wiki 页 + 独立记忆点 + 用户画像 + 书本提示词反哺 + 证据链 + 复习休眠）；独立记忆管理员工作区 `/?memory=1`（只读/解释/校正/合并/可恢复遗忘/回退，写前审批中文预览，不读原著正文）。
 - **不恢复已裁撤方向**：调研模式、链式编排、分组 handoff、旧难题链式评测、M2 阅读器/overlay/`?view=novel`、旧 `bookfriend-web`/书库/V1-06 契约及旧讨论文档中的方向。
-- **书友边界**：书友是读书讨论伙伴，不做亲密度/好感度数值、角色扮演、自动 persona/relationship/affect 反思晋升。记忆只记录读者对话产生的信息，不对小说原文/章节/人物设定/书内事实（canon）建记忆；`bookId` 只作不透明作用域字符串；原著检索保持 `search_text`/`read_chapter`，不改为向量检索；第三层向量库只索引读者与书友历史对话原话。
-- **记忆管理员边界**：独立会话 `agentKind="memory_admin"`（无 `bookId`=user 作用域，有合法 `bookId`=book 作用域），固定 9 工具白名单；管理对话走本地 JSONL，不写入 PG 记忆库、不被 B 摄入、不进入书友 `search_conversation`；遗忘仅可恢复退休，无物理删除；Schema v3 只扩 `memory_wiki_revisions.actor` 允许 `memory_admin`。
+- **书友边界**：书友是读书讨论伙伴，不做亲密度/好感度数值、角色扮演、自动 persona/relationship/affect 反思晋升。记忆只记录读者对话产生的信息，不对小说原文/章节/人物设定/书内事实（canon）建记忆；`bookId` 只作不透明作用域字符串；原著检索保持 `search_text`/`read_chapter`，不改为向量检索；第三层对话索引只索引读者与书友历史对话原话。
+- **记忆管理员边界**：独立会话 `agentKind="memory_admin"`（无 `bookId`=user 作用域，有合法 `bookId`=book 作用域），固定 15 工具白名单（13 管理专属：wiki 页 7 + 记忆点 6；另共享只读 `search_conversation`/`search_wiki`）；管理对话走本地 JSONL，不写入 SQLite 记忆库、不被 B 摄入、不进入书友 `search_conversation`；遗忘仅可恢复，无物理删除；种子迁移只允许扩 actor/新增表（Schema v8）。
 
 ## 硬规则
 
@@ -42,7 +42,7 @@
 - **内核不变量**：会话事件 append-only、seq 单调、surface 读模型纯 fold；`harness/` 代码不写注释/docstring；不得为绕问题改 `AgentOptions` 默认护栏、事件协议、surface/纯 fold 语义或 `harness/` 分层。恢复/取消/半成品、lease/LRU、SSE 双水位、错误信封、本地安全边界见 `docs/architecture.md` 与 `docs/harness-standards.md`。
 - **数字登记**：新增/修改限制数字先在 `harness/standards.py` / `local/config.py`（或域 `constants.py`）登记默认值/来源/校验，再更新 `docs/harness-standards.md` 与测试；不得留未登记魔数。
 - **前端**：`src/bookfriend/local/web/` 是构建产物，禁止手改；改 `frontend/` 必须 `pnpm build` 并提交产物。Markdown 用 `react-markdown` + `remark-gfm`；禁用 `rehype-raw`/`dangerouslySetInnerHTML`，启用 `skipHtml`；URL 只允许 `http/https/mailto/tel/#` 与受控 `cite:`；远程图片仅渲染为链接；不引入远程字体/CDN/遥测；保持中性安静界面、辅助字号 ≥12px、零 console/page error；E2E axe serious/critical=0。
-- **安全与依赖**：仅监听 loopback；Host/Origin/`Sec-Fetch-Site` 校验；请求体上限、统一错误信封、关闭 `/docs`/`/redoc`/`/openapi.json`；不泄露数据目录/密钥/指令正文。当前运行时依赖：FastAPI/uvicorn 与记忆域 5 个包 `psycopg[binary]`、`onnxruntime`、`tokenizers`、`jieba`、`rank_bm25`（仅限 `novel_app/memory/` 直接导入；`harness/` 保持纯 stdlib）；新增依赖需登记并更新锁定与 CI。不提交 `.env`、密钥、`data/`、日志、临时报告；不改写共享历史或强推受保护分支。
+- **安全与依赖**：仅监听 loopback；Host/Origin/`Sec-Fetch-Site` 校验；请求体上限、统一错误信封、关闭 `/docs`/`/redoc`/`/openapi.json`；不泄露数据目录/密钥/指令正文。当前运行时依赖：FastAPI/uvicorn；记忆存储为内建 `sqlite3`（Schema v6，无 FTS5/jieba/向量检索；结构化翻阅回忆，`harness/` 保持纯 stdlib）；新增依赖需登记并更新锁定与 CI。不提交 `.env`、密钥、`data/`、日志、临时报告；不改写共享历史或强推受保护分支。
 
 ## 测试与验证纪律
 
@@ -54,7 +54,7 @@
   - 文档/提示词文案等局部改动：受影响子集 + `ruff`、`compileall`（不跑全量、不重跑整套覆盖率）。
   - 前端改动：相关 Vitest + `pnpm lint/typecheck/test/format:check/build`；按需跑相关 Playwright spec。
   - 全量后端/前端/Playwright：改动 `harness/`、`local/runtime*`、`local/server.py`、feature 装配/安全边界、共享依赖/构建配置，或发版前/明确要求时；同时更新 [docs/verification.md](docs/verification.md) §0。
-- 默认后端测试显式 `BOOKFRIEND_MEMORY_ENABLED=false`，不连真实 PG/不加载真实 ONNX 模型；`tests_pg/` 需 `BOOKFRIEND_TEST_PG_DSN` 指向独立测试库，未设置即收集失败不 skip。自动测试不调用真实付费 LLM/外网。
+- 默认后端测试显式 `BOOKFRIEND_MEMORY_ENABLED=false`，不连外部服务/不加载本地模型；SQLite 记忆契约测试使用临时库（`tests/acceptance/test_memory_sqlite_contracts.py`）。自动测试不调用真实付费 LLM/外网。
 
 ## 工作流
 

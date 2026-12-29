@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from dataclasses import dataclass, replace
 from typing import Callable, Iterator, Sequence
@@ -32,6 +33,8 @@ from .types import (
     StreamChunk,
     call_config_equals,
 )
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -451,8 +454,12 @@ class LlmRuntime:
                 if close is not None:
                     try:
                         close()
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        log.warning(
+                            "llm iterator close failed: %s",
+                            type(exc).__name__,
+                            exc_info=True,
+                        )
 
     def _for_adapter(
         self,

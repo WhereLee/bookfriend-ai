@@ -89,7 +89,7 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 - `ToolDefinition` 副作用元数据默认保守：`read_only=False, idempotent=False, destructive=False, open_world=False, requires_approval=False`；`read_only` 与 `destructive` 互斥，`read_only` 不得要求审批。
 - 默认本地执行策略 `LocalRuntime._local_pre_execute`：`read_only and not requires_approval` → 直接 `allow`；本地编排/控制工具 allowlist（本地注册的 job/subagent 工具）→ `allow`；其余 → `ask`（经 `LocalApprovalBroker` 走网页审批）。显式注入自定义 `ApprovalProvider` 时 health 的 `approval.mode="custom"`；仅注入自定义 `pre_execute` 不改变 `mode`（`health_payload` 只比较 approval provider 与 broker 身份）；未注入 provider 时 pipeline 返回 `APPROVAL_UNAVAILABLE`/fail-closed；`ApprovalOutcome ∈ {allow_once, rejected, cancelled, unavailable}`。审批审计事件 `approval/asked`、`approval/decided`（outcome `allowed-once/rejected/cancelled/unavailable`）。
 - `LocalApprovalBroker`：请求入 `pending` 并发 `approval` 帧；解决发 `approval_resolved`；`POST /api/sessions/{id}/approvals/{aid}` 接受 `{"decision":"allow"|"reject"}` → `{resolved,sessionId,approvalId,outcome}`；非 pending/跨会话/重复返回 `None` → `409 APPROVAL_NOT_PENDING`；非法 decision 400 `INVALID_REQUEST`；`cancel`/`delete_session`/`close`/取消令牌将 pending 解决为 `cancelled`。子代理审批映射到根会话（可跨父回合空闲保留）。
-- `ToolRuntimePolicy`：`max_parallel=10`、`batch_cancel_grace_s=1.0`、`batch_poll_s=0.02`、`body_drain_grace_s=0.5`、`body_poll_s=0.05`。`HARNESS_TOOL_DEFAULT_TIMEOUT_S` 默认空（无统一 deadline）；工具自身 `timeout_s` 优先。超时 `TOOL_TIMEOUT`；调用方取消 `TOOL_ABORTED`/`TOOL_ABORTED_BEFORE_DISPATCH`；并行仅连续 `concurrency_safe(args)==True` 调用，独占工具作为屏障；输出校验失败 `INVALID_TOOL_OUTPUT`。
+- `ToolRuntimePolicy`：`max_parallel=10`、`batch_cancel_grace_s=1.0`、`body_drain_grace_s=0.5`（固定 poll 间隔已移除：tool pipeline/batch/transport/subagent 采用事件/回调唤醒等待，超时用精确 deadline）。`HARNESS_TOOL_DEFAULT_TIMEOUT_S` 默认空（无统一 deadline）；工具自身 `timeout_s` 优先。超时 `TOOL_TIMEOUT`；调用方取消 `TOOL_ABORTED`/`TOOL_ABORTED_BEFORE_DISPATCH`；并行仅连续 `concurrency_safe(args)==True` 调用，独占工具作为屏障；输出校验失败 `INVALID_TOOL_OUTPUT`。
 - 工具输出预算：`HARNESS_TOOL_OUTPUT_MAX_TOKENS` 为空时取有效压缩的 `P`（`prune_budget_tokens`）；超预算把完整输出写入 `<data_dir>/artifacts/<session_id>/<tool>-<callId>-<8hex>.txt`（失败时 marker 写 `full output unavailable`），历史内保留 head/tail + marker，事件/结果记录 `truncated/originalTokens/omittedChars/spillPath`；`render`/schema 校验先于落盘截断；`meta/callView/resultView` 独立保存并供前端消费。`ToolOutputPolicy` 默认 `head_ratio=0.5, tail_ratio=0.125`（须 `0<=r<1, 和<1` 校验）。落盘由 `harness/tools/artifacts.py::ArtifactStore` 管理：按归属会话分目录、临时文件 + `os.replace` 原子写；`HARNESS_ARTIFACTS_MAX_BYTES`（默认 `512 MiB`，`0` 关闭裁剪）按最旧文件裁剪且保留刚写入文件；会话删除（父会话按 catalog 连带子会话）回收目录；启动清理不属于现存会话文件的目录（保留旧版平铺文件）并裁剪。
 - **`ArtifactStore` 归属目录命名与删除安全契约（禁止有损名称映射与静默删除失败）**：合法会话 ID（`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`，与 `jsonl.py` session ID 规则一致、上限引用 `SESSION_ID_MAX_CHARS`）的 artifact 目录名**就是该 ID 原字符串**（`root/<session_id>`，不做 `_` 替换、不去首尾字符、**不截断到 80 位**——避免前 80 位相同的两个不同长 ID 共用目录互相误删），临时文件名内部组件（工具名/callId 清洗）规则不变；无归属溢写（仅 `session_id is None`）落 `root/_unowned/`（`_` 开头不可能是合法 session ID，零碰撞）。`delete_session(session_id)` 对非合法会话 ID（如 `"../escape"`、`"../session-b"`、`"a/b"`、`""`、`".."`、`None`）一律**返回 `0` 且不触碰任何目录**（绝不把 `"../session-b"` 清洗映射成 `"session-b"` 而跨会话误删）；合法 ID 目录不存在时返回 `0`（幂等），目录存在但删除（`shutil.rmtree`）抛 `OSError` 时**直接上抛不吞**（成功后才清 `_entries` 索引）。`write(session_id, ...)` 对 `session_id is None` 写 `_unowned`；对非 `None` 但非合法 session ID 返回 `(None, "spill write failed: invalid session id")` 不落盘。`cleanup_orphans(known_sessions)` 只把合法 session ID 原名（及显式 `_unowned` 若传入）视为已知目录，删除其余子目录（不跟随 symlink）并保留根目录平铺文件。
 - **`delete_session` 两阶段预检与可重试提交契约（禁止静默吞错/半清理）**：`DELETE /api/sessions/{id}`（`runtime.delete_session`）分三阶段：① **预检（零副作用、零内存状态变更）**：在 `_states.pop`/`_deleting` 标记/取消 agent 之前解析归属 ID 列表 `[session_id, ...catalog childId]`——会话在内存则从 `state.handle.session.events`、不在内存则用 `persistence.open(session_id, access="read")` 读取事件经 `_catalog_entries` 提取（handle 在 `finally` 关闭）；父会话正文损坏/IO 失败抛 `CorruptSessionError`（HTTP **422 `SESSION_CORRUPT`**）、格式版本不支持抛 `UnsupportedSessionVersionError`（HTTP **422 `SESSION_VERSION_UNSUPPORTED`**）、文件不存在抛 `SessionNotFoundError`（HTTP **404 `SESSION_NOT_FOUND`**）、catalog 含非合法会话 ID 的 `childId` 抛 `CorruptSessionError`（422 `SESSION_CORRUPT`，固定无路径文案），**预检阶段抛出的 `CorruptSessionError`（不含需单独放行的 `UnsupportedSessionVersionError` 子类）统一转为固定无文件路径文案的 `CorruptSessionError` 再输出（原始异常 `exc_info` 只记服务端日志），保证 422 响应 `message`/`detail` 不含 `data_dir` 路径**，**预检失败不删任何文件、不改 `_states`/`_deleting`、不取消 agent、父 `.jsonl` 与主/子 artifacts 目录全部保留**；子会话自身 header `origin=="subagent"` 仍按既有顺序返回 `409 SUBAGENT_SESSION_READ_ONLY`。② **提交（保持生命周期 lease 安全顺序，先回收 artifacts 后删父日志）**：完成既有的 `_deleting`/`closing` 标记、`wait_for_leases`、取消/清理 agent（`keep_inbox=False`）与关闭 handle 后，**先对所有 `artifact_owners` 调 `artifacts.delete_session(owner_id)` 回收 artifacts 目录，最后才 `unlink` 父会话 `.jsonl`**；任一 artifacts 目录删除抛 `OSError` 时记服务端 `log.warning`（含 `exc_info`，可含内部诊断但不上抛路径）并抛 `LocalError`（code **`SESSION_DELETE_FAILED`**，HTTP **500**，`retryable=true`，中文无路径文案“会话临时文件清理失败，请稍后重试删除。”），此时**父 `.jsonl` 保留未删**，撤销故障后重试 `DELETE` 幂等收敛（已删目录返回 `0` 跳过，继续删剩余 artifacts 与父 `.jsonl`）；父 `.jsonl` `unlink` 失败仍按既有契约抛 `LocalError(code="AGENT_ERROR", 500)`（重试同样幂等）。③ **父子 `.jsonl` 保留边界不变**：单独 `DELETE` 子会话返回 `409 SUBAGENT_SESSION_READ_ONLY`；删除父会话只删父 `.jsonl`，**子会话 `.jsonl` 按既有契约保留且字节不变**（只读子记录）；正因子 `.jsonl` 保留而启动 `cleanup_orphans` 以 `sessions/*.jsonl` 存在判定已知目录，删父时**必须完整回收全部 catalog 子会话的 artifacts 目录**，不得漏删后依赖启动清理兜底。
@@ -123,7 +123,7 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 ## 7. 本地编排默认值
 
 - 开关/上限（`LocalSettings` 校验）：`HARNESS_JOBS_ENABLED`(on)、`HARNESS_JOB_GLOBAL_LIMIT`(64)、`HARNESS_JOB_MAX_CONCURRENT_PER_OWNER`(10)、`HARNESS_SUBAGENTS_ENABLED`(on)、`HARNESS_SUBAGENT_MAX_ACTIVE`(8，每根会话)、`HARNESS_SUBAGENT_MAX_DEPTH`(1)、`HARNESS_MAX_ACTIVE_SUBAGENTS`(64，全局)。这些是本地运行时资源护栏，不是多用户配额/计费/准入。
-- 模块内常量（`harness/jobs`、`harness/subagent`）：`DEFAULT_RETAIN_BYTES=256 KiB`、`DEFAULT_SETTLED_RETAIN_BYTES=16 KiB`、`DEFAULT_PUMP_POLL_MS=150`、`DEFAULT_INLINE_OUTPUT_BYTES=2048`、`CONTEXT_SUMMARY_MAX_CHARS=120`；`SETTLE_WAIT_SECONDS=5.0`；`DIAGNOSTIC_MAX_BYTES=4096` 定义在 `harness/standards.py`（`subagent/runtime.py` 引用）；子代理控制工具超时：delegate 30s、control 15s、wait 默认 10s–3600s（默认 30s，工具超时 3605s），`WAIT_MIN_MS=10000`、`WAIT_MAX_MS=3600000`、`WAIT_DEFAULT_MS=30000`；job 工具等待/输出/控制超时与轮询上限在 `jobs/controls.py`（`WAIT_DEFAULT_MS=30000`、`WAIT_CAP_MS=600000`、`JOB_OUTPUT_TIMEOUT_S=605.0`、`JOB_CONTROL_TIMEOUT_S=10.0`、轮询上限 200ms），输出 pump 退避在 `jobs/pump.py`。它们由模块常量管理，不是本地配额。
+- 模块内常量（`harness/jobs`、`harness/subagent`）：`DEFAULT_RETAIN_BYTES=256 KiB`、`DEFAULT_SETTLED_RETAIN_BYTES=16 KiB`、`DEFAULT_INLINE_OUTPUT_BYTES=2048`（任务输出源 `JobOutputSource.wait` 必填通知端口，Pump 不固定轮询）、`CONTEXT_SUMMARY_MAX_CHARS=120`；`SETTLE_WAIT_SECONDS=5.0`；`DIAGNOSTIC_MAX_BYTES=4096` 定义在 `harness/standards.py`（`subagent/runtime.py` 引用）；子代理控制工具超时：delegate 30s、control 15s、wait 默认 10s–3600s（默认 30s，工具超时 3605s），`WAIT_MIN_MS=10000`、`WAIT_MAX_MS=3600000`、`WAIT_DEFAULT_MS=30000`；job 工具等待/输出/控制超时与轮询上限在 `jobs/controls.py`（`WAIT_DEFAULT_MS=30000`、`WAIT_CAP_MS=600000`、`JOB_OUTPUT_TIMEOUT_S=605.0`、`JOB_CONTROL_TIMEOUT_S=10.0`、轮询上限 200ms），输出 pump 退避在 `jobs/pump.py`。它们由模块常量管理，不是本地配额。
 - 子代理：`origin="subagent"` 不进主列表；只读记录经父会话 `/subagents/{child_id}`；`subagent` 工具支持 `spawn`/`fork`、`description`/`prompt`/`name?`/`model?`/`reasoning_effort?`/`agent_preset?`，v3 descriptor 可恢复继续；父取消/删除/关闭取消子代理树并清理监听；父快照 `resultText` 仅预览 `SUBAGENT_RESULT_PREVIEW_CHARS=400`（完整结果查详情）。
 - 书友 session policy：metadata `bookId` 校验见 [novel.md](novel.md)；书友会话始终过滤 `subagent/send_message/list_agents/interrupt_agent/wait_agent/job_output/job_list/job_kill`（通用 harness 保留 subagent 能力但不接入书友 Agent）。
 
@@ -161,60 +161,50 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 
 ## 12. 记忆域标准（`novel_app/memory/constants.py`、`novel_app/memory_admin/constants.py`、`docs/memory-coding-spec.md`、`docs/memory-architecture-v3.md`、`docs/memory-admin-architecture.md`）
 
-记忆系统（Spec v2 基础：第二层 wiki + 第三层 RAG；V3 增补：可检索、可溯源的长期记忆与复习/可逆休眠；记忆管理员：独立于书友对话的 AI Agent 系统，记忆管理 v1 / Schema v3）运行时数字集中登记在 `src/bookfriend/novel_app/memory/constants.py`（基础/V3，72 个）与 `src/bookfriend/novel_app/memory_admin/constants.py`（管理员 13 个公开常量；其中与会话/工具/底座校验共享的 9 个常量规范定义在纯 stdlib 叶子 `src/bookfriend/novel_app/shared_contracts.py`，由 `memory_admin/constants.py` 与 `policy.py` 重导出，`memory_admin` 仅在 `constants.py` 保留 4 个专属常量），业务代码内禁止散落未登记魔数；本表与 [memory-coding-spec.md](memory-coding-spec.md) §4.2、[memory-architecture-v3.md](memory-architecture-v3.md)、[memory-admin-architecture.md](memory-admin-architecture.md) §4 同步维护。存储介质为独立 PostgreSQL 库 `bookfriend_memory`（PG 集成测试用 `bookfriend_memory_test`，绝不连接本机其他项目库）+ pgvector `0.8.2`，Schema v3 共七张 `memory_*` 表（`memory_meta`、`memory_conversations` 含 `embedding vector(1792)`、`memory_wiki_pages` 含 wiki 向量/重要度/访问统计、`memory_wiki_revisions` actor 允许 `memory_admin`、`memory_wiki_evidence`、`memory_ingest_cursors`、`memory_batches_state`；`v1→v2→v3` / `v2→v3` 事务内幂等迁移保留旧数据，版本不支持 fail-fast）。唯一经用户批准的运行时依赖例外为 `psycopg[binary]`、`onnxruntime`、`tokenizers`、`jieba`、`rank_bm25`，仅限 `src/bookfriend/novel_app/memory/` 直接导入（`memory_admin` 只调用记忆域门面，不直接导入这 5 个包）；`harness/` 保持纯 stdlib。记忆只索引读者与书友的历史对话原话，不索引小说原文/canon；记忆管理员对话走 JSONL 会话存储、不写入 `memory_conversations`、不被 B 摄入、不进入 `search_conversation`；检索无匹配返回空结果，存储/模型故障必须显式报 `MEMORY_UNAVAILABLE`（不得伪装成“没说过”）。
+记忆系统（SQLite Schema v8：第二层 wiki + 独立记忆点 + 用户画像 + 书本提示词 + 事件驱动抽取任务 + 结构化翻阅回忆，无 FTS5/jieba/向量；V3 证据链与复习/可逆休眠；记忆管理员：独立于书友对话的 AI Agent 系统，记忆管理 v1）运行时数字集中登记在 `src/bookfriend/novel_app/memory/constants.py` 与 `src/bookfriend/novel_app/memory_admin/constants.py`（管理员 13 个公开常量；其中与会话/工具/底座校验共享的 9 个常量规范定义在纯 stdlib 叶子 `src/bookfriend/novel_app/shared_contracts.py`，由 `memory_admin/constants.py` 与 `policy.py` 重导出，`memory_admin` 仅在 `constants.py` 保留 4 个专属常量），业务代码内禁止散落未登记魔数；本表与 [memory-sqlite-migration.md](memory-sqlite-migration.md)、[memory-coding-spec.md](memory-coding-spec.md) §4.2、[memory-architecture-v3.md](memory-architecture-v3.md)、[memory-admin-architecture.md](memory-admin-architecture.md) §4 同步维护。存储介质为单文件 SQLite `<data_dir>/memory.sqlite3`（`BOOKFRIEND_MEMORY_DB_PATH` 可覆盖），`schema_version=8`，共 17 张 `memory_*` 业务表（v7 的 14 张 + `memory_points`、`memory_point_revisions`、`memory_point_evidence`；`memory_extract_jobs` 含结果列），无 FTS5 虚表（v6 删除；jieba 依赖已移除）；未知 schema 版本 fail-fast；`harness/` 保持纯 stdlib。记忆只索引读者与书友的历史对话原话，不索引小说原文/canon；记忆管理员对话走 JSONL 会话存储、不写入 `memory_conversations`、不被 B 摄入、不进入 `search_conversation`；检索无匹配返回空结果，存储故障必须显式报 `MEMORY_UNAVAILABLE`（不得伪装成“没说过”）。
 
 | 常量名 | 值 | 说明 |
 |---|---|---|
-| `MEMORY_SCHEMA_VERSION` | `3` | PG `memory_meta` 中 `schema_version` 值（v3 = 记忆管理员增补：修订 actor 扩 `memory_admin`） |
-| `MEMORY_DEFAULT_PG_HOST` | `"127.0.0.1"` | 环境变量未配时的默认 PG host |
-| `MEMORY_DEFAULT_PG_PORT` | `5432` | 默认 PG 端口 |
-| `MEMORY_DEFAULT_PG_DB` | `"bookfriend_memory"` | 默认数据库名 |
-| `MEMORY_DEFAULT_PG_USER` | `"postgres"` | 默认 PG 用户 |
-| `MEMORY_PG_CONNECT_TIMEOUT_S` | `5` | `psycopg.connect` 连接超时秒数（int） |
-| `MEMORY_PG_STATEMENT_TIMEOUT_MS` | `15000` | PG 连接 `options` 中 `-c statement_timeout=15000` |
+| `MEMORY_SCHEMA_VERSION` | `8` | SQLite `memory_meta.schema_version` 期望值（Schema v8：独立记忆点三表 + 任务结果列） |
+| `SQLITE_BUSY_TIMEOUT_MS` | `5000` | SQLite 连接 `busy_timeout`（毫秒） |
 | `MEMORY_DEFAULT_TURN_THRESHOLD` | `10` | 未处理闭合回合达 10 触发 B（env 可覆盖） |
 | `MEMORY_DEFAULT_ENABLED` | `True` | 默认开启记忆 feature（env `BOOKFRIEND_MEMORY_ENABLED` 可覆盖） |
-| `B_BATCH_MAX_MESSAGES` | `80` | 单批送入 B 的最大消息条数（含一并翻 1 的 progress 条） |
+| `B_BATCH_MAX_MESSAGES` | `80` | 单批送入 B 的最大消息条数 |
 | `B_BATCH_USER_PROMPT_MAX_CHARS` | `48000` | 组批后 `<dialogue_batch>` 内对话文本总字符硬上限 |
-| `B_SINGLE_MESSAGE_PROMPT_CHARS` | `6000` | 单条对话送入 B prompt 时的展示字符上限（入库原文不截断） |
+| `B_SINGLE_MESSAGE_PROMPT_CHARS` | `6000` | 单条对话送入 B prompt 的展示字符上限（入库原文不截断） |
 | `B_RETIRE_REASON_MAX_CHARS` | `300` | `retire` 操作 `reason` 最大字符数 |
-| `B_MIN_CANDIDATE_FILL` | `3` | 候选页关键词零/少命中时的最小保底补足页数 |
-| `MEMORY_INGEST_INTERVAL_S` | `5.0` | 后台自动从 JSONL 增量对账的时间间隔秒数（float） |
-| `SAVE_MEMORY_AUTO_TITLE_CHARS` | `24` | `save_memory` 未传 `title` 时自动截取 `content` 前多少字符作标题 |
-| `B_MAX_CANDIDATE_PAGES` | `12` | 预筛候选 wiki 页最大数量 |
-| `B_CANDIDATE_FULL_MAX_CHARS` | `24000` | `<candidate_pages_full>` 中候选页正文总字符硬上限 |
+| `B_MIN_CANDIDATE_FILL` | `3` | 历史常量（候选页改由模型基于结构化目录选择，不再用于语义预筛） |
+| `SAVE_MEMORY_AUTO_TITLE_CHARS` | `24` | `save_memory` 未传 `title` 时取 `content` 前多少字符作标题 |
+| `B_MAX_CANDIDATE_PAGES` | `12` | 历史上限（T2-2 候选页由模型选择，最多可选 `B_MAX_SELECTED_CANDIDATE_PAGES=12` 页） |
+| `B_CANDIDATE_FULL_MAX_CHARS` | `24000` | 候选页正文总字符硬上限 |
 | `B_SUMMARY_MAX_CHARS` | `120` | wiki `summary` 最大字符数 |
-| `B_BODY_MAX_CHARS` | `6000` | wiki `body_markdown` 最大字符数 |
+| `B_BODY_MAX_CHARS` | `6000` | wiki `body_markdown` 最大字符数（含 `save_memory` content 上限） |
 | `B_TITLE_MAX_CHARS` | `40` | wiki `title` 最大字符数 |
-| `B_LLM_MAX_TOKENS` | `32768` | B 调用 `GenerateOptions.max_tokens`（覆盖推理模型 reasoning + JSON 正文） |
-| `B_LLM_TIMEOUT_BUDGET_S` | `120.0` | B 单次 LLM 调用总时间预算秒数（float） |
+| `B_LLM_MAX_TOKENS` | `32768` | B 调用 `GenerateOptions.max_tokens` |
+| `B_LLM_TIMEOUT_BUDGET_S` | `120.0` | B 单次 LLM 调用总时间预算秒数 |
 | `B_MAX_ATTEMPTS_PER_RUN` | `2` | 单批次在一次执行周期内的最大尝试次数 |
-| `B_FAILURE_COOLDOWN_S` | `300.0` | 同一批次达到最大尝试仍失败后的冷却期秒数 |
+| `B_FAILURE_COOLDOWN_S` | `300.0` | 达到最大尝试仍失败后的冷却期秒数 |
 | `B_REQUEST_TIMEOUT_S` | `60.0` | `GenerateOptions.request_timeout_s` |
 | `B_STREAM_IDLE_TIMEOUT_S` | `30.0` | `GenerateOptions.stream_idle_timeout_s` |
-| `MEMORY_PROMPT_VERSION` | `"memory-b-v0.2"` | B 提示词版本标识（V3 增加证据与重要度字段） |
+| `MEMORY_PROMPT_VERSION` | `"memory-b-v0.6"` | B 提示词版本标识（含独立记忆点输出；反哺去时间门槛、原因必填） |
+| `MEMORY_POINT_CONTENT_MAX_CHARS` | `600` | 单条记忆点 content 最大字符数（B 输出与管理员修改共用） |
+| `B_POINT_UPDATES_MAX` | `20` | 单次抽取 `memory_points` 最多条数 |
+| `B_POINT_CATALOG_MAX_POINTS` | `200` | 送入 B 的现有记忆点目录最大条数 |
+| `B_POINT_CATALOG_MAX_CHARS` | `12000` | 现有记忆点目录最大字符数 |
+| `POINT_INJECT_MAX_ITEMS` | `20` | 上下文注入活跃记忆点最大条数 |
+| `POINT_INJECT_MAX_CHARS` | `3000` | 上下文注入记忆点最大字符数 |
+| `RECALL_POINT_LIMIT_DEFAULT` | `10` | `search_memory_points` 默认每页条数 |
+| `RECALL_POINT_LIMIT_MAX` | `20` | `search_memory_points` limit 上限 |
+| `RECALL_POINT_EVIDENCE_MAX` | `3` | 翻阅结果每条记忆点附带的当前版本证据原话上限 |
 | `WIKI_INDEX_MAX_USER_ITEMS` | `20` | 目录中 `user` 组最大条数 |
 | `WIKI_INDEX_MAX_BOOK_ITEMS` | `30` | 目录中 `book` 组最大条数 |
-| `WIKI_INDEX_MAX_CHARS` | `6000` | 目录快照最大总字符数（超限截尾部条目并加省略说明） |
-| `EMBEDDING_DIM` | `1792` | `ritrieve-zh-v1-onnx-int8` 实测输出维度，DDL `vector(1792)` 一致 |
-| `EMBEDDING_MAX_TOKENS` | `512` | 向量输入 token 截断长度 |
-| `EMBEDDING_BATCH_SIZE` | `16` | 单次批量算向量的行数上限 |
-| `EMBEDDING_POLL_INTERVAL_S` | `2.0` | worker 检查待算向量行的空闲轮询间隔秒数 |
-| `RERANK_MAX_TOKENS` | `512` | 重排 pair 编码最大 token 数 |
-| `RERANK_BATCH_SIZE` | `16` | 单次重排 `session.run` 的最大 pair 数 |
-| `RAG_VECTOR_TOP_K` | `20` | 向量通道召回 Top K |
-| `RAG_BM25_TOP_K` | `20` | BM25 通道召回 Top K |
-| `RAG_BM25_MIN_SCORE` | `0.0` | BM25 分数必须 `> 0.0` 才进入召回 |
-| `RAG_RRF_K` | `60` | RRF 常数 k（`1 / (k + rank)`） |
-| `RAG_RERANK_TOP_N` | `30` | 进入重排的候选条数上限 |
-| `RAG_FINAL_LIMIT_DEFAULT` | `5` | `search_conversation` 默认返回条数 |
-| `RAG_FINAL_LIMIT_MAX` | `10` | `search_conversation` 入参 `limit` 上限 |
-| `RAG_ITEM_MAX_CHARS` | `1200` | 单条返回片段最大字符数 |
-| `RAG_TOOL_TIMEOUT_S` | `30.0` | `search_conversation` 工具 `timeout_s` |
-| `MEMORY_HTTP_LIST_DEFAULT_LIMIT` | `50` | HTTP 列表接口默认分页条数 |
-| `MEMORY_HTTP_LIST_MAX_LIMIT` | `200` | HTTP 列表接口最大分页条数 |
-| `EMBEDDING_MODEL_DIR_DEFAULT` | `r"D:\Models\onnx-int8\ritrieve-zh-v1-onnx-int8"` | 默认向量模型目录（`BOOKFRIEND_MEMORY_EMBEDDING_MODEL_DIR` 可覆盖） |
-| `RERANK_MODEL_DIR_DEFAULT` | `r"D:\Models\onnx-int8\bge-reranker-v2-m3-onnx-int8"` | 默认重排模型目录（`BOOKFRIEND_MEMORY_RERANK_MODEL_DIR` 可覆盖） |
+| `WIKI_INDEX_MAX_CHARS` | `6000` | 目录快照最大总字符数 |
+| `RECALL_CONVERSATION_LIMIT_DEFAULT` | `10` | `search_conversation` 默认每页条数 |
+| `RECALL_CONVERSATION_LIMIT_MAX` | `20` | `search_conversation` limit 上限 |
+| `RECALL_WIKI_LIMIT_DEFAULT` | `10` | `search_wiki` 默认每页条数 |
+| `RECALL_WIKI_LIMIT_MAX` | `20` | `search_wiki` limit 上限 |
+| `RECALL_ITEM_MAX_CHARS` | `1200` | 对话翻阅单条返回片段最大字符数 |
+| `RECALL_TOOL_TIMEOUT_S` | `30.0` | 记忆翻阅工具 timeout_s |
 | `MEMORY_EVIDENCE_QUOTE_MAX_CHARS` | `200` | 证据原话快照最大字符数 |
 | `WIKI_IMPORTANCE_MIN` | `1` | wiki 页重要度下界 |
 | `WIKI_IMPORTANCE_MAX` | `5` | wiki 页重要度上界 |
@@ -229,14 +219,8 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 | `MEMORY_REVIEW_EXPLICIT_STRENGTH` | `1.0` | explicit 页固定强度（永不休眠） |
 | `MEMORY_REVIEW_INTERVAL_S` | `3600.0` | 后台 worker 周期复习间隔秒数 |
 | `MEMORY_REVIEW_MAX_PAGES_PER_RUN` | `200` | 单次复习扫描页数上限 |
-| `WIKI_RAG_VECTOR_TOP_K` | `12` | wiki 向量通道 Top K |
-| `WIKI_RAG_BM25_TOP_K` | `12` | wiki BM25 通道 Top K |
-| `WIKI_RAG_RRF_K` | `60` | wiki RRF 常数 k |
-| `WIKI_RAG_RERANK_TOP_N` | `20` | 进入重排的 wiki 候选上限 |
-| `WIKI_RAG_FINAL_LIMIT_DEFAULT` | `5` | `search_wiki` 默认返回条数 |
-| `WIKI_RAG_FINAL_LIMIT_MAX` | `10` | `search_wiki` limit 上限 |
-| `WIKI_RAG_SNIPPET_MAX_CHARS` | `300` | wiki 搜索片段最大字符数 |
-| `WIKI_RAG_TOOL_TIMEOUT_S` | `30.0` | `search_wiki` 工具 timeout_s |
+| `MEMORY_HTTP_LIST_DEFAULT_LIMIT` | `50` | HTTP 列表接口默认分页条数 |
+| `MEMORY_HTTP_LIST_MAX_LIMIT` | `200` | HTTP 列表接口最大分页条数 |
 
 **记忆管理员常量（`memory_admin/constants.py`，13 个）**：
 
@@ -253,10 +237,10 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 | `ADMIN_QUERY_MAX_CHARS` | `100` | `list_memory_pages.query` 最大字符数 |
 | `ADMIN_MERGE_MAX_PAGES` | `8` | `merge_memory_pages` 单次最多合并页数 |
 | `ADMIN_TOOL_TIMEOUT_S` | `30.0` | 管理员工具超时秒数 |
-| `ADMIN_ONLY_TOOL_NAMES` | `7` 元组 | 仅管理员会话可见的专属工具名（见架构文档 §2.2） |
-| `MEMORY_ADMIN_TOOL_NAMES` | `9` 元组 | 管理员会话白名单（7 专属 + 共享只读 `search_conversation`/`search_wiki`） |
+| `ADMIN_ONLY_TOOL_NAMES` | `13` 元组 | 仅管理员会话可见的专属工具名（wiki 页 7 + 记忆点 6） |
+| `MEMORY_ADMIN_TOOL_NAMES` | `15` 元组 | 管理员会话白名单（13 专属 + 共享只读 `search_conversation`/`search_wiki`） |
 
-环境变量统一前缀 `BOOKFRIEND_MEMORY_`（`ENABLED`、`PG_HOST`、`PG_PORT`、`PG_DB`、`PG_USER`、`PG_PASSWORD`、`TURN_THRESHOLD`、`EMBEDDING_MODEL_DIR`、`RERANK_MODEL_DIR`）；密码只存本地 `.env`，不写入源码默认值、文档示例真实值或日志。HTTP 错误码由 `local/errors.py::ERROR_CATALOG` 登记（`tests/test_local_errors_parity.py` 字面量同步）：
+环境变量统一前缀 `BOOKFRIEND_MEMORY_`（`ENABLED`、`TURN_THRESHOLD`、`DB_PATH`）；不存在 PostgreSQL/向量模型环境变量。HTTP 错误码由 `local/errors.py::ERROR_CATALOG` 登记（`tests/test_local_errors_parity.py` 字面量同步）：
 
 | code | http_status | retryable | 触发场景 |
 |---|---|---|---|
@@ -266,4 +250,4 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 | `MEMORY_INVALID_INPUT` | `400` | `false` | HTTP 参数越界/非法枚举/空 query |
 | `MEMORY_CONFIG_INVALID` | `500` | `false` | HTTP 查询到配置异常或管理端重配异常（启动期配置错误直接抛异常阻止启动） |
 
-工具层 `ToolRuntimeError` 使用独立字符串 code（`INVALID_ARGS`、`MEMORY_CONFLICT`、`MEMORY_PAGE_NOT_FOUND`、`MEMORY_UNAVAILABLE`），由工具框架渲染为工具错误结果。记忆实现契约与任务包白名单见 [memory-coding-spec.md](memory-coding-spec.md) 与 [memory-development-plan.md](memory-development-plan.md)。
+工具层 `ToolRuntimeError` 使用独立字符串 code（`INVALID_ARGS`、`MEMORY_CONFLICT`、`MEMORY_PAGE_NOT_FOUND`、`MEMORY_POINT_NOT_FOUND`、`MEMORY_UNAVAILABLE`），由工具框架渲染为工具错误结果。记忆实现契约与任务包白名单见 [memory-coding-spec.md](memory-coding-spec.md) 与 [memory-development-plan.md](memory-development-plan.md)。

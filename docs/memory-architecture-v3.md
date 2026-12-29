@@ -1,5 +1,7 @@
 # 书友记忆系统 V3 架构增补：可检索、可溯源、可复习的长期记忆
 
+> **迁移提示（2026-12-29）**：本文件成文于 PostgreSQL + pgvector + 本地 ONNX 混合检索时期；现行实现已迁移为 **SQLite 单文件 + FTS5 关键词检索（Schema v4，无 PostgreSQL/pgvector/ONNX 依赖）**。存储、检索、依赖、环境变量与接口字段相关条款以 [memory-sqlite-migration.md](memory-sqlite-migration.md) 与当前代码为准；V3 业务语义（证据链、双作用域、explicit 保护、复习/休眠、管理员 7 写操作与审批）保持。
+
 > - 地位：`docs/memory-coding-spec.md`（Spec v2：第二层 wiki + 第三层对话 RAG）之上的**新增架构契约**；V3 不改写 Spec v2 的存储/对账/双作用域/explicit 保护/对话混合检索主体，只扩展长期记忆（wiki）层。两者冲突处以本文件为准。
 > - 背景：围绕《射雕英雄传》完成 25 轮连续真实讨论后，根据对谈暴露的结构性空白设计并实现“可检索、可溯源、可复习的长期记忆”增补；验证结果见 `docs/verification.md` 与 [DEC-023](project/decisions.json)。
 > - 25 轮观察到的结构性空白（不是修 bug）：
@@ -7,7 +9,7 @@
 >   2. **记忆没有来源证据链**：`memory_wiki_revisions` 只存版本快照（HTTP 也只暴露版本元信息），B 抽取出的判断无法追溯到读者哪句原话；页面上「读者立场」与书友推断的边界只能靠正文自觉，没有可审计的原话证据。
 >   3. **记忆没有重要度与复习/休眠生命周期**：所有页等权、只按 `updated_at_ms` 排序，无访问强化、无长期未复习的软休眠与按需唤醒；记忆只增不减地占据目录与候选页预算。
 > - 反降级红线：三项能力全部为显式、可观测、可回滚的架构状态变更；任何错误（模型/存储/嵌入/校验）必须显式抛错或写状态字段，不得静默跳过伪装成功；`explicit` 页在证据写入/检索/复习中永不被自动修改或休眠；第三层全量对话检索与原文检索永远不受 wiki 复习/休眠影响。
-> - **现行契约补记（2026-12-28 后，记忆管理员 v1 / Schema v3）**：随后落地的独立记忆管理员 Agent 系统将 Schema 升至 v3（仅扩 `memory_wiki_revisions.actor` 允许 `memory_admin`，`v1→v3`/`v2→v3` 事务迁移）并新增 `novel_app/memory_admin/` 与 9 工具白名单，详见 [memory-admin-architecture.md](memory-admin-architecture.md)。本文件 §2 的“Schema v2 / `MEMORY_SCHEMA_VERSION = 2`”、迁移与验收锚点保留 V3 当时的契约语境；**现行 `MEMORY_SCHEMA_VERSION=3`，冲突处以记忆管理员契约为准**，相关测试字面量已同步为 v3（另见 [verification.md](verification.md) §0）。
+> - **现行契约补记（2026-12-28 后，记忆管理员 v1 / Schema v3）**：随后落地的独立记忆管理员 Agent 系统将 Schema 升至 v3（仅扩 `memory_wiki_revisions.actor` 允许 `memory_admin`，`v1→v3`/`v2→v3` 事务迁移）并新增 `novel_app/memory_admin/` 与 9 工具白名单，详见 [memory-admin-architecture.md](memory-admin-architecture.md)。本文件 §2 的“Schema v2 / `MEMORY_SCHEMA_VERSION = 2`”、迁移与验收锚点保留 V3 当时的契约语境；**现行 `MEMORY_SCHEMA_VERSION=8`（独立记忆点 + 反哺去时间门槛）、管理员白名单 15 工具（13 专属 + 2 共享只读），冲突处以 [memory-system-design.md](memory-system-design.md) / [memory-admin-architecture.md](memory-admin-architecture.md) 与当前代码为准**（另见 [verification.md](verification.md) §0）。
 
 ---
 

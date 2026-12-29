@@ -24,12 +24,47 @@ from .runtime_support import (
 )
 from .session_index import SessionIndexEntry, file_signature
 
+from .errors import LocalError, LocalValidationError
+
 log = logging.getLogger(__name__)
 
 
 class RuntimeIndexMixin:
     def _session_index_path(self, session_id: str) -> Path:
         return self._session_index.path(session_id)
+
+    def _stored_title(self, header: SessionHeader) -> str:
+        max_chars = self.settings.title_max_chars
+        override = self._session_titles.get(header.id)
+        if isinstance(override, str) and override.strip():
+            return normalise_title(override, max_chars)
+        return normalise_title(header.metadata.get("title") or "", max_chars)
+
+    def rename_session(self, session_id: str, title: str) -> dict[str, Any]:
+        if not isinstance(title, str):
+            raise LocalValidationError("title must be a string")
+        cleaned = " ".join(title.split())
+        if not cleaned:
+            raise LocalValidationError("title must not be empty")
+        max_chars = self.settings.title_max_chars
+        if len(cleaned) > max_chars:
+            raise LocalValidationError(
+                f"title must be at most {max_chars} characters"
+            )
+        self._require_header(session_id)
+        try:
+            self._session_titles.set(session_id, cleaned)
+        except OSError as exc:
+            raise LocalError(
+                "failed to persist session title", code="SESSION_RENAME_FAILED"
+            ) from exc
+        with self._lock:
+            self._data_version += 1
+            self._list_cache_version = -1
+        slot = self._registry.loaded(session_id)
+        if slot is not None:
+            self._write_session_index(slot.handle.session)
+        return self.get_session(session_id)
 
     def _summarize_session_events(
         self,
@@ -38,9 +73,7 @@ class RuntimeIndexMixin:
         events: Sequence[Any],
     ) -> tuple[str, bool, int, int]:
         max_chars = self.settings.title_max_chars
-        title = normalise_title(
-            header.metadata.get("title") or "", max_chars
-        )
+        title = self._stored_title(header)
         if not title:
             title = (
                 title_from_events(events, max_chars=max_chars) or "New chat"
@@ -99,8 +132,12 @@ class RuntimeIndexMixin:
             return None
         indexed = self._session_index.read(session_id, signature)
         if indexed is not None:
+            title = indexed.title
+            override = self._session_titles.get(session_id)
+            if isinstance(override, str) and override.strip():
+                title = normalise_title(override, self.settings.title_max_chars)
             return (
-                indexed.title,
+                title,
                 indexed.needs_resume,
                 indexed.event_count,
                 indexed.updated_at,

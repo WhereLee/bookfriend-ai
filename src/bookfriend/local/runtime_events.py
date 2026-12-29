@@ -154,8 +154,8 @@ class RuntimeEventsMixin:
         if previous is not None:
             try:
                 previous[1]()
-            except Exception:
-                pass
+            except Exception as exc:
+                log.warning("child listener disposer failed: %s", type(exc).__name__, exc_info=True)
         self._publish(
             parent_id,
             {
@@ -172,8 +172,8 @@ class RuntimeEventsMixin:
         if entry is not None:
             try:
                 entry[1]()
-            except Exception:
-                pass
+            except Exception as exc:
+                log.warning("child listener disposer failed: %s", type(exc).__name__, exc_info=True)
 
     def _release_child_listeners(self, *, parent_id: str | None = None) -> None:
         with self._lock:
@@ -191,8 +191,8 @@ class RuntimeEventsMixin:
         for _parent, remover in entries:
             try:
                 remover()
-            except Exception:
-                pass
+            except Exception as exc:
+                log.warning("child listener disposer failed: %s", type(exc).__name__, exc_info=True)
 
     def _on_child_events(
         self,

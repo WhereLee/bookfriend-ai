@@ -322,6 +322,14 @@ class _Activation:
     tool_cancel_remover: Callable[[], None] | None = None
     suppress_notify: bool = False
     stop_requested: bool = False
+    waiters: list[threading.Event] = field(default_factory=list)
+
+    def add_waiter(self, waiter: threading.Event) -> None:
+        with self.lock:
+            if self.event.is_set():
+                waiter.set()
+            else:
+                self.waiters.append(waiter)
 
     @property
     def run_info(self) -> SubagentRunInfo:
@@ -975,83 +983,133 @@ class SubagentRuntime:
             )
             with self._lock:
                 self._resident[child_id] = act
-            task = _agent_message(parent.id, self._agent_name(parent), spec.prompt)
-            if spec.delivery == "parent":
-                task["content"].append({"type": "text", "text": _TASK_GUIDANCE})
-            with lock:
-                agent.followup(task)
-                parent.session.append(
-                    "subagent/catalog",
-                    subagent_catalog_data(
-                        version=CATALOG_VERSION,
-                        child_id=child_id,
-                        child_created_at=header.created_at,
-                        mode="continuable",
-                        label=spec.label,
-                        name=name,
-                    ),
-                )
-                parent.session.flush()
-                act.accepted = True
-            act.watcher = threading.Thread(
-                target=self._watch,
-                args=(act,),
-                name=f"subagent-watch-{child_id}",
-                daemon=True,
+            task_id = self._deliver_materialized_task(
+                act,
+                agent,
+                parent,
+                spec,
+                child_id=child_id,
+                name=name,
+                created_at=header.created_at,
+                lock=lock,
             )
-            act.watcher.start()
-            parent_token = _parent_turn_token(parent)
-            if parent_token is not None:
-                act.parent_cancel_remover = parent_token.add_callback(
-                    lambda: self._cancel_for_parent(act)
-                )
-            if spec.delivery == "caller":
-                tool_context = current_tool_context()
-                tool_cancel = getattr(tool_context, "cancel", None)
-                if (
-                    tool_cancel is not None
-                    and tool_cancel is not parent_token
-                    and callable(getattr(tool_cancel, "add_callback", None))
-                ):
-                    act.tool_cancel_remover = tool_cancel.add_callback(
-                        lambda: self._cancel_for_parent(act)
-                    )
-            return act, task["id"]
+            return act, task_id
         except BaseException as error:
-            if act is not None:
-                with self._lock:
-                    self._resident.pop(child_id, None)
-            if agent is not None:
-                try:
-                    agent.dispose()
-                except Exception:
-                    pass
-                self.unregister(agent)
-            try:
-                if act is not None or agent is not None:
-                    handle.session.append(
-                        "subagent/end",
-                        subagent_run_data(
-                            run_id=run_id or uuid.uuid4().hex,
-                            provider=spec.provider,
-                            parent_session_id=ancestors[-1],
-                            child_id=child_id,
-                            local=True,
-                            stop_reason="error",
-                            diagnostic=_diagnostic_of(None, error)
-                            or "activation failed before acceptance",
-                        ),
-                    )
-                    handle.session.flush()
-            except Exception:
-                pass
-            try:
-                handle.close()
-            except Exception:
-                pass
-            self._announce_session_end(child_id)
+            self._rollback_materialize(
+                error,
+                spec=spec,
+                ancestors=ancestors,
+                handle=handle,
+                agent=agent,
+                act=act,
+                run_id=run_id,
+                child_id=child_id,
+            )
             raise
 
+    def _deliver_materialized_task(
+        self,
+        act: _Activation,
+        agent: Agent,
+        parent: Agent,
+        spec: SubagentActivationSpec,
+        *,
+        child_id: str,
+        name: str,
+        created_at: int,
+        lock: threading.RLock,
+    ) -> str:
+        task = _agent_message(parent.id, self._agent_name(parent), spec.prompt)
+        if spec.delivery == "parent":
+            task["content"].append({"type": "text", "text": _TASK_GUIDANCE})
+        with lock:
+            agent.followup(task)
+            parent.session.append(
+                "subagent/catalog",
+                subagent_catalog_data(
+                    version=CATALOG_VERSION,
+                    child_id=child_id,
+                    child_created_at=created_at,
+                    mode="continuable",
+                    label=spec.label,
+                    name=name,
+                ),
+            )
+            parent.session.flush()
+            act.accepted = True
+        act.watcher = threading.Thread(
+            target=self._watch,
+            args=(act,),
+            name=f"subagent-watch-{child_id}",
+            daemon=True,
+        )
+        act.watcher.start()
+        parent_token = _parent_turn_token(parent)
+        if parent_token is not None:
+            act.parent_cancel_remover = parent_token.add_callback(
+                lambda: self._cancel_for_parent(act)
+            )
+        if spec.delivery == "caller":
+            tool_context = current_tool_context()
+            tool_cancel = getattr(tool_context, "cancel", None)
+            if (
+                tool_cancel is not None
+                and tool_cancel is not parent_token
+                and callable(getattr(tool_cancel, "add_callback", None))
+            ):
+                act.tool_cancel_remover = tool_cancel.add_callback(
+                    lambda: self._cancel_for_parent(act)
+                )
+        return task["id"]
+
+    def _rollback_materialize(
+        self,
+        error: BaseException,
+        *,
+        spec: SubagentActivationSpec,
+        ancestors: Any,
+        handle: Any,
+        agent: Agent | None,
+        act: _Activation | None,
+        run_id: str | None,
+        child_id: str,
+    ) -> None:
+        if act is not None:
+            with self._lock:
+                self._resident.pop(child_id, None)
+        if agent is not None:
+            try:
+                agent.dispose()
+            except Exception as exc:
+                _log.warning("subagent activation rollback dispose failed: %s", type(exc).__name__, exc_info=True)
+            self.unregister(agent)
+        try:
+            if act is not None or agent is not None:
+                handle.session.append(
+                    "subagent/end",
+                    subagent_run_data(
+                        run_id=run_id or uuid.uuid4().hex,
+                        provider=spec.provider,
+                        parent_session_id=ancestors[-1],
+                        child_id=child_id,
+                        local=True,
+                        stop_reason="error",
+                        diagnostic=_diagnostic_of(None, error)
+                        or "activation failed before acceptance",
+                    ),
+                )
+                handle.session.flush()
+        except Exception as exc:
+            _log.warning(
+                "subagent activation failure record append failed: %s",
+                type(exc).__name__,
+                exc_info=True,
+            )
+        try:
+            handle.close()
+        except Exception as exc:
+            _log.warning("subagent activation handle close failed: %s", type(exc).__name__, exc_info=True)
+        self._announce_session_end(child_id)
 
     def _watch(self, act: _Activation) -> None:
         try:
@@ -1162,21 +1220,21 @@ class SubagentRuntime:
             if remover is not None:
                 try:
                     remover()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _log.warning("subagent parent cancel remover failed: %s", type(exc).__name__, exc_info=True)
             tool_remover = act.tool_cancel_remover
             act.tool_cancel_remover = None
             if tool_remover is not None:
                 try:
                     tool_remover()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _log.warning("subagent tool cancel remover failed: %s", type(exc).__name__, exc_info=True)
             act.release_slot()
             act.release_name()
             try:
                 act.agent.dispose()
-            except Exception:
-                pass
+            except Exception as exc:
+                _log.warning("subagent dispose failed: %s", type(exc).__name__, exc_info=True)
             self.unregister(act.agent)
             self._notify(act, terminal)
             try:
@@ -1192,19 +1250,28 @@ class SubagentRuntime:
                 )
                 act.session_handle.session.append("subagent/end", record)
                 act.session_handle.session.flush()
-            except Exception:
-                pass
+            except Exception as exc:
+                _log.warning(
+                    "subagent end record append failed: %s",
+                    type(exc).__name__,
+                    exc_info=True,
+                )
             try:
                 act.session_handle.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                _log.warning("subagent session handle close failed: %s", type(exc).__name__, exc_info=True)
         finally:
             with self._lock:
                 if self._settling.get(act.child_id) is settling_event:
                     del self._settling[act.child_id]
             settling_event.set()
             self._announce_session_end(act.child_id)
-            act.event.set()
+            with act.lock:
+                waiters = list(act.waiters)
+                act.waiters.clear()
+                act.event.set()
+            for waiter in waiters:
+                waiter.set()
 
     def _notify(self, act: _Activation, terminal: SubagentResult) -> None:
         if not act.accepted or act.delivery != "parent" or act.parent is None:
@@ -1265,14 +1332,19 @@ class SubagentRuntime:
         else:
             wake = threading.Event()
             remove = cancel.add_callback(wake.set)
+            act.add_waiter(wake)
             deadline = None if timeout is None else time.monotonic() + timeout
             try:
                 while not act.event.is_set():
                     if bool(getattr(cancel, "cancelled", False)):
                         break
-                    if deadline is not None and time.monotonic() >= deadline:
-                        raise TimeoutError("subagent result is not settled")
-                    wake.wait(0.05)
+                    if deadline is not None:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise TimeoutError("subagent result is not settled")
+                        wake.wait(remaining)
+                    else:
+                        wake.wait()
                     wake.clear()
             finally:
                 remove()
@@ -1360,12 +1432,12 @@ class SubagentRuntime:
         if not already:
             try:
                 act.agent.cancel(AgentCancelCause("parent"))
-            except Exception:
-                pass
+            except Exception as exc:
+                _log.warning("subagent parent cancel failed: %s", type(exc).__name__, exc_info=True)
             try:
                 act.agent.when_idle()
-            except Exception:
-                pass
+            except Exception as exc:
+                _log.warning("subagent wait idle failed: %s", type(exc).__name__, exc_info=True)
             self._settle(act)
         self._await(act, None)
 
@@ -1570,48 +1642,9 @@ class SubagentRuntime:
             self._announce_session(session)
             with self._lock:
                 parent = self._agents.get(parent_id)
-            options = (
-                replace(
-                    parent.options,
-                    subagent_depth=int(session.header.delegation_depth or 0),
-                    tool_filter=None,
-                )
-                if parent is not None
-                else AgentOptions(
-                    str(descriptor.get("agentProvider") or "unknown"),
-                    str(descriptor.get("agentModel") or "unknown"),
-                )
+            options = self._restore_options(
+                parent, descriptor, int(session.header.delegation_depth or 0)
             )
-            descriptor_provider = descriptor.get("agentProvider")
-            descriptor_model = descriptor.get("agentModel")
-            if descriptor_provider or descriptor_model:
-                options = replace(
-                    options,
-                    provider=str(descriptor_provider or options.provider),
-                    model=str(descriptor_model or options.model),
-                )
-            if descriptor.get("agentReasoningEffort"):
-                options = replace(
-                    options,
-                    reasoning_effort=str(descriptor["agentReasoningEffort"]),
-                )
-            tool_filter = descriptor.get("toolFilter")
-            if isinstance(tool_filter, Mapping):
-                if "allow" in tool_filter:
-                    options = replace(
-                        options,
-                        tool_filter=tuple(str(name) for name in tool_filter["allow"]),
-                    )
-                elif tool_filter.get("deny"):
-                    denied = {str(name) for name in tool_filter["deny"]}
-                    options = replace(
-                        options,
-                        tool_filter=tuple(
-                            tool.name
-                            for tool in self.loop.tool_registry.get_all()
-                            if tool.name not in denied
-                        ),
-                    )
             agent = self.loop.resume(session, options).agent
             self.register(agent)
             restored_name = lineage[-1]
@@ -1652,9 +1685,56 @@ class SubagentRuntime:
             if handle is not None:
                 try:
                     handle.close()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _log.warning("subagent handle close failed: %s", type(exc).__name__, exc_info=True)
             raise
+
+    def _restore_options(
+        self, parent: Agent | None, descriptor: Mapping[str, Any], depth: int
+    ) -> Any:
+        options = (
+            replace(
+                parent.options,
+                subagent_depth=depth,
+                tool_filter=None,
+            )
+            if parent is not None
+            else AgentOptions(
+                str(descriptor.get("agentProvider") or "unknown"),
+                str(descriptor.get("agentModel") or "unknown"),
+            )
+        )
+        descriptor_provider = descriptor.get("agentProvider")
+        descriptor_model = descriptor.get("agentModel")
+        if descriptor_provider or descriptor_model:
+            options = replace(
+                options,
+                provider=str(descriptor_provider or options.provider),
+                model=str(descriptor_model or options.model),
+            )
+        if descriptor.get("agentReasoningEffort"):
+            options = replace(
+                options,
+                reasoning_effort=str(descriptor["agentReasoningEffort"]),
+            )
+        tool_filter = descriptor.get("toolFilter")
+        if isinstance(tool_filter, Mapping):
+            if "allow" in tool_filter:
+                options = replace(
+                    options,
+                    tool_filter=tuple(str(name) for name in tool_filter["allow"]),
+                )
+            elif tool_filter.get("deny"):
+                denied = {str(name) for name in tool_filter["deny"]}
+                options = replace(
+                    options,
+                    tool_filter=tuple(
+                        tool.name
+                        for tool in self.loop.tool_registry.get_all()
+                        if tool.name not in denied
+                    ),
+                )
+        return options
 
     def interrupt(
         self,
@@ -1861,8 +1941,8 @@ class SubagentRuntime:
         for act in acts:
             try:
                 self._dispose(act)
-            except Exception:
-                pass
+            except Exception as exc:
+                _log.warning("subagent shutdown dispose failed: %s", type(exc).__name__, exc_info=True)
         for act in acts:
             watcher = act.watcher
             if watcher is not None and watcher is not threading.current_thread():

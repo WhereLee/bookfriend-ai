@@ -1,8 +1,9 @@
-"""记忆系统生命周期装配（Spec v2 §11.1 / §11.2）。
+"""记忆系统生命周期装配（SQLite Schema v7 版）。
 
 - ``MemoryRuntimeBox``：工具 / 目录上下文 / HTTP 路由共同捕获的可变持有者，
   解决 ``local/server.py`` 先 mount domain/router 再 ``lifecycle.attach`` 的时序问题；
-- ``MemoryFeatureLifecycle``：disabled 直接返回；enabled 严格按规范 fail-fast 启动；
+- ``MemoryFeatureLifecycle``：disabled 直接返回；enabled 启动时初始化 SQLite schema 并
+  组装仓储/抽取/后台 worker（不再依赖 PostgreSQL、pgvector 或本地 ONNX 模型）；
 - ``build_memory_components``：组合入口，供 ``feature.py`` 与验收测试使用；
 - ``MemoryServiceFacade`` 实体位于 ``memory.facade``，此处重导出以保持既有导入路径。
 
@@ -22,26 +23,20 @@ from fastapi import APIRouter
 from bookfriend.harness.domain import DomainPack
 
 from ..shared_contracts import is_memory_admin_header
-from . import constants
 from .config import MemorySettings, check_runtime_ready
 from .db import db_connection, ensure_schema
 from .extractor import MemoryExtractor
-from .facade import MemoryServiceFacade, _model_dir_name
+from .facade import MemoryServiceFacade
 from .ingest import ConversationProjector
-from .onnx_models import OnnxEmbedder, OnnxReranker
-from .pg_repo import PgMemoryRepo
 from .repo import MemoryConfigError
-from .retrieval import Bm25Index, HybridSearchEngine
+from .retrieval import ConversationRecallEngine
 from .review import MemoryReviewEngine
-from .wiki_search import WikiSearchEngine
+from .sqlite_repo import SqliteMemoryRepo
+from .wiki_search import WikiBrowseEngine
 from .wiki_store import WikiStore
 from .worker import MemoryWorker
 
 log = logging.getLogger(__name__)
-
-_SELF_CHECK_TEXT = "记忆系统启动自检"
-_SELF_CHECK_QUERY = "自检"
-_SELF_CHECK_PASSAGE = "自检句子"
 
 
 @dataclass
@@ -56,53 +51,8 @@ class MemoryRuntimeBox:
     )
 
 
-# ---------------------------------------------------------------------------
-# 生命周期
-# ---------------------------------------------------------------------------
-
-
-def _load_models(settings: MemorySettings) -> tuple[OnnxEmbedder, OnnxReranker]:
-    embedding_name = _model_dir_name(settings.embedding_model_dir)
-    rerank_name = _model_dir_name(settings.rerank_model_dir)
-    try:
-        embedder = OnnxEmbedder(settings.embedding_model_dir)
-    except Exception as exc:
-        raise MemoryConfigError(
-            f"记忆向量模型无法加载（{embedding_name}）：{type(exc).__name__}"
-        ) from exc
-    try:
-        vectors = embedder.encode([_SELF_CHECK_TEXT])
-    except Exception as exc:
-        raise MemoryConfigError(
-            f"记忆向量模型自检失败（{embedding_name}）：{type(exc).__name__}"
-        ) from exc
-    if (
-        len(vectors) != 1
-        or len(vectors[0]) != constants.EMBEDDING_DIM
-    ):
-        raise MemoryConfigError(
-            f"记忆向量模型输出维度异常（{embedding_name}）"
-        )
-
-    try:
-        reranker = OnnxReranker(settings.rerank_model_dir)
-    except Exception as exc:
-        raise MemoryConfigError(
-            f"记忆重排模型无法加载（{rerank_name}）：{type(exc).__name__}"
-        ) from exc
-    try:
-        scores = reranker.score(_SELF_CHECK_QUERY, [_SELF_CHECK_PASSAGE])
-    except Exception as exc:
-        raise MemoryConfigError(
-            f"记忆重排模型自检失败（{rerank_name}）：{type(exc).__name__}"
-        ) from exc
-    if len(scores) != 1 or not isinstance(scores[0], (int, float)):
-        raise MemoryConfigError(f"记忆重排模型输出异常（{rerank_name}）")
-    return embedder, reranker
-
-
 class MemoryFeatureLifecycle:
-    """实现 ``local.features.FeatureLifecycle``；enabled 时 fail-fast 启动。"""
+    """实现 ``local.features.FeatureLifecycle``；enabled 时初始化 SQLite 并启动 worker。"""
 
     def __init__(
         self,
@@ -121,6 +71,7 @@ class MemoryFeatureLifecycle:
         self._persistence = persistence
         self._library = library
         self._worker: MemoryWorker | None = None
+        self._listener_disposers: list[Callable[[], None]] = []
 
     def attach(self, runtime: Any) -> None:
         settings = self._settings
@@ -136,8 +87,6 @@ class MemoryFeatureLifecycle:
         check_runtime_ready(settings)
         with db_connection(settings) as conn:
             ensure_schema(conn)
-
-        embedder, reranker = _load_models(settings)
 
         llm = self._llm if self._llm is not None else getattr(runtime, "llm", None)
         route_plan = (
@@ -157,7 +106,7 @@ class MemoryFeatureLifecycle:
         if not callable(list_ids) or not callable(session_path):
             raise MemoryConfigError("记忆功能缺少可用的会话持久化存储")
 
-        repo = PgMemoryRepo(settings)
+        repo = SqliteMemoryRepo(settings)
         wiki_store = WikiStore(repo)
         title_resolver = _build_title_resolver(self._library)
 
@@ -177,23 +126,21 @@ class MemoryFeatureLifecycle:
             list_session_ids=visible_session_ids,
             session_file_path=lambda session_id: session_path(session_id),
         )
-        bm25_index = Bm25Index()
-        search_engine = HybridSearchEngine(
-            repo, embedder, reranker, bm25_index=bm25_index
-        )
-        wiki_search_engine = WikiSearchEngine(repo, embedder, reranker)
+        search_engine = ConversationRecallEngine(repo)
+        wiki_search_engine = WikiBrowseEngine(repo)
         review_engine = MemoryReviewEngine(repo)
         worker = MemoryWorker(
             projector,
             extractor,
             repo,
-            embedder,
             settings,
             review_engine=review_engine,
         )
+        self._register_runtime_listeners(runtime, worker)
         try:
             worker.start()
         except Exception:
+            self._dispose_listeners()
             worker.close()
             raise
         facade = MemoryServiceFacade(
@@ -207,13 +154,68 @@ class MemoryFeatureLifecycle:
             list_session_ids=visible_session_ids,
             wiki_search_engine=wiki_search_engine,
             review_engine=review_engine,
+            book_exists=_build_book_exists(self._library),
         )
         with self._box.lock:
             self._worker = worker
             self._box.service = facade
             self._box.lifecycle_attached = True
 
+    def _register_runtime_listeners(self, runtime: Any, worker: MemoryWorker) -> None:
+        add_listener = getattr(runtime, "add_session_event_listener", None)
+        if callable(add_listener):
+
+            def _on_session_events(session_id: str, events: Any) -> None:
+                for event in events:
+                    if isinstance(event, Mapping):
+                        event_type = event.get("type")
+                        event_seq = event.get("seq")
+                    else:
+                        event_type = getattr(event, "type", None)
+                        event_seq = getattr(event, "seq", None)
+                    if event_type == "turn/end":
+                        worker.notify_session(session_id)
+                    elif event_type == "compaction/summary":
+                        worker.notify_compaction(
+                            session_id,
+                            event_seq if type(event_seq) is int else None,
+                        )
+
+            disposer = add_listener(_on_session_events)
+            if callable(disposer):
+                self._listener_disposers.append(disposer)
+
+        add_deleted = getattr(runtime, "add_session_deleted_listener", None)
+        if callable(add_deleted):
+
+            def _on_session_deleted(session_id: str) -> None:
+                worker.cleanup_deleted_session(session_id)
+
+            disposer = add_deleted(_on_session_deleted)
+            if callable(disposer):
+                self._listener_disposers.append(disposer)
+
+        add_book_removed = getattr(self._library, "add_book_removed_listener", None)
+        if callable(add_book_removed):
+
+            def _on_book_removed(book_id: str) -> None:
+                worker.cleanup_deleted_book(book_id)
+
+            disposer = add_book_removed(_on_book_removed)
+            if callable(disposer):
+                self._listener_disposers.append(disposer)
+
+    def _dispose_listeners(self) -> None:
+        disposers = list(self._listener_disposers)
+        self._listener_disposers.clear()
+        for dispose in disposers:
+            try:
+                dispose()
+            except Exception:
+                log.warning("disposing session event listener failed", exc_info=True)
+
     def close(self) -> None:
+        self._dispose_listeners()
         with self._box.lock:
             worker = self._worker
             self._worker = None
@@ -247,6 +249,23 @@ def _visible_session_ids(
     return visible
 
 
+def _build_book_exists(library: Any) -> Callable[[str], bool] | None:
+    if library is None:
+        return None
+
+    def exists(book_id: str) -> bool:
+        try:
+            library.book_meta(book_id)
+        except Exception as exc:
+            code = getattr(exc, "code", None)
+            if code == "BOOK_NOT_FOUND":
+                return False
+            raise
+        return True
+
+    return exists
+
+
 def _build_title_resolver(library: Any) -> Callable[[str], str | None] | None:
     if library is None:
         return None
@@ -260,11 +279,6 @@ def _build_title_resolver(library: Any) -> Callable[[str], str | None] | None:
         return None
 
     return resolve
-
-
-# ---------------------------------------------------------------------------
-# 组合入口
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -281,26 +295,39 @@ def build_memory_components(
     library: Any = None,
     data_dir: Any = None,
 ) -> MemoryComponents:
-    """构建 box、4 个工具、目录上下文、router 与 lifecycle（不触碰 PG/模型）。"""
-    del data_dir  # 目录由 runtime.persistence 提供；保留形参对齐 Spec 装配签名
-    from .context import build_wiki_index_prompt_context
+    """构建 box、5 个工具、目录/画像/记忆点上下文、router 与 lifecycle（不触碰 SQLite 与 LLM）。"""
+    from .context import (
+        build_book_prompt_context,
+        build_memory_points_context,
+        build_user_profile_context,
+        build_wiki_index_prompt_context,
+    )
     from .http import create_memory_router
     from .tools import build_memory_tools
 
-    box = MemoryRuntimeBox(settings=settings)
+    resolved = settings.with_data_dir(data_dir)
+    box = MemoryRuntimeBox(settings=resolved)
     tools = build_memory_tools(box)
     index_context = build_wiki_index_prompt_context(
         box, book_title_resolver=_build_title_resolver(library)
     )
+    book_prompt_context = build_book_prompt_context(box)
+    user_profile_context = build_user_profile_context(box)
+    memory_points_context = build_memory_points_context(box)
     domain = DomainPack(
         id="novel-memory",
         name="记忆",
         order=15,
         tools=tools,
-        prompt_contexts=(index_context,),
+        prompt_contexts=(
+            book_prompt_context,
+            user_profile_context,
+            memory_points_context,
+            index_context,
+        ),
     )
     router = create_memory_router(box)
-    lifecycle = MemoryFeatureLifecycle(settings, box=box, library=library)
+    lifecycle = MemoryFeatureLifecycle(resolved, box=box, library=library)
     return MemoryComponents(
         domain=domain, router=router, lifecycle=lifecycle, box=box
     )

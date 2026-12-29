@@ -1,5 +1,7 @@
 # 书友记忆系统开发里程碑
 
+> **迁移提示（2026-12-29）**：本文件成文于 PostgreSQL + pgvector + 本地 ONNX 混合检索时期；现行实现已迁移为 **SQLite 单文件 + FTS5 关键词检索（Schema v4，无 PostgreSQL/pgvector/ONNX 依赖）**。存储、检索、依赖、环境变量与接口字段相关条款以 [memory-sqlite-migration.md](memory-sqlite-migration.md) 与当前代码为准；V3 业务语义（证据链、双作用域、explicit 保护、复习/休眠、管理员 7 写操作与审批）保持。
+
 本文记录记忆系统的开发阶段、模块职责、验收策略与后续范围。当前实现契约见 [memory-coding-spec.md](memory-coding-spec.md)、[memory-architecture-v3.md](memory-architecture-v3.md)、[memory-admin-architecture.md](memory-admin-architecture.md)，设计背景见 [memory-system-design.md](memory-system-design.md)。
 
 ## 1. 当前状态
@@ -16,7 +18,7 @@
 | M0：环境与契约基线 | 依赖（`psycopg[binary]`、`onnxruntime`、`tokenizers`、`jieba`、`rank_bm25`）、PostgreSQL/pgvector 独立库、CI `postgres-integration` job、错误码登记、契约文档与独立验收测试先行 | 完成 |
 | M1：Spec v2 记忆闭环（P1.1–P1.5） | PG 仓储与二维作用域 wiki、JSONL 增量对账、B 抽取器与后台 worker、ONNX 向量/重排 + BM25/RRF 混合检索、3 个记忆工具、目录上下文、`/api/memory` 可观测接口 | 完成；后续 V3 追加 `search_wiki` 为第 4 个工具 |
 | V3：可检索/可溯源/可复习 | 原话证据链、wiki 混合检索 `search_wiki`、重要度/访问强化/指数衰减/可恢复休眠、`MemoryReviewEngine` + 定时/手动复习、Schema v1→v2 迁移 | 完成（DEC-023） |
-| 记忆管理 v1：独立记忆管理员 Agent | 独立入口 `/?memory=1`、独立会话 `agentKind="memory_admin"`、独立提示词与 9 工具白名单、写前中文结构化审批预览、可恢复遗忘/回退、Schema v3 修订 actor 扩展、`memory_admin/` 与 `MemoryAdminApp` | 完成（DEC-024） |
+| 记忆管理 v1：独立记忆管理员 Agent | 独立入口 `/?memory=1`、独立会话 `agentKind="memory_admin"`、独立提示词与 15 工具白名单（13 专属 + 2 共享只读）、写前中文结构化审批预览、可恢复遗忘/回退、`memory_admin/` 与 `MemoryAdminApp` | 完成（DEC-024；Schema v8 扩记忆点工具，DEC-031） |
 | Pythonic 解耦 | `shared_contracts.py` 纯 stdlib 叶子、包 PEP 562 懒加载、`memory/facade.py` 与 `lifecycle.py` 拆分、`memory_admin/ports.py` Protocol 端口与 `assembly.py`、依赖矩阵守卫 | 完成（DEC-025） |
 
 ## 3. 模块职责
@@ -56,7 +58,7 @@
 | `prompts.py` | `MEMORY_ADMIN_SYSTEM_PROMPT` 与提示词版本 `memory-admin-v0.1` |
 | `context.py` | `memory-admin-domain` PromptContext（仅管理员会话渲染范围/状态） |
 | `ports.py` | `MemoryAdminService` / `MemoryAdminBox` Protocols（解耦端口） |
-| `tools.py` | 7 个管理员专属工具定义与渲染；写工具全部非只读、经本地审批 |
+| `tools.py` | 13 个管理员专属工具定义与渲染（wiki 页 7 + 记忆点 6）；写工具全部非只读、经本地审批 |
 | `assembly.py` | `build_memory_admin_domain` DomainPack 组装（共享 box/lifecycle） |
 
 ## 4. 验收与测试策略

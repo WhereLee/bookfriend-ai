@@ -295,6 +295,26 @@
           "tests/acceptance/test_memory_admin_contracts.py"
         ]
       }
+    },
+    {
+      "id": "BENCH-MEMORY-SQLITE",
+      "task": "把记忆系统从 PostgreSQL/pgvector 与本地 ONNX 向量重排迁移到 SQLite 单文件 + FTS5 关键词检索（Schema v4），删除 vectorize 接口与向量字段并修复复习候选窗口",
+      "expect": {
+        "contracts": [
+          "MEMORY-SQLITE-FTS"
+        ],
+        "decisions": [
+          "DEC-026"
+        ],
+        "files": [
+          "src/bookfriend/novel_app/memory/sqlite_repo.py",
+          "docs/memory-sqlite-migration.md"
+        ],
+        "tests": [
+          "tests/acceptance/test_memory_sqlite_contracts.py",
+          "tests/acceptance/test_memory_p14_retrieval_contracts.py"
+        ]
+      }
     }
   ]
 }

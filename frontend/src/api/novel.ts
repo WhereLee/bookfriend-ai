@@ -256,6 +256,18 @@ export async function removeNovelRule(
   });
 }
 
+export async function updateNovelBook(
+  bookId: string,
+  payload: { title?: string; author?: string },
+  signal?: AbortSignal,
+): Promise<{ book: NovelBook }> {
+  return novelRequest<{ book: NovelBook }>(`/api/novel/books/${encodeURIComponent(bookId)}`, {
+    method: "PATCH",
+    body: payload,
+    signal,
+  });
+}
+
 export async function deleteNovelBook(
   bookId: string,
   signal?: AbortSignal,

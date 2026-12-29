@@ -107,6 +107,7 @@ from .runtime_support import (
 from .runtime_views import RuntimeViewsMixin
 from .session_index import SessionIndexStore
 from .session_runtime import SessionRegistry, SessionSlot as _SessionState
+from .session_titles import SessionTitleStore
 from .sse import SubscriptionBuffer as _Subscription
 
 log = logging.getLogger(__name__)
@@ -169,24 +170,7 @@ class LocalRuntime(
         self._child_listener_disposers: dict[
             str, tuple[str, Callable[[], None]]
         ] = {}
-        self._effective = self.settings.effective_profile()
-        self._data_dir = Path(self.settings.data_dir)
-        self._data_dir.mkdir(parents=True, exist_ok=True)
-        self._session_index = SessionIndexStore(self._data_dir / "session-index")
-        self.persistence = JsonlSessionPersistence(self._data_dir / "sessions")
-        self.artifacts = ArtifactStore(
-            self._data_dir / "artifacts",
-            max_total_bytes=(
-                self.settings.artifacts_max_bytes
-                if self.settings.artifacts_max_bytes > 0
-                else None
-            ),
-        )
-        try:
-            self.artifacts.cleanup_orphans(set(self.persistence.list_ids()))
-        except Exception:
-            log.warning("failed to clean orphan artifacts", exc_info=True)
-        self._repairs = self.persistence.repair_all_open_turns()
+        self._init_storage()
         if llm is not None:
             if route_plan is None:
                 raise ValueError("route_plan is required when llm is injected")
@@ -241,6 +225,27 @@ class LocalRuntime(
         binder = getattr(self._session_policy, "bind_tools", None)
         if callable(binder):
             binder(self.tools)
+
+    def _init_storage(self) -> None:
+        self._effective = self.settings.effective_profile()
+        self._data_dir = Path(self.settings.data_dir)
+        self._data_dir.mkdir(parents=True, exist_ok=True)
+        self._session_index = SessionIndexStore(self._data_dir / "session-index")
+        self._session_titles = SessionTitleStore(self._data_dir / "session-titles.json")
+        self.persistence = JsonlSessionPersistence(self._data_dir / "sessions")
+        self.artifacts = ArtifactStore(
+            self._data_dir / "artifacts",
+            max_total_bytes=(
+                self.settings.artifacts_max_bytes
+                if self.settings.artifacts_max_bytes > 0
+                else None
+            ),
+        )
+        try:
+            self.artifacts.cleanup_orphans(set(self.persistence.list_ids()))
+        except Exception:
+            log.warning("failed to clean orphan artifacts", exc_info=True)
+        self._repairs = self.persistence.repair_all_open_turns()
 
     def _compaction(
         self,
@@ -400,7 +405,13 @@ class LocalRuntime(
         header: SessionHeader | None = None
         try:
             header = self.persistence.read_header(session_id)
-        except Exception:
+        except Exception as exc:
+            log.warning(
+                "failed to read session header for %s: %s",
+                session_id,
+                type(exc).__name__,
+                exc_info=True,
+            )
             header = None
         self._reject_subagent_session(header)
         handle = self.persistence.open(session_id, access="write")
@@ -410,23 +421,39 @@ class LocalRuntime(
             try:
                 handle.close()
             except Exception:
-                pass
+                log.warning(
+                    "runtime cleanup failed: %s",
+                    "handle.close()",
+                    exc_info=True,
+                )
             raise
 
     def _discard_slot(self, slot: _SessionState) -> None:
         try:
             slot.unsubscribe()
         except Exception:
-            pass
+            log.warning(
+                "runtime cleanup failed: %s",
+                "slot.unsubscribe()",
+                exc_info=True,
+            )
         if slot.agent is not None:
             try:
                 slot.agent.dispose(keep_inbox=True)
             except Exception:
-                pass
+                log.warning(
+                    "runtime cleanup failed: %s",
+                    "slot.agent.dispose(keep_inbox=True)",
+                    exc_info=True,
+                )
         try:
             slot.handle.close()
         except Exception:
-            pass
+            log.warning(
+                "runtime cleanup failed: %s",
+                "slot.handle.close()",
+                exc_info=True,
+            )
 
     def _require_header(self, session_id: str) -> SessionHeader:
         self.persistence.path(session_id)
@@ -458,6 +485,11 @@ class LocalRuntime(
                 if agent.busy or agent.inbox.has_pending:
                     return True
             except Exception:
+                log.warning(
+                    "pin probe failed for %s; treating as pinned",
+                    session_id,
+                    exc_info=True,
+                )
                 return True
         with self._lock:
             subscribers = self._subscribers.get(session_id)
@@ -467,12 +499,22 @@ class LocalRuntime(
             if self.approval_broker.pending(session_id):
                 return True
         except Exception:
+            log.warning(
+                "approval probe failed for %s; treating as pinned",
+                session_id,
+                exc_info=True,
+            )
             return True
         if self.subagents is not None:
             try:
                 if self.subagents.active_for_root(session_id):
                     return True
             except Exception:
+                log.warning(
+                    "subagent probe failed for %s; treating as pinned",
+                    session_id,
+                    exc_info=True,
+                )
                 return True
         if self.jobs is not None:
             try:
@@ -480,6 +522,11 @@ class LocalRuntime(
                     if job.status in ACTIVE_STATUSES:
                         return True
             except Exception:
+                log.warning(
+                    "job probe failed for %s; treating as pinned",
+                    session_id,
+                    exc_info=True,
+                )
                 return True
         return False
 
@@ -555,7 +602,11 @@ class LocalRuntime(
             try:
                 slot.unsubscribe()
             except Exception:
-                pass
+                log.warning(
+                    "runtime cleanup failed: %s",
+                    "slot.unsubscribe()",
+                    exc_info=True,
+                )
             if slot.agent is not None:
                 self._cancel_agent_orchestration(slot.agent)
                 try:
@@ -569,7 +620,11 @@ class LocalRuntime(
             try:
                 self._write_session_index(slot.handle.session)
             except Exception:
-                pass
+                log.warning(
+                    "runtime cleanup failed: %s",
+                    "self._write_session_index(slot.handle.session)",
+                    exc_info=True,
+                )
         finally:
             try:
                 slot.handle.close()
@@ -622,7 +677,11 @@ class LocalRuntime(
             try:
                 handle.close()
             except Exception:
-                pass
+                log.warning(
+                    "runtime cleanup failed: %s",
+                    "handle.close()",
+                    exc_info=True,
+                )
             try:
                 self.persistence.path(session_id).unlink(missing_ok=True)
             except OSError:
@@ -635,7 +694,11 @@ class LocalRuntime(
             try:
                 self.persistence.path(session_id).unlink(missing_ok=True)
             except OSError:
-                pass
+                log.warning(
+                    "runtime cleanup failed: %s",
+                    "self.persistence.path(session_id).unlink(missing_ok=True)",
+                    exc_info=True,
+                )
             raise
         with self._lock:
             self._data_version += 1
@@ -1042,7 +1105,11 @@ class LocalRuntime(
                 try:
                     state.unsubscribe()
                 except Exception:
-                    pass
+                    log.warning(
+                        "runtime cleanup failed: %s",
+                        "state.unsubscribe()",
+                        exc_info=True,
+                    )
                 if state.agent is not None:
                     self._cancel_agent_orchestration(state.agent)
                     try:
@@ -1050,7 +1117,11 @@ class LocalRuntime(
                             AgentCancelCause("disposed"), keep_inbox=False
                         )
                     except Exception:
-                        pass
+                        log.warning(
+                            "runtime cleanup failed: %s",
+                            "state.agent.cancel(",
+                            exc_info=True,
+                        )
                 self._registry.wait_for_leases(state)
                 if state.agent is not None:
                     try:
@@ -1064,7 +1135,11 @@ class LocalRuntime(
                 try:
                     state.handle.close()
                 except Exception:
-                    pass
+                    log.warning(
+                        "runtime cleanup failed: %s",
+                        "state.handle.close()",
+                        exc_info=True,
+                    )
             for owner_id in artifact_owners:
                 try:
                     self.artifacts.delete_session(owner_id)
@@ -1091,6 +1166,7 @@ class LocalRuntime(
                     "failed to delete session", code="AGENT_ERROR"
                 ) from exc
             self._session_index.remove(session_id)
+            self._session_titles.remove(session_id)
             with self._lock:
                 listeners = tuple(self._session_deleted_listeners)
             for listener in listeners:
@@ -1190,7 +1266,11 @@ class LocalRuntime(
             try:
                 state.unsubscribe()
             except Exception:
-                pass
+                log.warning(
+                    "runtime cleanup failed: %s",
+                    "state.unsubscribe()",
+                    exc_info=True,
+                )
             if state.agent is not None:
                 self._cancel_agent_orchestration(state.agent)
                 try:
@@ -1198,7 +1278,11 @@ class LocalRuntime(
                         AgentCancelCause("disposed"), keep_inbox=True
                     )
                 except Exception:
-                    pass
+                    log.warning(
+                        "runtime cleanup failed: %s",
+                        "state.agent.cancel(",
+                        exc_info=True,
+                    )
             self._registry.wait_for_leases(state)
             if state.agent is not None:
                 try:
@@ -1210,16 +1294,31 @@ class LocalRuntime(
             try:
                 self._write_session_index(state.handle.session)
             except Exception:
-                pass
+                log.warning(
+                    "runtime cleanup failed: %s",
+                    "self._write_session_index(state.handle.session)",
+                    exc_info=True,
+                )
             try:
                 state.handle.close()
             except Exception:
-                pass
+                log.warning(
+                    "runtime cleanup failed: %s",
+                    "state.handle.close()",
+                    exc_info=True,
+                )
+        self._close_subsystems()
+
+    def _close_subsystems(self) -> None:
         if self._job_event_unsubscribe is not None:
             try:
                 self._job_event_unsubscribe()
             except Exception:
-                pass
+                log.warning(
+                    "runtime cleanup failed: %s",
+                    "self._job_event_unsubscribe()",
+                    exc_info=True,
+                )
             self._job_event_unsubscribe = None
         if self.jobs_notifier is not None:
             try:
@@ -1236,26 +1335,38 @@ class LocalRuntime(
                 try:
                     self._jobs_detach()
                 except Exception:
-                    pass
+                    log.warning(
+                        "runtime cleanup failed: %s",
+                        "self._jobs_detach()",
+                        exc_info=True,
+                    )
                 self._jobs_detach = None
             self.jobs = None
         if self._subagent_session_unsubscribe is not None:
             try:
                 self._subagent_session_unsubscribe()
             except Exception:
-                pass
+                log.warning(
+                    "runtime cleanup failed: %s",
+                    "self._subagent_session_unsubscribe()",
+                    exc_info=True,
+                )
             self._subagent_session_unsubscribe = None
         if self._subagent_session_end_unsubscribe is not None:
             try:
                 self._subagent_session_end_unsubscribe()
             except Exception:
-                pass
+                log.warning(
+                    "runtime cleanup failed: %s",
+                    "self._subagent_session_end_unsubscribe()",
+                    exc_info=True,
+                )
             self._subagent_session_end_unsubscribe = None
         for disposer in self._subagent_tool_disposers:
             try:
                 disposer()
             except Exception:
-                pass
+                log.warning("runtime cleanup failed: %s", "disposer()", exc_info=True)
         self._subagent_tool_disposers = []
         self._release_child_listeners()
         if self.subagents is not None:
@@ -1286,7 +1397,11 @@ class LocalRuntime(
             try:
                 self.subagents.unregister(agent)
             except Exception:
-                pass
+                log.warning(
+                    "runtime cleanup failed: %s",
+                    "self.subagents.unregister(agent)",
+                    exc_info=True,
+                )
         if self.jobs is not None:
             try:
                 self.jobs.dispose_owner(agent)

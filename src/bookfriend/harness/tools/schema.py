@@ -218,31 +218,7 @@ def _check_schema(
                 )
 
         if node_type == "object":
-            properties = node.get("properties")
-            if "properties" in node and not isinstance(properties, Mapping):
-                violations.append(f"{path}.properties must be an object")
-            if isinstance(properties, Mapping):
-                for name, child in properties.items():
-                    if not isinstance(name, str):
-                        violations.append(f"{path}.properties keys must be strings")
-                    _check_schema(child, f"{path}.properties.{name}", violations, seen)
-            required = node.get("required")
-            if "required" in node:
-                if not isinstance(required, list | tuple):
-                    violations.append(f"{path}.required must be an array")
-                else:
-                    declared = properties if isinstance(properties, Mapping) else {}
-                    for name in required:
-                        if not isinstance(name, str):
-                            violations.append(f"{path}.required entries must be strings")
-                        elif name not in declared:
-                            violations.append(
-                                f'{path}.required names "{name}" which is not in properties'
-                            )
-            if "additionalProperties" in node and not isinstance(
-                node["additionalProperties"], bool
-            ):
-                violations.append(f"{path}.additionalProperties must be boolean")
+            _check_object_schema(node, path, violations, seen)
         elif node_type == "array":
             if "items" in node:
                 _check_schema(node["items"], f"{path}.items", violations, seen)
@@ -438,6 +414,38 @@ def _assert_lossless_json(value: Any, path: str) -> None:
             f"{current_path} contains a non-JSON value: "
             f"{type(current).__name__}"
         )
+
+def _check_object_schema(
+    node: Mapping[str, Any],
+    path: str,
+    violations: list[str],
+    seen: set[int],
+) -> None:
+        properties = node.get("properties")
+        if "properties" in node and not isinstance(properties, Mapping):
+            violations.append(f"{path}.properties must be an object")
+        if isinstance(properties, Mapping):
+            for name, child in properties.items():
+                if not isinstance(name, str):
+                    violations.append(f"{path}.properties keys must be strings")
+                _check_schema(child, f"{path}.properties.{name}", violations, seen)
+        required = node.get("required")
+        if "required" in node:
+            if not isinstance(required, list | tuple):
+                violations.append(f"{path}.required must be an array")
+            else:
+                declared = properties if isinstance(properties, Mapping) else {}
+                for name in required:
+                    if not isinstance(name, str):
+                        violations.append(f"{path}.required entries must be strings")
+                    elif name not in declared:
+                        violations.append(
+                            f'{path}.required names "{name}" which is not in properties'
+                        )
+        if "additionalProperties" in node and not isinstance(
+            node["additionalProperties"], bool
+        ):
+            violations.append(f"{path}.additionalProperties must be boolean")
 
 
 __all__ = [

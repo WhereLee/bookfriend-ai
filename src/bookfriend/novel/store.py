@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import codecs
 import contextlib
 import hashlib
@@ -73,6 +74,8 @@ from .rules import (
     rule_from_mapping,
     slice_text,
 )
+
+log = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
 BOOK_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{2,63}$")
@@ -311,8 +314,10 @@ def _write_text_atomic(path: Path, text: str) -> None:
     except BaseException:
         try:
             temp_path.unlink()
-        except OSError:
-            pass
+        except OSError as exc:
+            log.warning(
+                "novel temp file unlink failed: %s", type(exc).__name__, exc_info=True
+            )
         raise
 
 
@@ -366,8 +371,10 @@ def _acquire_process_lock(key: str, *, shared: bool = False) -> _ProcessLock:
     except BaseException:
         try:
             handle.close()
-        except OSError:
-            pass
+        except OSError as exc:
+            log.warning(
+                "novel lock handle close failed: %s", type(exc).__name__, exc_info=True
+            )
         raise
     return _ProcessLock(handle, overlapped)
 
@@ -383,18 +390,24 @@ def _release_process_lock(lock: _ProcessLock) -> None:
                     0,
                     ctypes.byref(lock.overlapped),
                 )
-            except OSError:
-                pass
+            except OSError as exc:
+                log.warning(
+                    "novel lock unlock failed: %s", type(exc).__name__, exc_info=True
+                )
         elif fcntl is not None:
             try:
                 fcntl.flock(lock.handle.fileno(), fcntl.LOCK_UN)
-            except OSError:
-                pass
+            except OSError as exc:
+                log.warning(
+                    "novel lock unlock failed: %s", type(exc).__name__, exc_info=True
+                )
     finally:
         try:
             lock.handle.close()
-        except OSError:
-            pass
+        except OSError as exc:
+            log.warning(
+                "novel lock handle close failed: %s", type(exc).__name__, exc_info=True
+            )
 
 
 class _DataDirLock:
@@ -860,8 +873,8 @@ def _guard_message(message: str, data_dir: str | Path) -> str:
     candidates = {str(data_dir)}
     try:
         candidates.add(str(Path(data_dir).resolve()))
-    except OSError:
-        pass
+    except OSError as exc:
+        log.debug("novel data dir resolve failed: %s", type(exc).__name__)
     if any(candidate and candidate in message for candidate in candidates):
         return "书数据损坏或无法读取。"
     return message
@@ -1208,6 +1221,72 @@ def _title_for_removal(book_dir: Path, fallback: str) -> str:
     return fallback
 
 
+def _clean_metadata_for_update(value: object, *, name: str, max_chars: int) -> str:
+    if not isinstance(value, str):
+        raise NovelError("INVALID_ARGUMENTS", f"{name} 必须是字符串。")
+    chars: list[str] = []
+    for char in value:
+        if (
+            char in {"\r", "\n", "\t"}
+            or unicodedata.category(char) in {"Cc", "Cf", "Cs", "Zl", "Zp"}
+        ):
+            chars.append(" ")
+        else:
+            chars.append(char)
+    cleaned = re.sub(r"\s+", " ", "".join(chars)).strip()
+    if len(cleaned) > max_chars:
+        raise NovelError("INVALID_ARGUMENTS", f"{name} 不能超过 {max_chars} 个字符。")
+    return cleaned
+
+
+def update_book_meta(
+    book_id: str,
+    *,
+    title: str | None = None,
+    author: str | None = None,
+    data_dir: str | Path = "data",
+) -> dict[str, Any]:
+    if title is None and author is None:
+        raise NovelError("INVALID_ARGUMENTS", "至少需要提供 title 或 author 之一。")
+    cleaned_title: str | None = None
+    if title is not None:
+        cleaned_title = _clean_metadata_for_update(
+            title, name="title", max_chars=MAX_TITLE_CHARS
+        )
+        if not cleaned_title:
+            raise NovelError("INVALID_ARGUMENTS", "title 不能为空。")
+    cleaned_author: str | None = None
+    if author is not None:
+        cleaned_author = _clean_metadata_for_update(
+            author, name="author", max_chars=MAX_AUTHOR_CHARS
+        )
+    with _data_dir_lock(data_dir):
+        book_dir = _book_dir(data_dir, book_id)
+        if not book_dir.is_dir():
+            raise NovelError("BOOK_NOT_FOUND", f"找不到书：{book_id}")
+        payload = _read_book_payload(book_dir, book_id)
+        updated = dict(payload)
+        if cleaned_title is not None:
+            updated["title"] = cleaned_title
+        if cleaned_author is not None:
+            updated["author"] = cleaned_author
+        book_file = book_dir / _BOOK_FILE_NAME
+        try:
+            resolved_book = book_dir.resolve()
+            resolved_file = book_file.resolve()
+        except (OSError, RuntimeError) as exc:
+            raise NovelError("BOOK_CORRUPT", "书数据损坏（book.json 路径不安全）。") from exc
+        if resolved_file.parent != resolved_book:
+            raise NovelError("BOOK_CORRUPT", "书数据损坏（book.json 路径不安全）。")
+        text = json.dumps(updated, ensure_ascii=False, indent=2) + "\n"
+        try:
+            _write_text_atomic(book_file, text)
+        except OSError as exc:
+            raise NovelError("STORAGE_ERROR", "保存书籍信息失败。") from exc
+        verified = _read_book_payload(book_dir, book_id)
+        return {key: value for key, value in verified.items() if key != "chapters"}
+
+
 def remove_book(book_id: str, data_dir: str | Path = "data") -> dict[str, Any]:
     with _data_dir_lock(data_dir):
         book_dir = _book_dir(data_dir, book_id)
@@ -1408,8 +1487,10 @@ def _replace_book_dir(temp_dir: Path, target: Path, library: Path) -> None:
     if backup is not None:
         try:
             _remove_path(backup)
-        except OSError:
-            pass
+        except OSError as exc:
+            log.warning(
+                "novel backup cleanup failed: %s", type(exc).__name__, exc_info=True
+            )
 
 
 def save_book(
@@ -1444,8 +1525,12 @@ def save_book(
             if temp_dir is not None:
                 try:
                     _remove_path(temp_dir)
-                except OSError:
-                    pass
+                except OSError as exc:
+                    log.warning(
+                        "novel temp dir cleanup failed: %s",
+                        type(exc).__name__,
+                        exc_info=True,
+                    )
 
 
 def _restore_rules(

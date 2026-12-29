@@ -31,7 +31,6 @@ DEFAULT_MAX_CONCURRENT_PER_OWNER = 10
 DEFAULT_MAX_CONCURRENT_TOTAL = 64
 DEFAULT_RETAIN_BYTES = 256 * 1024
 DEFAULT_SETTLED_RETAIN_BYTES = 16 * 1024
-DEFAULT_PUMP_POLL_MS = 150
 
 _UNOWNED = object()
 _UNSET = object()
@@ -112,7 +111,6 @@ class JobRegistry:
         agents: Callable[[str], Any | None] | None = None,
         retain_bytes: int = DEFAULT_RETAIN_BYTES,
         settled_retain_bytes: int = DEFAULT_SETTLED_RETAIN_BYTES,
-        pump_poll_ms: int = DEFAULT_PUMP_POLL_MS,
         max_concurrent_per_owner: int = DEFAULT_MAX_CONCURRENT_PER_OWNER,
         max_concurrent_unowned: Any = _UNSET,
         max_concurrent_total: Any = _UNSET,
@@ -122,7 +120,6 @@ class JobRegistry:
         self._settled_retain_bytes = _positive_int(
             settled_retain_bytes, "settled_retain_bytes"
         )
-        self._pump_poll_ms = _positive_int(pump_poll_ms, "pump_poll_ms")
         self._max_concurrent = _positive_int(
             max_concurrent_per_owner, "max_concurrent_per_owner"
         )
@@ -192,22 +189,7 @@ class JobRegistry:
 
 
     def start(self, spec: JobSpec) -> str:
-        owner_agent: Any | None = None
-        session: Session | None = None
-        if spec.owner is not None:
-            if self._agents is None:
-                raise JobError(
-                    "background job ownership requires the agent registry",
-                    "JOB_OWNER_REGISTRY_UNAVAILABLE",
-                )
-            owner_agent = self._agents(spec.owner)
-            if owner_agent is None:
-                raise JobError(
-                    f'session "{spec.owner}" has no live agent '
-                    "(background job owner must be live)",
-                    "JOB_OWNER_NOT_LIVE",
-                )
-            session = owner_agent.session
+        owner_agent, session = self._resolve_job_owner(spec)
         if not isinstance(spec.kind, str) or spec.kind == "":
             raise ValueError("invalid job kind: expected a non-empty string")
         if not isinstance(spec.label, str) or spec.label == "":
@@ -300,7 +282,6 @@ class JobRegistry:
         if spec.output:
             job.pump = Pump(
                 spec.output,
-                poll_ms=self._pump_poll_ms,
                 is_closed=job.settled.is_set,
                 append=lambda text, channel, gap: self._append_ring(
                     job, text, channel, gap, writer="pump"
@@ -310,6 +291,29 @@ class JobRegistry:
             )
             job.pump.start()
 
+        hooks.done.add_done_callback(self._job_done_callback(job, job_id))
+        return job_id
+
+    def _resolve_job_owner(self, spec: JobSpec) -> tuple[Any | None, Session | None]:
+        owner_agent: Any | None = None
+        session: Session | None = None
+        if spec.owner is not None:
+            if self._agents is None:
+                raise JobError(
+                    "background job ownership requires the agent registry",
+                    "JOB_OWNER_REGISTRY_UNAVAILABLE",
+                )
+            owner_agent = self._agents(spec.owner)
+            if owner_agent is None:
+                raise JobError(
+                    f'session "{spec.owner}" has no live agent '
+                    "(background job owner must be live)",
+                    "JOB_OWNER_NOT_LIVE",
+                )
+            session = owner_agent.session
+        return owner_agent, session
+
+    def _job_done_callback(self, job: Any, job_id: str) -> Callable[[Any], None]:
         def _on_done(future: "Future[JobOutcome]") -> None:
             try:
                 outcome = future.result()
@@ -329,10 +333,7 @@ class JobRegistry:
                 job.pump.stop()
                 job.pump.join()
             self._settle(job, outcome, job.settle_cause or "producer", producer_reported)
-
-        hooks.done.add_done_callback(_on_done)
-        return job_id
-
+        return _on_done
 
     def list(
         self, caller: str | None = None, *, status: str | None = None
@@ -851,7 +852,6 @@ class JobRegistry:
 __all__ = [
     "DEFAULT_MAX_CONCURRENT_PER_OWNER",
     "DEFAULT_MAX_CONCURRENT_TOTAL",
-    "DEFAULT_PUMP_POLL_MS",
     "DEFAULT_RETAIN_BYTES",
     "DEFAULT_SETTLED_RETAIN_BYTES",
     "JobHandle",

@@ -1,73 +1,16 @@
-
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
 from typing import Any, Sequence
 
-from ..session.events import derive_event_message
 from ..session.session import Session
-from ..session.types import SessionEvent
-from .estimate import estimate_message, estimate_messages, estimate_tools
-from .surface_fold import SurfaceFold, SurfacePriceNode
+from .estimate import estimate_messages, estimate_tools
+from .surface_fold import SurfaceFold, SurfacePriceNode, apply_surface_event
 
 
 def _canonical(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-
-
-def _apply_surface_event(
-    fold: SurfaceFold,
-    pending: dict[frozenset[int], int],
-    event: SessionEvent,
-) -> None:
-    if event.type in {"compaction/summary", "compaction/prune"}:
-        seqs = event.data.get("shadowedSeqs")
-        tokens = event.data.get("shadowedTokenCount")
-        if isinstance(seqs, list) and isinstance(tokens, int):
-            pending[frozenset(int(seq) for seq in seqs)] = int(tokens)
-        return
-    if event.surface_op is None:
-        return
-    message = derive_event_message(event)
-    price = 0 if message is None else estimate_message(message)
-    node = SurfacePriceNode(event.seq, price, price)
-    if event.surface_op.op == "append":
-        fold.surface[event.seq] = node
-        fold.total += price
-        return
-    sources = frozenset(event.source_event_seqs)
-    start = event.surface_op.start_seq
-    end = event.surface_op.end_seq
-    if start is None or end is None:
-        raise ValueError("replace surface op requires a range")
-    items = list(fold.surface.items())
-    positions = {seq: index for index, (seq, _node) in enumerate(items)}
-    if start not in positions or end not in positions:
-        raise ValueError("replace endpoints are not on the folded surface")
-    start_position = positions[start]
-    end_position = positions[end]
-    if start_position > end_position:
-        raise ValueError("replace range start must precede end")
-    shadowed_total = 0
-    spliced: dict[int, SurfacePriceNode] = {}
-    for index, (seq, existing) in enumerate(items):
-        if start_position <= index <= end_position:
-            shadowed_total += existing.heuristic
-            if index == start_position:
-                spliced[event.seq] = node
-            continue
-        spliced[seq] = existing
-    supplied = pending.pop(sources, None)
-    if supplied is None:
-        for key in list(pending):
-            if key.issubset(sources):
-                supplied = pending.pop(key)
-                break
-    if supplied is not None:
-        shadowed_total = max(shadowed_total, supplied)
-    fold.surface = spliced
-    fold.total += price - shadowed_total
 
 
 @dataclass(frozen=True)
@@ -95,7 +38,6 @@ class TokenMeter:
             estimate_tools(tools) if tools is not None else self._tool_tokens
         )
         fold = SurfaceFold()
-        pending: dict[frozenset[int], int] = {}
         anchor: dict[str, Any] | None = None
         latest_header: dict | None = None
         for event in session.events:
@@ -103,7 +45,7 @@ class TokenMeter:
                 value = event.data.get("header")
                 if isinstance(value, dict):
                     latest_header = value
-            _apply_surface_event(fold, pending, event)
+            apply_surface_event(fold, event)
             if event.type == "assistant/message":
                 usage = event.data.get("usage")
                 if isinstance(usage, dict):
@@ -112,7 +54,6 @@ class TokenMeter:
                         "surface": fold.total,
                         "header": latest_header,
                     }
-        fold.pending_shadows = pending
         current_surface = fold.total
 
         usable = anchor is not None and (

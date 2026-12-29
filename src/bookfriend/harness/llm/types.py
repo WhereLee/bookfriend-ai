@@ -29,10 +29,6 @@ def _require_int(value: Any, name: str, *, minimum: int = 0) -> int:
     return value
 
 
-def _optional_int(value: Any, name: str) -> int | None:
-    return None if value is None else _require_int(value, name)
-
-
 def _require_index(value: Any, name: str = "index") -> int:
     return _require_int(value, name)
 

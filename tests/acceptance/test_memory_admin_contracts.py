@@ -31,17 +31,25 @@ import pytest
 
 _ADMIN_ONLY_TOOL_NAMES = (
     "list_memory_pages",
+    "list_memory_points",
     "read_memory_page",
+    "read_memory_point",
     "update_memory_page",
     "merge_memory_pages",
     "retire_memory_page",
     "restore_memory_page",
     "revert_memory_page",
+    "update_memory_point",
+    "retire_memory_point",
+    "restore_memory_point",
+    "revert_memory_point",
 )
 
 _ADMIN_WHITELIST_TOOL_NAMES = (
     "list_memory_pages",
+    "list_memory_points",
     "read_memory_page",
+    "read_memory_point",
     "search_conversation",
     "search_wiki",
     "update_memory_page",
@@ -49,6 +57,10 @@ _ADMIN_WHITELIST_TOOL_NAMES = (
     "retire_memory_page",
     "restore_memory_page",
     "revert_memory_page",
+    "update_memory_point",
+    "retire_memory_point",
+    "restore_memory_point",
+    "revert_memory_point",
 )
 
 _BASE_NOVEL_TOOL_NAMES = (
@@ -60,6 +72,7 @@ _BASE_NOVEL_TOOL_NAMES = (
     "save_memory",
     "search_conversation",
     "search_wiki",
+    "search_memory_points",
 )
 
 _HIDDEN_TOOL_NAMES = (
@@ -110,6 +123,31 @@ _VALID_ADMIN_TOOL_ARGS: dict[str, dict[str, Any]] = {
         "target_version": 1,
         "reason": "回退原因",
     },
+    "list_memory_points": {},
+    "read_memory_point": {"point_id": "pt_001"},
+    "update_memory_point": {
+        "point_id": "pt_001",
+        "base_version": 1,
+        "content": "修改后的记忆点",
+        "importance": 4,
+        "reason": "修改原因",
+    },
+    "retire_memory_point": {
+        "point_id": "pt_001",
+        "base_version": 1,
+        "reason": "遗忘原因",
+    },
+    "restore_memory_point": {
+        "point_id": "pt_001",
+        "base_version": 1,
+        "reason": "恢复原因",
+    },
+    "revert_memory_point": {
+        "point_id": "pt_001",
+        "base_version": 2,
+        "target_version": 1,
+        "reason": "回退原因",
+    },
 }
 
 # 远未来时间戳（3000-01-01），使 page_strength 的 age_days 恒为 0，便于独立推导强度字面量
@@ -127,7 +165,7 @@ def _enabled_settings() -> Any:
     return MemorySettings.from_mapping(
         {
             "BOOKFRIEND_MEMORY_ENABLED": "true",
-            "BOOKFRIEND_MEMORY_PG_PASSWORD": "unit-test-placeholder",
+            "BOOKFRIEND_MEMORY_DB_PATH": "/tmp/unit-test-memory.sqlite3",
         }
     )
 
@@ -235,7 +273,7 @@ def _iter_subschemas(node: Any, path: str):
 
 
 def _new_repo() -> Any:
-    from bookfriend.novel_app.memory.repo import InMemoryMemoryRepo
+    from support.memory_inmemory import InMemoryMemoryRepo
 
     return InMemoryMemoryRepo()
 
@@ -262,11 +300,13 @@ def _insert_messages(
         )
         for index, text in enumerate(contents)
     ]
-    repo.insert_messages_and_advance_cursor(
+    repo.commit_ingest_batch(
         session_id=session_id,
         book_id=book_id,
         rows=rows,
         next_last_seq=max(len(rows) - 1, 0),
+        byte_offset=0,
+        turn_counter=0,
         now_ms=1000,
     )
     batch = repo.fetch_unprocessed_batch(
@@ -482,6 +522,12 @@ class _FakeAdminService:
         self.retire_result: Any = None
         self.restore_result: Any = None
         self.revert_result: Any = None
+        self.list_points_result: tuple[list[Any], int] = ([], 0)
+        self.read_point_result: Any = None
+        self.update_point_result: Any = None
+        self.retire_point_result: Any = None
+        self.restore_point_result: Any = None
+        self.revert_point_result: Any = None
 
     def _record(self, name: str, payload: dict[str, Any], result: Any) -> Any:
         self.calls.append((name, payload))
@@ -639,6 +685,116 @@ class _FakeAdminService:
             self.revert_result,
         )
 
+    def admin_list_points(
+        self,
+        *,
+        bound_book_id: str | None,
+        scope: str = "context",
+        status: str = "all",
+        limit: int = 20,
+        offset: int = 0,
+    ) -> Any:
+        return self._record(
+            "admin_list_points",
+            {
+                "bound_book_id": bound_book_id,
+                "scope": scope,
+                "status": status,
+                "limit": limit,
+                "offset": offset,
+            },
+            self.list_points_result,
+        )
+
+    def admin_read_point(self, *, bound_book_id: str | None, point_id: str) -> Any:
+        return self._record(
+            "admin_read_point",
+            {"bound_book_id": bound_book_id, "point_id": point_id},
+            self.read_point_result,
+        )
+
+    def admin_update_point(
+        self,
+        *,
+        bound_book_id: str | None,
+        point_id: str,
+        base_version: int,
+        content: str | None = None,
+        importance: int | None = None,
+        reason: str,
+    ) -> Any:
+        return self._record(
+            "admin_update_point",
+            {
+                "bound_book_id": bound_book_id,
+                "point_id": point_id,
+                "base_version": base_version,
+                "content": content,
+                "importance": importance,
+                "reason": reason,
+            },
+            self.update_point_result,
+        )
+
+    def admin_retire_point(
+        self,
+        *,
+        bound_book_id: str | None,
+        point_id: str,
+        base_version: int,
+        reason: str,
+    ) -> Any:
+        return self._record(
+            "admin_retire_point",
+            {
+                "bound_book_id": bound_book_id,
+                "point_id": point_id,
+                "base_version": base_version,
+                "reason": reason,
+            },
+            self.retire_point_result,
+        )
+
+    def admin_restore_point(
+        self,
+        *,
+        bound_book_id: str | None,
+        point_id: str,
+        base_version: int,
+        reason: str,
+    ) -> Any:
+        return self._record(
+            "admin_restore_point",
+            {
+                "bound_book_id": bound_book_id,
+                "point_id": point_id,
+                "base_version": base_version,
+                "reason": reason,
+            },
+            self.restore_point_result,
+        )
+
+    def admin_revert_point(
+        self,
+        *,
+        bound_book_id: str | None,
+        point_id: str,
+        base_version: int,
+        target_version: int,
+        reason: str,
+    ) -> Any:
+        return self._record(
+            "admin_revert_point",
+            {
+                "bound_book_id": bound_book_id,
+                "point_id": point_id,
+                "base_version": base_version,
+                "target_version": target_version,
+                "reason": reason,
+            },
+            self.revert_point_result,
+        )
+
 
 def _build_admin_tools(box: Any) -> tuple[Any, ...]:
     from bookfriend.novel_app.memory_admin.tools import build_memory_admin_tools
@@ -708,10 +864,10 @@ def test_memory_admin_tool_name_constants_order_and_values() -> None:
 
     assert constants.ADMIN_ONLY_TOOL_NAMES == _ADMIN_ONLY_TOOL_NAMES
     assert type(constants.ADMIN_ONLY_TOOL_NAMES) is tuple
-    assert len(constants.ADMIN_ONLY_TOOL_NAMES) == 7
+    assert len(constants.ADMIN_ONLY_TOOL_NAMES) == 13
     assert constants.MEMORY_ADMIN_TOOL_NAMES == _ADMIN_WHITELIST_TOOL_NAMES
     assert type(constants.MEMORY_ADMIN_TOOL_NAMES) is tuple
-    assert len(constants.MEMORY_ADMIN_TOOL_NAMES) == 9
+    assert len(constants.MEMORY_ADMIN_TOOL_NAMES) == 15
     assert set(constants.ADMIN_ONLY_TOOL_NAMES) < set(constants.MEMORY_ADMIN_TOOL_NAMES)
     shared = set(constants.MEMORY_ADMIN_TOOL_NAMES) - set(constants.ADMIN_ONLY_TOOL_NAMES)
     assert shared == {"search_conversation", "search_wiki"}
@@ -887,7 +1043,7 @@ def test_policy_tool_filter_admin_whitelist_and_non_admin_exclusions() -> None:
 
     filtered = policy.tool_filter(friend_header)
     assert filtered is not None
-    assert len(filtered) == 8
+    assert len(filtered) == 9
     assert set(filtered) == set(_BASE_NOVEL_TOOL_NAMES)
     for name in (*_ADMIN_ONLY_TOOL_NAMES, *_HIDDEN_TOOL_NAMES):
         assert name not in filtered
@@ -3133,7 +3289,7 @@ def test_memory_admin_package_exports_and_tools_order() -> None:
     box = _box(_FakeAdminService(), enabled=True)
     tools = _build_admin_tools(box)
     assert isinstance(tools, tuple)
-    assert len(tools) == 7
+    assert len(tools) == 13
     assert tuple(tool.name for tool in tools) == _ADMIN_ONLY_TOOL_NAMES
     assert all(isinstance(tool, ToolDefinition) for tool in tools)
     assert all(callable(tool.execute) and callable(tool.output.render) for tool in tools)
@@ -3144,8 +3300,17 @@ def test_admin_tool_flags_timeouts_and_present_call() -> None:
     """锚点：§5.4 read/list 只读幂等；5 写工具非只读非幂等；仅 merge/retire destructive；timeout=30；标题/kind。"""
     box = _box(_FakeAdminService(), enabled=True)
     tools = _build_admin_tools_map(box)
-    read_only_names = ("list_memory_pages", "read_memory_page")
-    destructive_names = ("merge_memory_pages", "retire_memory_page")
+    read_only_names = (
+        "list_memory_pages",
+        "list_memory_points",
+        "read_memory_page",
+        "read_memory_point",
+    )
+    destructive_names = (
+        "merge_memory_pages",
+        "retire_memory_page",
+        "retire_memory_point",
+    )
     for name in _ADMIN_ONLY_TOOL_NAMES:
         tool = tools[name]
         assert tool.timeout_s == 30.0
@@ -3169,6 +3334,12 @@ def test_admin_tool_flags_timeouts_and_present_call() -> None:
         "retire_memory_page": ("遗忘记忆页", "edit"),
         "restore_memory_page": ("恢复记忆页", "edit"),
         "revert_memory_page": ("回退记忆页", "edit"),
+        "list_memory_points": ("查看记忆点列表", "read"),
+        "read_memory_point": ("读取记忆点", "read"),
+        "update_memory_point": ("修改记忆点", "edit"),
+        "retire_memory_point": ("遗忘记忆点", "edit"),
+        "restore_memory_point": ("恢复记忆点", "edit"),
+        "revert_memory_point": ("回退记忆点", "edit"),
     }
     for name, (title, kind) in expected_present.items():
         view = tools[name].present_call({"x": 1})
@@ -3208,6 +3379,12 @@ def test_admin_tool_parameter_and_output_schemas_contract() -> None:
         "retire_memory_page": {"page_id", "base_version", "reason"},
         "restore_memory_page": {"page_id", "base_version", "reason"},
         "revert_memory_page": {"page_id", "base_version", "target_version", "reason"},
+        "list_memory_points": {"scope", "status", "limit", "offset"},
+        "read_memory_point": {"point_id"},
+        "update_memory_point": {"point_id", "base_version", "content", "importance", "reason"},
+        "retire_memory_point": {"point_id", "base_version", "reason"},
+        "restore_memory_point": {"point_id", "base_version", "reason"},
+        "revert_memory_point": {"point_id", "base_version", "target_version", "reason"},
     }
     expected_required = {
         "list_memory_pages": set(),
@@ -3225,6 +3402,12 @@ def test_admin_tool_parameter_and_output_schemas_contract() -> None:
         "retire_memory_page": {"page_id", "base_version", "reason"},
         "restore_memory_page": {"page_id", "base_version", "reason"},
         "revert_memory_page": {"page_id", "base_version", "target_version", "reason"},
+        "list_memory_points": set(),
+        "read_memory_point": {"point_id"},
+        "update_memory_point": {"point_id", "base_version", "reason"},
+        "retire_memory_point": {"point_id", "base_version", "reason"},
+        "restore_memory_point": {"point_id", "base_version", "reason"},
+        "revert_memory_point": {"point_id", "base_version", "target_version", "reason"},
     }
     for name in _ADMIN_ONLY_TOOL_NAMES:
         params = tools[name].parameters
@@ -3332,6 +3515,60 @@ def test_admin_tool_parameter_and_output_schemas_contract() -> None:
         "revert_memory_page": {
             "pageId",
             "title",
+            "version",
+            "previousVersion",
+            "restoredFromVersion",
+        },
+        "list_memory_points": {
+            "scope",
+            "bookId",
+            "status",
+            "total",
+            "limit",
+            "offset",
+            "points",
+        },
+        "read_memory_point": {
+            "pointId",
+            "scope",
+            "bookId",
+            "content",
+            "importance",
+            "status",
+            "version",
+            "updatedAtMs",
+            "evidence",
+            "revisions",
+        },
+        "update_memory_point": {
+            "pointId",
+            "content",
+            "importance",
+            "status",
+            "version",
+            "previousVersion",
+        },
+        "retire_memory_point": {
+            "pointId",
+            "content",
+            "importance",
+            "status",
+            "version",
+            "previousVersion",
+        },
+        "restore_memory_point": {
+            "pointId",
+            "content",
+            "importance",
+            "status",
+            "version",
+            "previousVersion",
+        },
+        "revert_memory_point": {
+            "pointId",
+            "content",
+            "importance",
+            "status",
             "version",
             "previousVersion",
             "restoredFromVersion",
@@ -4209,6 +4446,12 @@ def test_admin_tools_map_service_errors_to_codes() -> None:
         "retire_memory_page": "admin_retire_page",
         "restore_memory_page": "admin_restore_page",
         "revert_memory_page": "admin_revert_page",
+        "list_memory_points": "admin_list_points",
+        "read_memory_point": "admin_read_point",
+        "update_memory_point": "admin_update_point",
+        "retire_memory_point": "admin_retire_point",
+        "restore_memory_point": "admin_restore_point",
+        "revert_memory_point": "admin_revert_point",
     }
     error_cases = (
         (MemoryPageNotFoundError("记忆页不存在"), "MEMORY_PAGE_NOT_FOUND"),
@@ -4313,6 +4556,7 @@ def test_memory_admin_domain_build_and_shared_tools_not_duplicated(
         "save_memory",
         "search_conversation",
         "search_wiki",
+        "search_memory_points",
     )
     memory_components.lifecycle.close()
 

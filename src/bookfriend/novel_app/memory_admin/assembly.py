@@ -20,7 +20,7 @@ def build_memory_admin_domain(
     *,
     book_title_resolver: Callable[[str], str | None] | None = None,
 ) -> DomainPack:
-    """构造仅含 7 个管理员专属工具的管理员 DomainPack（共享只读工具留在记忆域）。"""
+    """构造仅含 13 个管理员专属工具的管理员 DomainPack（共享只读工具留在记忆域）。"""
     admin_context = build_memory_admin_prompt_context(
         box, book_title_resolver=book_title_resolver
     )

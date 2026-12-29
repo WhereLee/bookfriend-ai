@@ -1,4 +1,3 @@
-
 from .estimate import (
     estimate_block,
     estimate_message,
@@ -7,13 +6,19 @@ from .estimate import (
     estimate_tools,
 )
 from .meter import TokenMeasurement, TokenMeter
-from .surface_fold import SurfaceFold, SurfacePriceNode, fold_surface
+from .surface_fold import (
+    SurfaceFold,
+    SurfacePriceNode,
+    apply_surface_event,
+    fold_surface,
+)
 
 __all__ = [
     "SurfaceFold",
     "SurfacePriceNode",
     "TokenMeasurement",
     "TokenMeter",
+    "apply_surface_event",
     "estimate_block",
     "estimate_message",
     "estimate_messages",

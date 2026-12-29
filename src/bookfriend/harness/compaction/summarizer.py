@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import replace
-from typing import Any
+from typing import Any, Callable, Mapping
 
 from ..llm.attempt_plan import (
     attempt_allowance,
@@ -318,47 +318,16 @@ class LlmSummarizer:
         cancel = signal or CancelToken()
         positions = route_positions(plan)
 
-        def attempt_factory(route: Route):
-            route_index = positions.get((route.provider, route.model), 0)
-            policy = route.retry_policy or default_policy
-
-            def make(state: RetryState) -> AttemptRun:
-                prepared = prepare_attempt_call(
-                    self.llm,
-                    route,
-                    cancel,
-                    max_tokens=max_tokens,
-                )
-                attempts_left = attempt_allowance(policy, state.retry)
-                timeouts = attempt_timeouts(
-                    prepared,
-                    remaining_budget_s(input_.deadline),
-                    route_index=route_index,
-                    route_count=len(plan.routes),
-                    attempts_left=attempts_left,
-                    timeout_max_retries=policy.timeout_max_retries,
-                )
-                request_timeout_s = (
-                    None if timeouts is None else timeouts.request_timeout_s
-                )
-                stream_idle_timeout_s = (
-                    None if timeouts is None else timeouts.stream_idle_timeout_s
-                )
-                options = GenerateOptions(
-                    provider=route.provider,
-                    model=route.model,
-                    messages=message_tuple,
-                    tools=selected_tools,
-                    max_tokens=prepared.config.max_tokens,
-                    cancel=cancel,
-                    purpose="compaction",
-                    request_timeout_s=request_timeout_s,
-                    stream_idle_timeout_s=stream_idle_timeout_s,
-                )
-                return build_attempt_run(route, prepared, options)
-
-            return make
-
+        attempt_factory = self._build_attempt_factory(
+            plan,
+            positions,
+            default_policy,
+            message_tuple=message_tuple,
+            selected_tools=selected_tools,
+            max_tokens=max_tokens,
+            cancel=cancel,
+            deadline=input_.deadline,
+        )
         outcome = None
         stream = FallbackExecutor().stream(
             plan,
@@ -385,8 +354,8 @@ class LlmSummarizer:
             if callable(close):
                 try:
                     close()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log.warning("summarizer stream close failed: %s", type(exc).__name__, exc_info=True)
         if cancel.cancelled or isinstance(outcome, AbortedOutcome):
             raise CompactionError("compaction cancelled", code="cancelled")
         if isinstance(outcome, FailureOutcome):
@@ -429,6 +398,61 @@ class LlmSummarizer:
             raw_output=raw_blocks,
             llm_stream_call=True,
         )
+
+    def _build_attempt_factory(
+        self,
+        plan: RoutePlan,
+        positions: Mapping[tuple[str, str], int],
+        default_policy: RetryPolicy,
+        *,
+        message_tuple: tuple[Any, ...],
+        selected_tools: tuple[Any, ...] | None,
+        max_tokens: int,
+        cancel: CancelToken,
+        deadline: float | None,
+    ) -> Callable[[Route], Callable[[RetryState], AttemptRun]]:
+        def attempt_factory(route: Route):
+            route_index = positions.get((route.provider, route.model), 0)
+            policy = route.retry_policy or default_policy
+
+            def make(state: RetryState) -> AttemptRun:
+                prepared = prepare_attempt_call(
+                    self.llm,
+                    route,
+                    cancel,
+                    max_tokens=max_tokens,
+                )
+                attempts_left = attempt_allowance(policy, state.retry)
+                timeouts = attempt_timeouts(
+                    prepared,
+                    remaining_budget_s(deadline),
+                    route_index=route_index,
+                    route_count=len(plan.routes),
+                    attempts_left=attempts_left,
+                    timeout_max_retries=policy.timeout_max_retries,
+                )
+                request_timeout_s = (
+                    None if timeouts is None else timeouts.request_timeout_s
+                )
+                stream_idle_timeout_s = (
+                    None if timeouts is None else timeouts.stream_idle_timeout_s
+                )
+                options = GenerateOptions(
+                    provider=route.provider,
+                    model=route.model,
+                    messages=message_tuple,
+                    tools=selected_tools,
+                    max_tokens=prepared.config.max_tokens,
+                    cancel=cancel,
+                    purpose="compaction",
+                    request_timeout_s=request_timeout_s,
+                    stream_idle_timeout_s=stream_idle_timeout_s,
+                )
+                return build_attempt_run(route, prepared, options)
+
+            return make
+        return attempt_factory
+
 
 
 __all__ = ["INSTRUCTION", "LlmSummarizer"]

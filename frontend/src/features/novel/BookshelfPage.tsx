@@ -6,6 +6,7 @@ import {
   ChevronRight,
   History,
   MoreHorizontal,
+  Pencil,
   Moon,
   RefreshCw,
   Sun,
@@ -34,6 +35,7 @@ import { useToast } from "@/components/ui/Toast";
 import { formatSessionTime } from "@/lib/format";
 import { formatCount } from "@/features/novel/novelUtils";
 import { SessionIssuesBanner } from "@/features/sessions/SessionIssuesBanner";
+import { NovelEditBookDialog } from "./NovelEditBookDialog";
 import { NovelRulesDialog } from "./NovelRulesDialog";
 import { NovelUploadDialog } from "./NovelUploadDialog";
 
@@ -89,6 +91,7 @@ export function BookshelfPage({
   const [ruleToRemove, setRuleToRemove] = useState<NovelRule | null>(null);
   const [ruleRemoveBusy, setRuleRemoveBusy] = useState(false);
   const [bookToRemove, setBookToRemove] = useState<NovelBook | null>(null);
+  const [bookToEdit, setBookToEdit] = useState<NovelBook | null>(null);
   const [bookRemoveBusy, setBookRemoveBusy] = useState(false);
   const rulesTokenRef = useRef(0);
 
@@ -350,6 +353,12 @@ export function BookshelfPage({
                       </MenuTrigger>
                       <MenuContent>
                         <MenuItem
+                          icon={<Pencil aria-hidden="true" className="size-3.5" />}
+                          onSelect={() => setBookToEdit(book)}
+                        >
+                          编辑书名和作者
+                        </MenuItem>
+                        <MenuItem
                           icon={<Trash2 aria-hidden="true" className="size-3.5" />}
                           danger
                           onSelect={() => setBookToRemove(book)}
@@ -420,6 +429,24 @@ export function BookshelfPage({
         onOpenChange={setUploadOpen}
         onImported={handleImported}
       />
+
+      {bookToEdit ? (
+        <NovelEditBookDialog
+          key={bookToEdit.id}
+          book={bookToEdit}
+          onOpenChange={(open) => {
+            if (!open) setBookToEdit(null);
+          }}
+          onSaved={(updated) => {
+            pushToast({
+              tone: "success",
+              title: "已保存书籍信息",
+              message: `《${updated.title}》${updated.author ? ` · ${updated.author}` : ""}`,
+            });
+            void Promise.resolve(onRefreshBooks());
+          }}
+        />
+      ) : null}
 
       <NovelRulesDialog
         open={rulesOpen}

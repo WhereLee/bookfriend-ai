@@ -2,39 +2,39 @@
 
 > 自动生成，请勿手改：运行 `python -m tools.project_knowledge update` 重建。 事实层为 `index.json`，意图层为 `docs/project/contracts.json` 与 `decisions.json`，更新协议见 `docs/project/README.md` §6。
 
-- 来源指纹：`53451581acda0e6004ac902601aeeb72e9e1b272c3563334e2e058fc8da99d56`（输入 360 个文件；换行归一、相对 POSIX 路径、无时间戳/绝对路径/提交号）
+- 来源指纹：`9aba03b3eb994e3518d7ea72b8e17a0b065f32a5a6f35e6c847de432c8015804`（输入 374 个文件；换行归一、相对 POSIX 路径、无时间戳/绝对路径/提交号）
 - 生成物：`index.json`（机器可读事实）、`repo-map.md`（本文件）、`manifest.json`（指纹与 SHA-256）
 
 ## 1. 规模
 
 | 指标 | 数量 |
 |---|---:|
-| Python 模块 | 167 |
-| 前端模块 | 76 |
-| 模块合计 | 243 |
-| 符号（函数/类/方法/TS 声明） | 2869 |
-| 调用/引用候选边 | 5291 |
-| HTTP 路由 | 33 |
-| 工具定义 | 22 |
-| 测试文件 | 101 |
-| 测试用例/标题 | 879 |
-| 契约 | 42 |
-| 决策 | 25 |
-| 理解基准 case | 15 |
+| Python 模块 | 169 |
+| 前端模块 | 78 |
+| 模块合计 | 247 |
+| 符号（函数/类/方法/TS 声明） | 3095 |
+| 调用/引用候选边 | 5723 |
+| HTTP 路由 | 38 |
+| 工具定义 | 29 |
+| 测试文件 | 109 |
+| 测试用例/标题 | 889 |
+| 契约 | 51 |
+| 决策 | 35 |
+| 理解基准 case | 16 |
 
 ## 2. 层间依赖
 
 依赖边来自索引内模块的直接 import（外部包不计）；同层与跨层均列出。
 
-### Python（167 模块 / 2280 符号）
+### Python（169 模块 / 2498 符号）
 
 | 层 | 模块数 | 符号数 |
 |---|---:|---:|
-| `(root)` | 5 | 18 |
-| `harness` | 99 | 1325 |
-| `local` | 16 | 262 |
-| `novel` | 10 | 172 |
-| `novel_app` | 37 | 503 |
+| `(root)` | 5 | 19 |
+| `harness` | 99 | 1389 |
+| `local` | 17 | 289 |
+| `novel` | 10 | 176 |
+| `novel_app` | 38 | 625 |
 
 | 源层 | 目标层 | 模块依赖边数 |
 |---|---|---:|
@@ -42,23 +42,23 @@
 | `(root)` | `local` | 4 |
 | `(root)` | `novel` | 1 |
 | `(root)` | `novel_app` | 1 |
-| `harness` | `harness` | 390 |
+| `harness` | `harness` | 388 |
 | `local` | `harness` | 58 |
-| `local` | `local` | 34 |
+| `local` | `local` | 36 |
 | `novel` | `novel` | 23 |
-| `novel_app` | `harness` | 23 |
+| `novel_app` | `harness` | 24 |
 | `novel_app` | `local` | 10 |
 | `novel_app` | `novel` | 13 |
-| `novel_app` | `novel_app` | 109 |
+| `novel_app` | `novel_app` | 111 |
 
-### 前端（76 模块 / 589 符号）
+### 前端（78 模块 / 597 符号）
 
 | 层 | 模块数 | 符号数 |
 |---|---:|---:|
 | `(root)` | 2 | 4 |
-| `api` | 3 | 112 |
+| `api` | 3 | 113 |
 | `components` | 21 | 117 |
-| `features` | 32 | 212 |
+| `features` | 34 | 219 |
 | `hooks` | 3 | 9 |
 | `lib` | 15 | 135 |
 
@@ -72,9 +72,9 @@
 | `components` | `components` | 17 |
 | `components` | `features` | 1 |
 | `components` | `lib` | 32 |
-| `features` | `api` | 33 |
-| `features` | `components` | 63 |
-| `features` | `features` | 44 |
+| `features` | `api` | 34 |
+| `features` | `components` | 67 |
+| `features` | `features` | 47 |
 | `features` | `hooks` | 6 |
 | `features` | `lib` | 53 |
 | `hooks` | `lib` | 3 |
@@ -84,70 +84,82 @@
 
 ## 3. 入口与对外面
 
-### 3.1 HTTP 路由（33）
+### 3.1 HTTP 路由（38）
 
 | 方法 | 路径 | 处理器 | 位置 |
 |---|---|---|---|
-| GET | `/api/health` | `health` | `src/bookfriend/local/server.py:705` |
-| PUT | `/api/model` | `select_model` | `src/bookfriend/local/server.py:709` |
-| GET | `/api/sessions` | `list_sessions` | `src/bookfriend/local/server.py:714` |
-| POST | `/api/sessions` | `create_session` | `src/bookfriend/local/server.py:718` |
-| GET | `/api/sessions/{session_id}` | `get_session` | `src/bookfriend/local/server.py:734` |
-| GET | `/api/sessions/{session_id}/messages` | `get_session_messages` | `src/bookfriend/local/server.py:738` |
-| POST | `/api/sessions/{session_id}/messages` | `send_message` | `src/bookfriend/local/server.py:748` |
-| POST | `/api/sessions/{session_id}/cancel` | `cancel` | `src/bookfriend/local/server.py:754` |
-| POST | `/api/sessions/{session_id}/resume` | `resume` | `src/bookfriend/local/server.py:758` |
-| POST | `/api/sessions/{session_id}/retry` | `retry` | `src/bookfriend/local/server.py:762` |
-| POST | `/api/sessions/{session_id}/compact` | `compact` | `src/bookfriend/local/server.py:766` |
-| POST | `/api/sessions/{session_id}/approvals/{approval_id}` | `resolve_approval` | `src/bookfriend/local/server.py:770` |
-| GET | `/api/sessions/{session_id}/subagents` | `list_subagents` | `src/bookfriend/local/server.py:778` |
-| GET | `/api/sessions/{session_id}/subagents/{child_id}` | `get_subagent` | `src/bookfriend/local/server.py:783` |
-| GET | `/api/sessions/{session_id}/jobs` | `list_jobs` | `src/bookfriend/local/server.py:787` |
-| POST | `/api/sessions/{session_id}/jobs/{job_id}/kill` | `kill_job` | `src/bookfriend/local/server.py:792` |
-| DELETE | `/api/sessions/{session_id}` | `delete_session` | `src/bookfriend/local/server.py:801` |
-| GET | `/api/sessions/{session_id}/events` | `session_events` | `src/bookfriend/local/server.py:806` |
-| GET | `/` | `index` | `src/bookfriend/local/server.py:891` |
-| GET | `/` | `index` | `src/bookfriend/local/server.py:904` |
-| POST | `/api/novel/import` | `import_novel` | `src/bookfriend/novel_app/http.py:49` |
-| GET | `/api/novel/books` | `list_books` | `src/bookfriend/novel_app/http.py:76` |
-| GET | `/api/novel/books/{book_id}/chapters` | `list_chapters` | `src/bookfriend/novel_app/http.py:88` |
-| GET | `/api/novel/books/{book_id}/chapters/{seq}` | `read_chapter` | `src/bookfriend/novel_app/http.py:95` |
-| GET | `/api/novel/rules` | `list_rules` | `src/bookfriend/novel_app/http.py:115` |
-| DELETE | `/api/novel/rules/{rule_id}` | `delete_rule` | `src/bookfriend/novel_app/http.py:122` |
-| DELETE | `/api/novel/books/{book_id}` | `delete_book` | `src/bookfriend/novel_app/http.py:129` |
+| GET | `/api/health` | `health` | `src/bookfriend/local/server.py:689` |
+| PUT | `/api/model` | `select_model` | `src/bookfriend/local/server.py:693` |
+| GET | `/api/sessions` | `list_sessions` | `src/bookfriend/local/server.py:700` |
+| POST | `/api/sessions` | `create_session` | `src/bookfriend/local/server.py:704` |
+| GET | `/api/sessions/{session_id}` | `get_session` | `src/bookfriend/local/server.py:720` |
+| PATCH | `/api/sessions/{session_id}` | `rename_session` | `src/bookfriend/local/server.py:724` |
+| GET | `/api/sessions/{session_id}/messages` | `get_session_messages` | `src/bookfriend/local/server.py:728` |
+| POST | `/api/sessions/{session_id}/messages` | `send_message` | `src/bookfriend/local/server.py:738` |
+| POST | `/api/sessions/{session_id}/cancel` | `cancel` | `src/bookfriend/local/server.py:744` |
+| POST | `/api/sessions/{session_id}/resume` | `resume` | `src/bookfriend/local/server.py:748` |
+| POST | `/api/sessions/{session_id}/retry` | `retry` | `src/bookfriend/local/server.py:752` |
+| POST | `/api/sessions/{session_id}/compact` | `compact` | `src/bookfriend/local/server.py:756` |
+| POST | `/api/sessions/{session_id}/approvals/{approval_id}` | `resolve_approval` | `src/bookfriend/local/server.py:760` |
+| GET | `/api/sessions/{session_id}/subagents` | `list_subagents` | `src/bookfriend/local/server.py:770` |
+| GET | `/api/sessions/{session_id}/subagents/{child_id}` | `get_subagent` | `src/bookfriend/local/server.py:775` |
+| GET | `/api/sessions/{session_id}/jobs` | `list_jobs` | `src/bookfriend/local/server.py:779` |
+| POST | `/api/sessions/{session_id}/jobs/{job_id}/kill` | `kill_job` | `src/bookfriend/local/server.py:784` |
+| DELETE | `/api/sessions/{session_id}` | `delete_session` | `src/bookfriend/local/server.py:793` |
+| GET | `/api/sessions/{session_id}/events` | `session_events` | `src/bookfriend/local/server.py:805` |
+| GET | `/` | `index` | `src/bookfriend/local/server.py:892` |
+| GET | `/` | `index` | `src/bookfriend/local/server.py:905` |
+| POST | `/api/novel/import` | `import_novel` | `src/bookfriend/novel_app/http.py:56` |
+| GET | `/api/novel/books` | `list_books` | `src/bookfriend/novel_app/http.py:83` |
+| PATCH | `/api/novel/books/{book_id}` | `update_book` | `src/bookfriend/novel_app/http.py:95` |
+| GET | `/api/novel/books/{book_id}/chapters` | `list_chapters` | `src/bookfriend/novel_app/http.py:126` |
+| GET | `/api/novel/books/{book_id}/chapters/{seq}` | `read_chapter` | `src/bookfriend/novel_app/http.py:133` |
+| GET | `/api/novel/rules` | `list_rules` | `src/bookfriend/novel_app/http.py:153` |
+| DELETE | `/api/novel/rules/{rule_id}` | `delete_rule` | `src/bookfriend/novel_app/http.py:160` |
+| DELETE | `/api/novel/books/{book_id}` | `delete_book` | `src/bookfriend/novel_app/http.py:167` |
 | GET | `/status` | `memory_status` | `src/bookfriend/novel_app/memory/http.py:159` |
 | GET | `/pages` | `memory_pages` | `src/bookfriend/novel_app/memory/http.py:178` |
 | GET | `/pages/{page_id}` | `memory_page_detail` | `src/bookfriend/novel_app/memory/http.py:218` |
-| POST | `/extract` | `memory_extract` | `src/bookfriend/novel_app/memory/http.py:237` |
-| POST | `/vectorize` | `memory_vectorize` | `src/bookfriend/novel_app/memory/http.py:253` |
-| POST | `/review` | `memory_review` | `src/bookfriend/novel_app/memory/http.py:264` |
+| POST | `/extract` | `memory_extract` | `src/bookfriend/novel_app/memory/http.py:239` |
+| GET | `/profile` | `memory_profile` | `src/bookfriend/novel_app/memory/http.py:260` |
+| GET | `/extract/jobs` | `memory_extract_jobs` | `src/bookfriend/novel_app/memory/http.py:270` |
+| GET | `/book-prompts/{book_id}` | `memory_book_prompt` | `src/bookfriend/novel_app/memory/http.py:282` |
+| POST | `/book-prompts/{book_id}/revert` | `memory_book_prompt_revert` | `src/bookfriend/novel_app/memory/http.py:292` |
+| POST | `/review` | `memory_review` | `src/bookfriend/novel_app/memory/http.py:317` |
 
-### 3.2 工具定义（22）
+### 3.2 工具定义（29）
 
 | 工具名 | 模块 | 位置 |
 |---|---|---|
-| `job_output` | `bookfriend.harness.jobs.controls` | `src/bookfriend/harness/jobs/controls.py:292` |
-| `job_list` | `bookfriend.harness.jobs.controls` | `src/bookfriend/harness/jobs/controls.py:330` |
-| `job_kill` | `bookfriend.harness.jobs.controls` | `src/bookfriend/harness/jobs/controls.py:347` |
-| `send_message` | `bookfriend.harness.subagent.control` | `src/bookfriend/harness/subagent/control.py:234` |
-| `interrupt_agent` | `bookfriend.harness.subagent.control` | `src/bookfriend/harness/subagent/control.py:283` |
-| `list_agents` | `bookfriend.harness.subagent.control` | `src/bookfriend/harness/subagent/control.py:357` |
-| `wait_agent` | `bookfriend.harness.subagent.control` | `src/bookfriend/harness/subagent/control.py:424` |
-| `list_books` | `bookfriend.novel_app.domain` | `src/bookfriend/novel_app/domain.py:446` |
-| `list_chapters` | `bookfriend.novel_app.domain` | `src/bookfriend/novel_app/domain.py:485` |
-| `read_chapter` | `bookfriend.novel_app.domain` | `src/bookfriend/novel_app/domain.py:548` |
-| `search_text` | `bookfriend.novel_app.domain` | `src/bookfriend/novel_app/domain.py:623` |
-| `read_wiki_page` | `bookfriend.novel_app.memory.tools` | `src/bookfriend/novel_app/memory/tools.py:321` |
-| `save_memory` | `bookfriend.novel_app.memory.tools` | `src/bookfriend/novel_app/memory/tools.py:471` |
-| `search_conversation` | `bookfriend.novel_app.memory.tools` | `src/bookfriend/novel_app/memory/tools.py:647` |
-| `search_wiki` | `bookfriend.novel_app.memory.tools` | `src/bookfriend/novel_app/memory/tools.py:835` |
-| `list_memory_pages` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:550` |
-| `read_memory_page` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:662` |
-| `update_memory_page` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:885` |
-| `merge_memory_pages` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:1142` |
-| `retire_memory_page` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:1248` |
-| `restore_memory_page` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:1293` |
-| `revert_memory_page` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:1399` |
+| `job_output` | `bookfriend.harness.jobs.controls` | `src/bookfriend/harness/jobs/controls.py:245` |
+| `job_list` | `bookfriend.harness.jobs.controls` | `src/bookfriend/harness/jobs/controls.py:273` |
+| `job_kill` | `bookfriend.harness.jobs.controls` | `src/bookfriend/harness/jobs/controls.py:343` |
+| `send_message` | `bookfriend.harness.subagent.control` | `src/bookfriend/harness/subagent/control.py:236` |
+| `interrupt_agent` | `bookfriend.harness.subagent.control` | `src/bookfriend/harness/subagent/control.py:285` |
+| `list_agents` | `bookfriend.harness.subagent.control` | `src/bookfriend/harness/subagent/control.py:359` |
+| `wait_agent` | `bookfriend.harness.subagent.control` | `src/bookfriend/harness/subagent/control.py:426` |
+| `list_books` | `bookfriend.novel_app.domain` | `src/bookfriend/novel_app/domain.py:372` |
+| `list_chapters` | `bookfriend.novel_app.domain` | `src/bookfriend/novel_app/domain.py:450` |
+| `read_chapter` | `bookfriend.novel_app.domain` | `src/bookfriend/novel_app/domain.py:527` |
+| `search_text` | `bookfriend.novel_app.domain` | `src/bookfriend/novel_app/domain.py:711` |
+| `read_wiki_page` | `bookfriend.novel_app.memory.tools` | `src/bookfriend/novel_app/memory/tools.py:281` |
+| `save_memory` | `bookfriend.novel_app.memory.tools` | `src/bookfriend/novel_app/memory/tools.py:437` |
+| `search_conversation` | `bookfriend.novel_app.memory.tools` | `src/bookfriend/novel_app/memory/tools.py:674` |
+| `search_wiki` | `bookfriend.novel_app.memory.tools` | `src/bookfriend/novel_app/memory/tools.py:875` |
+| `search_memory_points` | `bookfriend.novel_app.memory.tools` | `src/bookfriend/novel_app/memory/tools.py:1091` |
+| `list_memory_pages` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:554` |
+| `read_memory_page` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:666` |
+| `update_memory_page` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:924` |
+| `merge_memory_pages` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:1195` |
+| `retire_memory_page` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:1301` |
+| `restore_memory_page` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:1346` |
+| `revert_memory_page` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:1452` |
+| `list_memory_points` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:1633` |
+| `read_memory_point` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:1789` |
+| `update_memory_point` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:1890` |
+| `retire_memory_point` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:1960` |
+| `restore_memory_point` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:2010` |
+| `revert_memory_point` | `bookfriend.novel_app.memory_admin.tools` | `src/bookfriend/novel_app/memory_admin/tools.py:2112` |
 
 ### 3.3 事件来源常量（2）
 
@@ -164,7 +176,7 @@
 
 - `src/bookfriend/__init__.py`（`bookfriend`，0 符号）
 - `src/bookfriend/__main__.py`（`bookfriend.__main__`，1 符号）
-- `src/bookfriend/backup.py`（`bookfriend.backup`，8 符号）
+- `src/bookfriend/backup.py`（`bookfriend.backup`，9 符号）
 - `src/bookfriend/benchmark.py`（`bookfriend.benchmark`，8 符号） → `bookfriend.harness.session`, `bookfriend.local.config`, `bookfriend.local.runtime`, `bookfriend.novel.service`
 - `src/bookfriend/composition.py`（`bookfriend.composition`，1 符号） → `bookfriend.local.config`, `bookfriend.local.server`, `bookfriend.novel_app.feature`
 
@@ -174,7 +186,7 @@
 - `src/bookfriend/harness/agent/__init__.py`（`bookfriend.harness.agent`，0 符号） → `bookfriend.harness.agent.errors`, `bookfriend.harness.agent.inbox`, `bookfriend.harness.agent.loop`, `bookfriend.harness.agent.messages`, `bookfriend.harness.agent.prompt`, `bookfriend.harness.agent.stream`, `bookfriend.harness.agent.tool_step`, `bookfriend.harness.agent.types`
 - `src/bookfriend/harness/agent/errors.py`（`bookfriend.harness.agent.errors`，11 符号） → `bookfriend.harness.agent.types`
 - `src/bookfriend/harness/agent/inbox.py`（`bookfriend.harness.agent.inbox`，28 符号） → `bookfriend.harness.callbacks`, `bookfriend.harness.session.payloads`, `bookfriend.harness.session.session`, `bookfriend.harness.session.types`
-- `src/bookfriend/harness/agent/loop.py`（`bookfriend.harness.agent.loop`，71 符号） → `bookfriend.harness.agent.errors`, `bookfriend.harness.agent.inbox`, `bookfriend.harness.agent.messages`, `bookfriend.harness.agent.prompt`, `bookfriend.harness.agent.stream`, `bookfriend.harness.agent.tool_progress`, `bookfriend.harness.agent.tool_step`, `bookfriend.harness.agent.types`, `bookfriend.harness.callbacks`, `bookfriend.harness.compaction.types`, `bookfriend.harness.context.runtime`, `bookfriend.harness.llm.attempt_plan`, `bookfriend.harness.llm.attempts`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.circuit`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.fallback`, `bookfriend.harness.llm.retry`, `bookfriend.harness.llm.runtime`, `bookfriend.harness.llm.types`, `bookfriend.harness.meter.estimate`, `bookfriend.harness.session`, `bookfriend.harness.session.payloads`, `bookfriend.harness.standards`, `bookfriend.harness.tools`
+- `src/bookfriend/harness/agent/loop.py`（`bookfriend.harness.agent.loop`，74 符号） → `bookfriend.harness.agent.errors`, `bookfriend.harness.agent.inbox`, `bookfriend.harness.agent.messages`, `bookfriend.harness.agent.prompt`, `bookfriend.harness.agent.stream`, `bookfriend.harness.agent.tool_progress`, `bookfriend.harness.agent.tool_step`, `bookfriend.harness.agent.types`, `bookfriend.harness.callbacks`, `bookfriend.harness.compaction.types`, `bookfriend.harness.context.runtime`, `bookfriend.harness.llm.attempt_plan`, `bookfriend.harness.llm.attempts`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.circuit`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.fallback`, `bookfriend.harness.llm.retry`, `bookfriend.harness.llm.runtime`, `bookfriend.harness.llm.types`, `bookfriend.harness.meter.estimate`, `bookfriend.harness.session`, `bookfriend.harness.session.payloads`, `bookfriend.harness.standards`, `bookfriend.harness.tools`
 - `src/bookfriend/harness/agent/messages.py`（`bookfriend.harness.agent.messages`，0 符号） → `bookfriend.harness.llm.messages`
 - `src/bookfriend/harness/agent/prompt.py`（`bookfriend.harness.agent.prompt`，6 符号） → `bookfriend.harness.llm.types`, `bookfriend.harness.session.session`
 - `src/bookfriend/harness/agent/stream.py`（`bookfriend.harness.agent.stream`，12 符号） → `bookfriend.harness.llm.assembler`, `bookfriend.harness.llm.stream`, `bookfriend.harness.llm.types`
@@ -187,21 +199,21 @@
 - `src/bookfriend/harness/compaction/evidence.py`（`bookfriend.harness.compaction.evidence`，14 符号） → `bookfriend.harness.compaction.pairing`, `bookfriend.harness.session.events`, `bookfriend.harness.standards`
 - `src/bookfriend/harness/compaction/pairing.py`（`bookfriend.harness.compaction.pairing`，9 符号） → `bookfriend.harness.session.events`, `bookfriend.harness.session.session`, `bookfriend.harness.session.types`
 - `src/bookfriend/harness/compaction/pruner.py`（`bookfriend.harness.compaction.pruner`，7 符号） → `bookfriend.harness.compaction.pairing`, `bookfriend.harness.compaction.types`, `bookfriend.harness.meter.estimate`, `bookfriend.harness.session.payloads`, `bookfriend.harness.session.session`, `bookfriend.harness.session.types`, `bookfriend.harness.standards`, `bookfriend.harness.textfit`
-- `src/bookfriend/harness/compaction/region.py`（`bookfriend.harness.compaction.region`，18 符号） → `bookfriend.harness.compaction.evidence`, `bookfriend.harness.compaction.pairing`, `bookfriend.harness.compaction.types`, `bookfriend.harness.meter.estimate`, `bookfriend.harness.session.events`, `bookfriend.harness.session.payloads`, `bookfriend.harness.session.session`, `bookfriend.harness.session.types`
-- `src/bookfriend/harness/compaction/summarizer.py`（`bookfriend.harness.compaction.summarizer`，10 符号） → `bookfriend.harness.compaction.types`, `bookfriend.harness.llm.attempt_plan`, `bookfriend.harness.llm.attempts`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.circuit`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.fallback`, `bookfriend.harness.llm.messages`, `bookfriend.harness.llm.retry`, `bookfriend.harness.llm.runtime`, `bookfriend.harness.llm.types`, `bookfriend.harness.meter.estimate`, `bookfriend.harness.standards`
+- `src/bookfriend/harness/compaction/region.py`（`bookfriend.harness.compaction.region`，20 符号） → `bookfriend.harness.compaction.evidence`, `bookfriend.harness.compaction.pairing`, `bookfriend.harness.compaction.types`, `bookfriend.harness.meter.estimate`, `bookfriend.harness.session.events`, `bookfriend.harness.session.payloads`, `bookfriend.harness.session.session`, `bookfriend.harness.session.types`
+- `src/bookfriend/harness/compaction/summarizer.py`（`bookfriend.harness.compaction.summarizer`，11 符号） → `bookfriend.harness.compaction.types`, `bookfriend.harness.llm.attempt_plan`, `bookfriend.harness.llm.attempts`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.circuit`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.fallback`, `bookfriend.harness.llm.messages`, `bookfriend.harness.llm.retry`, `bookfriend.harness.llm.runtime`, `bookfriend.harness.llm.types`, `bookfriend.harness.meter.estimate`, `bookfriend.harness.standards`
 - `src/bookfriend/harness/compaction/types.py`（`bookfriend.harness.compaction.types`，16 符号） → `bookfriend.harness.standards`
 - `src/bookfriend/harness/context/__init__.py`（`bookfriend.harness.context`，0 符号） → `bookfriend.harness.context.admission`, `bookfriend.harness.context.runtime`, `bookfriend.harness.context.system_prompt`
 - `src/bookfriend/harness/context/admission.py`（`bookfriend.harness.context.admission`，8 符号） → `bookfriend.harness.session.events`, `bookfriend.harness.session.payloads`, `bookfriend.harness.session.session`, `bookfriend.harness.session.types`
 - `src/bookfriend/harness/context/runtime.py`（`bookfriend.harness.context.runtime`，12 符号） → `bookfriend.harness.session.session`, `bookfriend.harness.session.types`
 - `src/bookfriend/harness/context/system_prompt.py`（`bookfriend.harness.context.system_prompt`，14 符号） → `bookfriend.harness.agent.prompt`, `bookfriend.harness.context.admission`, `bookfriend.harness.llm.types`, `bookfriend.harness.session.session`
 - `src/bookfriend/harness/domain/__init__.py`（`bookfriend.harness.domain`，0 符号） → `bookfriend.harness.domain.registry`, `bookfriend.harness.domain.types`, `bookfriend.harness.tools.errors`
-- `src/bookfriend/harness/domain/registry.py`（`bookfriend.harness.domain.registry`，12 符号） → `bookfriend.harness.context.system_prompt`, `bookfriend.harness.domain.types`, `bookfriend.harness.tools.errors`, `bookfriend.harness.tools.registry`, `bookfriend.harness.tools.types`
+- `src/bookfriend/harness/domain/registry.py`（`bookfriend.harness.domain.registry`，15 符号） → `bookfriend.harness.context.system_prompt`, `bookfriend.harness.domain.types`, `bookfriend.harness.tools.errors`, `bookfriend.harness.tools.registry`, `bookfriend.harness.tools.types`
 - `src/bookfriend/harness/domain/types.py`（`bookfriend.harness.domain.types`，9 符号） → `bookfriend.harness.context.system_prompt`, `bookfriend.harness.tools.types`
 - `src/bookfriend/harness/jobs/__init__.py`（`bookfriend.harness.jobs`，0 符号） → `bookfriend.harness.jobs.controls`, `bookfriend.harness.jobs.notify`, `bookfriend.harness.jobs.registry`, `bookfriend.harness.jobs.types`
-- `src/bookfriend/harness/jobs/controls.py`（`bookfriend.harness.jobs.controls`，9 符号） → `bookfriend.harness.jobs.notify`, `bookfriend.harness.jobs.registry`, `bookfriend.harness.jobs.types`, `bookfriend.harness.llm.types`, `bookfriend.harness.tools`, `bookfriend.harness.tools.errors`
-- `src/bookfriend/harness/jobs/notify.py`（`bookfriend.harness.jobs.notify`，26 符号） → `bookfriend.harness.jobs.registry`, `bookfriend.harness.jobs.types`
-- `src/bookfriend/harness/jobs/pump.py`（`bookfriend.harness.jobs.pump`，8 符号） → `bookfriend.harness.jobs.types`
-- `src/bookfriend/harness/jobs/registry.py`（`bookfriend.harness.jobs.registry`，38 符号） → `bookfriend.harness.jobs.pump`, `bookfriend.harness.jobs.ring`, `bookfriend.harness.jobs.types`, `bookfriend.harness.session`, `bookfriend.harness.session.payloads`
+- `src/bookfriend/harness/jobs/controls.py`（`bookfriend.harness.jobs.controls`，12 符号） → `bookfriend.harness.jobs.notify`, `bookfriend.harness.jobs.registry`, `bookfriend.harness.jobs.types`, `bookfriend.harness.llm.types`, `bookfriend.harness.tools`, `bookfriend.harness.tools.errors`
+- `src/bookfriend/harness/jobs/notify.py`（`bookfriend.harness.jobs.notify`，25 符号） → `bookfriend.harness.jobs.registry`, `bookfriend.harness.jobs.types`
+- `src/bookfriend/harness/jobs/pump.py`（`bookfriend.harness.jobs.pump`，9 符号） → `bookfriend.harness.jobs.types`
+- `src/bookfriend/harness/jobs/registry.py`（`bookfriend.harness.jobs.registry`，40 符号） → `bookfriend.harness.jobs.pump`, `bookfriend.harness.jobs.ring`, `bookfriend.harness.jobs.types`, `bookfriend.harness.session`, `bookfriend.harness.session.payloads`
 - `src/bookfriend/harness/jobs/ring.py`（`bookfriend.harness.jobs.ring`，9 符号） → `bookfriend.harness.jobs.types`
 - `src/bookfriend/harness/jobs/types.py`（`bookfriend.harness.jobs.types`，14 符号）
 - `src/bookfriend/harness/llm/__init__.py`（`bookfriend.harness.llm`，0 符号） → `bookfriend.harness.llm.adapter`, `bookfriend.harness.llm.adapters.anthropic_messages`, `bookfriend.harness.llm.assembler`, `bookfriend.harness.llm.attempts`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.circuit`, `bookfriend.harness.llm.config`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.fallback`, `bookfriend.harness.llm.protocols`, `bookfriend.harness.llm.retry`, `bookfriend.harness.llm.runtime`, `bookfriend.harness.llm.stream`, `bookfriend.harness.llm.types`
@@ -213,9 +225,9 @@
 - `src/bookfriend/harness/llm/adapters/http_stream.py`（`bookfriend.harness.llm.adapters.http_stream`，1 符号） → `bookfriend.harness.llm.adapters.common`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.sse`, `bookfriend.harness.llm.transport`, `bookfriend.harness.llm.types`
 - `src/bookfriend/harness/llm/adapters/messages_replay.py`（`bookfriend.harness.llm.adapters.messages_replay`，6 符号） → `bookfriend.harness.llm.types`
 - `src/bookfriend/harness/llm/adapters/messages_serialize.py`（`bookfriend.harness.llm.adapters.messages_serialize`，6 符号） → `bookfriend.harness.llm.adapters.messages_replay`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.types`
-- `src/bookfriend/harness/llm/adapters/messages_translate.py`（`bookfriend.harness.llm.adapters.messages_translate`，11 符号） → `bookfriend.harness.llm.adapters.common`, `bookfriend.harness.llm.adapters.finish`, `bookfriend.harness.llm.adapters.messages_replay`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.sse`, `bookfriend.harness.llm.types`
-- `src/bookfriend/harness/llm/adapters/openai_chat.py`（`bookfriend.harness.llm.adapters.openai_chat`，16 符号） → `bookfriend.harness.llm.adapter`, `bookfriend.harness.llm.adapters.common`, `bookfriend.harness.llm.adapters.finish`, `bookfriend.harness.llm.adapters.http_stream`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.config`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.protocols`, `bookfriend.harness.llm.sse`, `bookfriend.harness.llm.transport`, `bookfriend.harness.llm.types`, `bookfriend.harness.llm.usage`
-- `src/bookfriend/harness/llm/adapters/openai_responses.py`（`bookfriend.harness.llm.adapters.openai_responses`，18 符号） → `bookfriend.harness.llm.adapter`, `bookfriend.harness.llm.adapters.common`, `bookfriend.harness.llm.adapters.finish`, `bookfriend.harness.llm.adapters.http_stream`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.config`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.sse`, `bookfriend.harness.llm.transport`, `bookfriend.harness.llm.types`, `bookfriend.harness.llm.usage`
+- `src/bookfriend/harness/llm/adapters/messages_translate.py`（`bookfriend.harness.llm.adapters.messages_translate`，15 符号） → `bookfriend.harness.llm.adapters.common`, `bookfriend.harness.llm.adapters.finish`, `bookfriend.harness.llm.adapters.messages_replay`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.sse`, `bookfriend.harness.llm.types`
+- `src/bookfriend/harness/llm/adapters/openai_chat.py`（`bookfriend.harness.llm.adapters.openai_chat`，18 符号） → `bookfriend.harness.llm.adapter`, `bookfriend.harness.llm.adapters.common`, `bookfriend.harness.llm.adapters.finish`, `bookfriend.harness.llm.adapters.http_stream`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.config`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.protocols`, `bookfriend.harness.llm.sse`, `bookfriend.harness.llm.transport`, `bookfriend.harness.llm.types`, `bookfriend.harness.llm.usage`
+- `src/bookfriend/harness/llm/adapters/openai_responses.py`（`bookfriend.harness.llm.adapters.openai_responses`，22 符号） → `bookfriend.harness.llm.adapter`, `bookfriend.harness.llm.adapters.common`, `bookfriend.harness.llm.adapters.finish`, `bookfriend.harness.llm.adapters.http_stream`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.config`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.sse`, `bookfriend.harness.llm.transport`, `bookfriend.harness.llm.types`, `bookfriend.harness.llm.usage`
 - `src/bookfriend/harness/llm/assembler.py`（`bookfriend.harness.llm.assembler`，14 符号） → `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.types`
 - `src/bookfriend/harness/llm/attempt_plan.py`（`bookfriend.harness.llm.attempt_plan`，6 符号） → `bookfriend.harness.llm.attempts`, `bookfriend.harness.llm.budget`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.types`
 - `src/bookfriend/harness/llm/attempts.py`（`bookfriend.harness.llm.attempts`，18 符号） → `bookfriend.harness.llm.assembler`, `bookfriend.harness.llm.stream`, `bookfriend.harness.llm.types`
@@ -224,22 +236,22 @@
 - `src/bookfriend/harness/llm/circuit.py`（`bookfriend.harness.llm.circuit`，18 符号） → `bookfriend.harness.llm.errors`, `bookfriend.harness.standards`
 - `src/bookfriend/harness/llm/config.py`（`bookfriend.harness.llm.config`，6 符号） → `bookfriend.harness.llm.types`, `bookfriend.harness.session.types`, `bookfriend.harness.standards`
 - `src/bookfriend/harness/llm/errors.py`（`bookfriend.harness.llm.errors`，10 符号） → `bookfriend.harness.llm.types`
-- `src/bookfriend/harness/llm/fallback.py`（`bookfriend.harness.llm.fallback`，8 符号） → `bookfriend.harness.llm.attempts`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.circuit`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.retry`, `bookfriend.harness.llm.types`
+- `src/bookfriend/harness/llm/fallback.py`（`bookfriend.harness.llm.fallback`，9 符号） → `bookfriend.harness.llm.attempts`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.circuit`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.retry`, `bookfriend.harness.llm.types`
 - `src/bookfriend/harness/llm/messages.py`（`bookfriend.harness.llm.messages`，5 符号） → `bookfriend.harness.llm.types`
 - `src/bookfriend/harness/llm/protocols.py`（`bookfriend.harness.llm.protocols`，4 符号）
-- `src/bookfriend/harness/llm/retry.py`（`bookfriend.harness.llm.retry`，15 符号） → `bookfriend.harness.llm.attempts`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.types`, `bookfriend.harness.standards`
+- `src/bookfriend/harness/llm/retry.py`（`bookfriend.harness.llm.retry`，16 符号） → `bookfriend.harness.llm.attempts`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.types`, `bookfriend.harness.standards`
 - `src/bookfriend/harness/llm/runtime.py`（`bookfriend.harness.llm.runtime`，24 符号） → `bookfriend.harness.llm.adapter`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.retry`, `bookfriend.harness.llm.types`
 - `src/bookfriend/harness/llm/sse.py`（`bookfriend.harness.llm.sse`，2 符号） → `bookfriend.harness.llm.errors`, `bookfriend.harness.standards`
 - `src/bookfriend/harness/llm/stream.py`（`bookfriend.harness.llm.stream`，28 符号） → `bookfriend.harness.llm.assembler`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.types`
 - `src/bookfriend/harness/llm/transport.py`（`bookfriend.harness.llm.transport`，23 符号） → `bookfriend.harness.llm.cancel`, `bookfriend.harness.standards`
-- `src/bookfriend/harness/llm/types.py`（`bookfriend.harness.llm.types`，90 符号） → `bookfriend.harness.session.types`
+- `src/bookfriend/harness/llm/types.py`（`bookfriend.harness.llm.types`，89 符号） → `bookfriend.harness.session.types`
 - `src/bookfriend/harness/llm/usage.py`（`bookfriend.harness.llm.usage`，6 符号） → `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.types`
 - `src/bookfriend/harness/meter/__init__.py`（`bookfriend.harness.meter`，0 符号） → `bookfriend.harness.meter.estimate`, `bookfriend.harness.meter.meter`, `bookfriend.harness.meter.surface_fold`
 - `src/bookfriend/harness/meter/estimate.py`（`bookfriend.harness.meter.estimate`，6 符号） → `bookfriend.harness.standards`
-- `src/bookfriend/harness/meter/meter.py`（`bookfriend.harness.meter.meter`，7 符号） → `bookfriend.harness.meter.estimate`, `bookfriend.harness.meter.surface_fold`, `bookfriend.harness.session.events`, `bookfriend.harness.session.session`, `bookfriend.harness.session.types`
+- `src/bookfriend/harness/meter/meter.py`（`bookfriend.harness.meter.meter`，6 符号） → `bookfriend.harness.meter.estimate`, `bookfriend.harness.meter.surface_fold`, `bookfriend.harness.session.session`
 - `src/bookfriend/harness/meter/surface_fold.py`（`bookfriend.harness.meter.surface_fold`，7 符号） → `bookfriend.harness.meter.estimate`, `bookfriend.harness.session.events`, `bookfriend.harness.session.types`
 - `src/bookfriend/harness/session/__init__.py`（`bookfriend.harness.session`，0 符号） → `bookfriend.harness.session.events`, `bookfriend.harness.session.jsonl`, `bookfriend.harness.session.persistence`, `bookfriend.harness.session.repair`, `bookfriend.harness.session.session`, `bookfriend.harness.session.surface`, `bookfriend.harness.session.types`, `bookfriend.harness.session.views`
-- `src/bookfriend/harness/session/events.py`（`bookfriend.harness.session.events`，34 符号） → `bookfriend.harness.session.types`, `bookfriend.harness.standards`
+- `src/bookfriend/harness/session/events.py`（`bookfriend.harness.session.events`，60 符号） → `bookfriend.harness.session.types`, `bookfriend.harness.standards`
 - `src/bookfriend/harness/session/jsonl.py`（`bookfriend.harness.session.jsonl`，44 符号） → `bookfriend.harness.session.events`, `bookfriend.harness.session.persistence`, `bookfriend.harness.session.repair`, `bookfriend.harness.session.session`, `bookfriend.harness.session.types`, `bookfriend.harness.standards`
 - `src/bookfriend/harness/session/payloads.py`（`bookfriend.harness.session.payloads`，31 符号）
 - `src/bookfriend/harness/session/persistence.py`（`bookfriend.harness.session.persistence`，18 符号） → `bookfriend.harness.session.session`, `bookfriend.harness.session.types`
@@ -252,41 +264,42 @@
 - `src/bookfriend/harness/session/views.py`（`bookfriend.harness.session.views`，7 符号） → `bookfriend.harness.session.types`
 - `src/bookfriend/harness/standards.py`（`bookfriend.harness.standards`，7 符号）
 - `src/bookfriend/harness/subagent/__init__.py`（`bookfriend.harness.subagent`，0 符号） → `bookfriend.harness.subagent.control`, `bookfriend.harness.subagent.errors`, `bookfriend.harness.subagent.names`, `bookfriend.harness.subagent.runtime`, `bookfriend.harness.subagent.types`
-- `src/bookfriend/harness/subagent/control.py`（`bookfriend.harness.subagent.control`，6 符号） → `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.types`, `bookfriend.harness.subagent.errors`, `bookfriend.harness.subagent.names`, `bookfriend.harness.subagent.runtime`, `bookfriend.harness.subagent.types`, `bookfriend.harness.tools`
+- `src/bookfriend/harness/subagent/control.py`（`bookfriend.harness.subagent.control`，10 符号） → `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.types`, `bookfriend.harness.subagent.errors`, `bookfriend.harness.subagent.names`, `bookfriend.harness.subagent.runtime`, `bookfriend.harness.subagent.types`, `bookfriend.harness.tools`
 - `src/bookfriend/harness/subagent/errors.py`（`bookfriend.harness.subagent.errors`，3 符号）
 - `src/bookfriend/harness/subagent/names.py`（`bookfriend.harness.subagent.names`，5 符号） → `bookfriend.harness.subagent.errors`
-- `src/bookfriend/harness/subagent/runtime.py`（`bookfriend.harness.subagent.runtime`，74 符号） → `bookfriend.harness.agent.loop`, `bookfriend.harness.agent.types`, `bookfriend.harness.callbacks`, `bookfriend.harness.llm.fallback`, `bookfriend.harness.llm.types`, `bookfriend.harness.session`, `bookfriend.harness.session.payloads`, `bookfriend.harness.session.types`, `bookfriend.harness.standards`, `bookfriend.harness.subagent.errors`, `bookfriend.harness.subagent.names`, `bookfriend.harness.subagent.types`, `bookfriend.harness.tools`
+- `src/bookfriend/harness/subagent/runtime.py`（`bookfriend.harness.subagent.runtime`，78 符号） → `bookfriend.harness.agent.loop`, `bookfriend.harness.agent.types`, `bookfriend.harness.callbacks`, `bookfriend.harness.llm.fallback`, `bookfriend.harness.llm.types`, `bookfriend.harness.session`, `bookfriend.harness.session.payloads`, `bookfriend.harness.session.types`, `bookfriend.harness.standards`, `bookfriend.harness.subagent.errors`, `bookfriend.harness.subagent.names`, `bookfriend.harness.subagent.types`, `bookfriend.harness.tools`
 - `src/bookfriend/harness/subagent/types.py`（`bookfriend.harness.subagent.types`，11 符号） → `bookfriend.harness.agent.types`, `bookfriend.harness.session.payloads`
 - `src/bookfriend/harness/textfit.py`（`bookfriend.harness.textfit`，3 符号） → `bookfriend.harness.meter.estimate`
 - `src/bookfriend/harness/tools/__init__.py`（`bookfriend.harness.tools`，0 符号） → `bookfriend.harness.tools.approval`, `bookfriend.harness.tools.artifacts`, `bookfriend.harness.tools.batch`, `bookfriend.harness.tools.errors`, `bookfriend.harness.tools.output`, `bookfriend.harness.tools.pipeline`, `bookfriend.harness.tools.presentation`, `bookfriend.harness.tools.registry`, `bookfriend.harness.tools.schema`, `bookfriend.harness.tools.types`
 - `src/bookfriend/harness/tools/approval.py`（`bookfriend.harness.tools.approval`，10 符号） → `bookfriend.harness.llm.cancel`
 - `src/bookfriend/harness/tools/artifacts.py`（`bookfriend.harness.tools.artifacts`，12 符号） → `bookfriend.harness.standards`
-- `src/bookfriend/harness/tools/batch.py`（`bookfriend.harness.tools.batch`，3 符号） → `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.types`, `bookfriend.harness.standards`, `bookfriend.harness.tools.pipeline`, `bookfriend.harness.tools.types`
+- `src/bookfriend/harness/tools/batch.py`（`bookfriend.harness.tools.batch`，6 符号） → `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.types`, `bookfriend.harness.standards`, `bookfriend.harness.tools.pipeline`, `bookfriend.harness.tools.types`
 - `src/bookfriend/harness/tools/errors.py`（`bookfriend.harness.tools.errors`，12 符号）
 - `src/bookfriend/harness/tools/output.py`（`bookfriend.harness.tools.output`，5 符号） → `bookfriend.harness.meter.estimate`, `bookfriend.harness.standards`, `bookfriend.harness.textfit`, `bookfriend.harness.tools.artifacts`
-- `src/bookfriend/harness/tools/pipeline.py`（`bookfriend.harness.tools.pipeline`，35 符号） → `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.types`, `bookfriend.harness.standards`, `bookfriend.harness.tools.approval`, `bookfriend.harness.tools.errors`, `bookfriend.harness.tools.output`, `bookfriend.harness.tools.presentation`, `bookfriend.harness.tools.registry`, `bookfriend.harness.tools.schema`, `bookfriend.harness.tools.types`
+- `src/bookfriend/harness/tools/pipeline.py`（`bookfriend.harness.tools.pipeline`，37 符号） → `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.types`, `bookfriend.harness.standards`, `bookfriend.harness.tools.approval`, `bookfriend.harness.tools.errors`, `bookfriend.harness.tools.output`, `bookfriend.harness.tools.presentation`, `bookfriend.harness.tools.registry`, `bookfriend.harness.tools.schema`, `bookfriend.harness.tools.types`
 - `src/bookfriend/harness/tools/presentation.py`（`bookfriend.harness.tools.presentation`，23 符号） → `bookfriend.harness.llm.types`
 - `src/bookfriend/harness/tools/registry.py`（`bookfriend.harness.tools.registry`，8 符号） → `bookfriend.harness.llm.types`, `bookfriend.harness.tools.errors`, `bookfriend.harness.tools.types`
-- `src/bookfriend/harness/tools/schema.py`（`bookfriend.harness.tools.schema`，17 符号） → `bookfriend.harness.tools.errors`
+- `src/bookfriend/harness/tools/schema.py`（`bookfriend.harness.tools.schema`，18 符号） → `bookfriend.harness.tools.errors`
 - `src/bookfriend/harness/tools/types.py`（`bookfriend.harness.tools.types`，22 符号） → `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.types`, `bookfriend.harness.tools.errors`, `bookfriend.harness.tools.presentation`, `bookfriend.harness.tools.schema`
 
-#### `local`（16 模块）
+#### `local`（17 模块）
 
 - `src/bookfriend/local/__init__.py`（`bookfriend.local`，0 符号） → `bookfriend.local.config`, `bookfriend.local.runtime`
 - `src/bookfriend/local/approval.py`（`bookfriend.local.approval`，11 符号） → `bookfriend.harness.llm.cancel`, `bookfriend.harness.session`, `bookfriend.harness.tools.approval`
-- `src/bookfriend/local/config.py`（`bookfriend.local.config`，30 符号） → `bookfriend.harness.jobs`, `bookfriend.harness.llm.protocols`, `bookfriend.harness.standards`, `bookfriend.local.instructions`
+- `src/bookfriend/local/config.py`（`bookfriend.local.config`，35 符号） → `bookfriend.harness.jobs`, `bookfriend.harness.llm.protocols`, `bookfriend.harness.standards`, `bookfriend.local.instructions`
 - `src/bookfriend/local/errors.py`（`bookfriend.local.errors`，23 符号）
 - `src/bookfriend/local/features.py`（`bookfriend.local.features`，8 符号） → `bookfriend.harness.domain`, `bookfriend.harness.session.types`
 - `src/bookfriend/local/instructions.py`（`bookfriend.local.instructions`，4 符号）
-- `src/bookfriend/local/runtime.py`（`bookfriend.local.runtime`，38 符号） → `bookfriend.harness.agent`, `bookfriend.harness.agent.errors`, `bookfriend.harness.compaction`, `bookfriend.harness.context`, `bookfriend.harness.domain`, `bookfriend.harness.jobs`, `bookfriend.harness.llm`, `bookfriend.harness.llm.errors`, `bookfriend.harness.meter`, `bookfriend.harness.session`, `bookfriend.harness.session.events`, `bookfriend.harness.session.jsonl`, `bookfriend.harness.session.read_model`, `bookfriend.harness.session.titles`, `bookfriend.harness.session.types`, `bookfriend.harness.subagent`, `bookfriend.harness.tools`, `bookfriend.harness.tools.output`, `bookfriend.local.approval`, `bookfriend.local.config`, `bookfriend.local.errors`, `bookfriend.local.features`, `bookfriend.local.runtime_events`, `bookfriend.local.runtime_index`, `bookfriend.local.runtime_routing`, `bookfriend.local.runtime_support`, `bookfriend.local.runtime_views`, `bookfriend.local.session_index`, `bookfriend.local.session_runtime`, `bookfriend.local.sse`
+- `src/bookfriend/local/runtime.py`（`bookfriend.local.runtime`，40 符号） → `bookfriend.harness.agent`, `bookfriend.harness.agent.errors`, `bookfriend.harness.compaction`, `bookfriend.harness.context`, `bookfriend.harness.domain`, `bookfriend.harness.jobs`, `bookfriend.harness.llm`, `bookfriend.harness.llm.errors`, `bookfriend.harness.meter`, `bookfriend.harness.session`, `bookfriend.harness.session.events`, `bookfriend.harness.session.jsonl`, `bookfriend.harness.session.read_model`, `bookfriend.harness.session.titles`, `bookfriend.harness.session.types`, `bookfriend.harness.subagent`, `bookfriend.harness.tools`, `bookfriend.harness.tools.output`, `bookfriend.local.approval`, `bookfriend.local.config`, `bookfriend.local.errors`, `bookfriend.local.features`, `bookfriend.local.runtime_events`, `bookfriend.local.runtime_index`, `bookfriend.local.runtime_routing`, `bookfriend.local.runtime_support`, `bookfriend.local.runtime_views`, `bookfriend.local.session_index`, `bookfriend.local.session_runtime`, `bookfriend.local.session_titles`, `bookfriend.local.sse`
 - `src/bookfriend/local/runtime_events.py`（`bookfriend.local.runtime_events`，20 符号） → `bookfriend.harness.agent`, `bookfriend.harness.jobs`, `bookfriend.harness.session.read_model`, `bookfriend.harness.subagent`, `bookfriend.harness.tools`, `bookfriend.local.runtime_support`, `bookfriend.local.sse`
-- `src/bookfriend/local/runtime_index.py`（`bookfriend.local.runtime_index`，8 符号） → `bookfriend.harness.session`, `bookfriend.harness.session.titles`, `bookfriend.harness.session.types`, `bookfriend.local.runtime_support`, `bookfriend.local.session_index`
+- `src/bookfriend/local/runtime_index.py`（`bookfriend.local.runtime_index`，10 符号） → `bookfriend.harness.session`, `bookfriend.harness.session.titles`, `bookfriend.harness.session.types`, `bookfriend.local.errors`, `bookfriend.local.runtime_support`, `bookfriend.local.session_index`
 - `src/bookfriend/local/runtime_routing.py`（`bookfriend.local.runtime_routing`，20 符号） → `bookfriend.harness.llm`, `bookfriend.harness.llm.protocols`, `bookfriend.harness.session`, `bookfriend.local.config`, `bookfriend.local.errors`, `bookfriend.local.features`, `bookfriend.local.runtime_support`, `bookfriend.local.session_runtime`
 - `src/bookfriend/local/runtime_support.py`（`bookfriend.local.runtime_support`，13 符号） → `bookfriend.harness.agent`, `bookfriend.harness.compaction`, `bookfriend.harness.llm`, `bookfriend.harness.llm.adapters`, `bookfriend.harness.llm.config`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.protocols`, `bookfriend.harness.session`, `bookfriend.harness.tools`, `bookfriend.local.config`, `bookfriend.local.errors`
 - `src/bookfriend/local/runtime_views.py`（`bookfriend.local.runtime_views`，21 符号） → `bookfriend.harness.agent`, `bookfriend.harness.jobs`, `bookfriend.harness.meter`, `bookfriend.harness.session`, `bookfriend.harness.session.read_model`, `bookfriend.harness.session.titles`, `bookfriend.harness.session.types`, `bookfriend.harness.session.views`, `bookfriend.local.config`, `bookfriend.local.errors`, `bookfriend.local.runtime_support`, `bookfriend.local.session_runtime`
-- `src/bookfriend/local/server.py`（`bookfriend.local.server`，25 符号） → `bookfriend.harness.domain`, `bookfriend.harness.session.types`, `bookfriend.local.config`, `bookfriend.local.errors`, `bookfriend.local.features`, `bookfriend.local.runtime`
+- `src/bookfriend/local/server.py`（`bookfriend.local.server`，36 符号） → `bookfriend.harness.domain`, `bookfriend.harness.session.types`, `bookfriend.local.config`, `bookfriend.local.errors`, `bookfriend.local.features`, `bookfriend.local.runtime`
 - `src/bookfriend/local/session_index.py`（`bookfriend.local.session_index`，8 符号） → `bookfriend.harness.standards`
 - `src/bookfriend/local/session_runtime.py`（`bookfriend.local.session_runtime`，25 符号） → `bookfriend.harness.session.types`
+- `src/bookfriend/local/session_titles.py`（`bookfriend.local.session_titles`，7 符号）
 - `src/bookfriend/local/sse.py`（`bookfriend.local.sse`，8 符号）
 
 #### `novel`（10 模块）
@@ -299,48 +312,49 @@
 - `src/bookfriend/novel/learning.py`（`bookfriend.novel.learning`，22 符号） → `bookfriend.novel.errors`, `bookfriend.novel.rules`
 - `src/bookfriend/novel/rules.py`（`bookfriend.novel.rules`，23 符号）
 - `src/bookfriend/novel/search.py`（`bookfriend.novel.search`，5 符号） → `bookfriend.novel`, `bookfriend.novel.cache`, `bookfriend.novel.errors`, `bookfriend.novel.store`
-- `src/bookfriend/novel/service.py`（`bookfriend.novel.service`，12 符号） → `bookfriend.novel`, `bookfriend.novel.cache`, `bookfriend.novel.search`, `bookfriend.novel.store`
-- `src/bookfriend/novel/store.py`（`bookfriend.novel.store`，78 符号） → `bookfriend.novel.errors`, `bookfriend.novel.learning`, `bookfriend.novel.rules`
+- `src/bookfriend/novel/service.py`（`bookfriend.novel.service`，14 符号） → `bookfriend.novel`, `bookfriend.novel.cache`, `bookfriend.novel.search`, `bookfriend.novel.store`
+- `src/bookfriend/novel/store.py`（`bookfriend.novel.store`，80 符号） → `bookfriend.novel.errors`, `bookfriend.novel.learning`, `bookfriend.novel.rules`
 
-#### `novel_app`（37 模块）
+#### `novel_app`（38 模块）
 
 - `src/bookfriend/novel_app/__init__.py`（`bookfriend.novel_app`，2 符号）
 - `src/bookfriend/novel_app/acceptance.py`（`bookfriend.novel_app.acceptance`，13 符号） → `bookfriend.local.config`, `bookfriend.local.runtime`, `bookfriend.local.server`, `bookfriend.novel_app.feature`
-- `src/bookfriend/novel_app/domain.py`（`bookfriend.novel_app.domain`，16 符号） → `bookfriend.harness.context`, `bookfriend.harness.domain`, `bookfriend.harness.llm`, `bookfriend.harness.tools`, `bookfriend.novel.errors`, `bookfriend.novel.search`, `bookfriend.novel.service`, `bookfriend.novel.store`, `bookfriend.novel_app.shared_contracts`
+- `src/bookfriend/novel_app/domain.py`（`bookfriend.novel_app.domain`，20 符号） → `bookfriend.harness.context`, `bookfriend.harness.domain`, `bookfriend.harness.llm`, `bookfriend.harness.tools`, `bookfriend.novel.errors`, `bookfriend.novel.search`, `bookfriend.novel.service`, `bookfriend.novel.store`, `bookfriend.novel_app.shared_contracts`
 - `src/bookfriend/novel_app/errors.py`（`bookfriend.novel_app.errors`，2 符号） → `bookfriend.novel.errors`
-- `src/bookfriend/novel_app/eval.py`（`bookfriend.novel_app.eval`，47 符号） → `bookfriend.local.config`, `bookfriend.local.runtime`, `bookfriend.novel.errors`, `bookfriend.novel.service`, `bookfriend.novel.store`, `bookfriend.novel_app.feature`
+- `src/bookfriend/novel_app/eval.py`（`bookfriend.novel_app.eval`，51 符号） → `bookfriend.local.config`, `bookfriend.local.runtime`, `bookfriend.novel.errors`, `bookfriend.novel.service`, `bookfriend.novel.store`, `bookfriend.novel_app.feature`
 - `src/bookfriend/novel_app/feature.py`（`bookfriend.novel_app.feature`，2 符号） → `bookfriend.local.config`, `bookfriend.local.features`, `bookfriend.novel.service`, `bookfriend.novel_app.domain`, `bookfriend.novel_app.http`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory_admin`, `bookfriend.novel_app.policy`
-- `src/bookfriend/novel_app/http.py`（`bookfriend.novel_app.http`，4 符号） → `bookfriend.novel.errors`, `bookfriend.novel.service`, `bookfriend.novel_app.errors`
+- `src/bookfriend/novel_app/http.py`（`bookfriend.novel_app.http`，6 符号） → `bookfriend.novel.errors`, `bookfriend.novel.service`, `bookfriend.novel_app.errors`
 - `src/bookfriend/novel_app/memory/__init__.py`（`bookfriend.novel_app.memory`，2 符号）
-- `src/bookfriend/novel_app/memory/config.py`（`bookfriend.novel_app.memory.config`，8 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
+- `src/bookfriend/novel_app/memory/config.py`（`bookfriend.novel_app.memory.config`，7 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
 - `src/bookfriend/novel_app/memory/constants.py`（`bookfriend.novel_app.memory.constants`，0 符号）
-- `src/bookfriend/novel_app/memory/context.py`（`bookfriend.novel_app.memory.context`，2 符号） → `bookfriend.harness.context`, `bookfriend.novel_app.shared_contracts`
-- `src/bookfriend/novel_app/memory/db.py`（`bookfriend.novel_app.memory.db`，5 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
-- `src/bookfriend/novel_app/memory/extractor.py`（`bookfriend.novel_app.memory.extractor`，23 符号） → `bookfriend.harness.llm.attempt_plan`, `bookfriend.harness.llm.attempts`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.circuit`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.fallback`, `bookfriend.harness.llm.retry`, `bookfriend.harness.llm.types`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.db`, `bookfriend.novel_app.memory.prompts`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.validation`
-- `src/bookfriend/novel_app/memory/facade.py`（`bookfriend.novel_app.memory.facade`，34 符号） → `bookfriend.local.errors`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.ingest`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.retrieval`, `bookfriend.novel_app.memory.review`, `bookfriend.novel_app.memory.wiki_search`, `bookfriend.novel_app.memory.wiki_store`, `bookfriend.novel_app.memory.worker`, `bookfriend.novel_app.shared_contracts`
-- `src/bookfriend/novel_app/memory/http.py`（`bookfriend.novel_app.memory.http`，10 符号） → `bookfriend.local.errors`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
-- `src/bookfriend/novel_app/memory/ingest.py`（`bookfriend.novel_app.memory.ingest`，14 符号） → `bookfriend.harness.session.events`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.shared_contracts`
-- `src/bookfriend/novel_app/memory/lifecycle.py`（`bookfriend.novel_app.memory.lifecycle`，10 符号） → `bookfriend.harness.domain`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.db`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.facade`, `bookfriend.novel_app.memory.ingest`, `bookfriend.novel_app.memory.onnx_models`, `bookfriend.novel_app.memory.pg_repo`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.retrieval`, `bookfriend.novel_app.memory.review`, `bookfriend.novel_app.memory.wiki_search`, `bookfriend.novel_app.memory.wiki_store`, `bookfriend.novel_app.memory.worker`, `bookfriend.novel_app.shared_contracts`
-- `src/bookfriend/novel_app/memory/onnx_models.py`（`bookfriend.novel_app.memory.onnx_models`，11 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`
-- `src/bookfriend/novel_app/memory/pg_repo.py`（`bookfriend.novel_app.memory.pg_repo`，46 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.db`, `bookfriend.novel_app.memory.repo`
-- `src/bookfriend/novel_app/memory/prompts.py`（`bookfriend.novel_app.memory.prompts`，7 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
-- `src/bookfriend/novel_app/memory/repo.py`（`bookfriend.novel_app.memory.repo`，99 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.shared_contracts`
-- `src/bookfriend/novel_app/memory/retrieval.py`（`bookfriend.novel_app.memory.retrieval`，14 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
-- `src/bookfriend/novel_app/memory/review.py`（`bookfriend.novel_app.memory.review`，9 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
-- `src/bookfriend/novel_app/memory/tools.py`（`bookfriend.novel_app.memory.tools`，20 符号） → `bookfriend.harness.llm`, `bookfriend.harness.tools`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
-- `src/bookfriend/novel_app/memory/validation.py`（`bookfriend.novel_app.memory.validation`，7 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
-- `src/bookfriend/novel_app/memory/wiki_search.py`（`bookfriend.novel_app.memory.wiki_search`，13 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.retrieval`
-- `src/bookfriend/novel_app/memory/wiki_store.py`（`bookfriend.novel_app.memory.wiki_store`，10 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
-- `src/bookfriend/novel_app/memory/worker.py`（`bookfriend.novel_app.memory.worker`，16 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`
+- `src/bookfriend/novel_app/memory/context.py`（`bookfriend.novel_app.memory.context`，6 符号） → `bookfriend.harness.context`, `bookfriend.novel_app.shared_contracts`
+- `src/bookfriend/novel_app/memory/db.py`（`bookfriend.novel_app.memory.db`，9 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
+- `src/bookfriend/novel_app/memory/extractor.py`（`bookfriend.novel_app.memory.extractor`，25 符号） → `bookfriend.harness.llm.attempt_plan`, `bookfriend.harness.llm.attempts`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.circuit`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.fallback`, `bookfriend.harness.llm.retry`, `bookfriend.harness.llm.types`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.db`, `bookfriend.novel_app.memory.prompts`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.validation`
+- `src/bookfriend/novel_app/memory/facade.py`（`bookfriend.novel_app.memory.facade`，54 符号） → `bookfriend.local.errors`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.ingest`, `bookfriend.novel_app.memory.point_search`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.retrieval`, `bookfriend.novel_app.memory.review`, `bookfriend.novel_app.memory.wiki_search`, `bookfriend.novel_app.memory.wiki_store`, `bookfriend.novel_app.memory.worker`, `bookfriend.novel_app.shared_contracts`
+- `src/bookfriend/novel_app/memory/http.py`（`bookfriend.novel_app.memory.http`，11 符号） → `bookfriend.local.errors`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
+- `src/bookfriend/novel_app/memory/ingest.py`（`bookfriend.novel_app.memory.ingest`，20 符号） → `bookfriend.harness.session.events`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.shared_contracts`
+- `src/bookfriend/novel_app/memory/lifecycle.py`（`bookfriend.novel_app.memory.lifecycle`，12 符号） → `bookfriend.harness.domain`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.db`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.facade`, `bookfriend.novel_app.memory.ingest`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.retrieval`, `bookfriend.novel_app.memory.review`, `bookfriend.novel_app.memory.sqlite_repo`, `bookfriend.novel_app.memory.wiki_search`, `bookfriend.novel_app.memory.wiki_store`, `bookfriend.novel_app.memory.worker`, `bookfriend.novel_app.shared_contracts`
+- `src/bookfriend/novel_app/memory/point_search.py`（`bookfriend.novel_app.memory.point_search`，6 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
+- `src/bookfriend/novel_app/memory/prompts.py`（`bookfriend.novel_app.memory.prompts`，15 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
+- `src/bookfriend/novel_app/memory/repo.py`（`bookfriend.novel_app.memory.repo`，86 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.shared_contracts`
+- `src/bookfriend/novel_app/memory/retrieval.py`（`bookfriend.novel_app.memory.retrieval`，6 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
+- `src/bookfriend/novel_app/memory/review.py`（`bookfriend.novel_app.memory.review`，12 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
+- `src/bookfriend/novel_app/memory/sqlite_repo.py`（`bookfriend.novel_app.memory.sqlite_repo`，101 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.db`, `bookfriend.novel_app.memory.repo`
+- `src/bookfriend/novel_app/memory/tools.py`（`bookfriend.novel_app.memory.tools`，22 符号） → `bookfriend.harness.llm`, `bookfriend.harness.tools`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.tool_support`
+- `src/bookfriend/novel_app/memory/validation.py`（`bookfriend.novel_app.memory.validation`，18 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
+- `src/bookfriend/novel_app/memory/wiki_search.py`（`bookfriend.novel_app.memory.wiki_search`，6 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
+- `src/bookfriend/novel_app/memory/wiki_store.py`（`bookfriend.novel_app.memory.wiki_store`，9 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`
+- `src/bookfriend/novel_app/memory/worker.py`（`bookfriend.novel_app.memory.worker`，23 符号） → `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.repo`
 - `src/bookfriend/novel_app/memory_admin/__init__.py`（`bookfriend.novel_app.memory_admin`，2 符号）
 - `src/bookfriend/novel_app/memory_admin/assembly.py`（`bookfriend.novel_app.memory_admin.assembly`，1 符号） → `bookfriend.harness.domain`, `bookfriend.novel_app.memory_admin.constants`, `bookfriend.novel_app.memory_admin.context`, `bookfriend.novel_app.memory_admin.tools`
 - `src/bookfriend/novel_app/memory_admin/constants.py`（`bookfriend.novel_app.memory_admin.constants`，0 符号） → `bookfriend.novel_app.shared_contracts`
 - `src/bookfriend/novel_app/memory_admin/context.py`（`bookfriend.novel_app.memory_admin.context`，2 符号） → `bookfriend.harness.context`, `bookfriend.novel_app.memory_admin.constants`, `bookfriend.novel_app.memory_admin.prompts`, `bookfriend.novel_app.shared_contracts`
-- `src/bookfriend/novel_app/memory_admin/ports.py`（`bookfriend.novel_app.memory_admin.ports`，9 符号）
+- `src/bookfriend/novel_app/memory_admin/ports.py`（`bookfriend.novel_app.memory_admin.ports`，15 符号）
 - `src/bookfriend/novel_app/memory_admin/prompts.py`（`bookfriend.novel_app.memory_admin.prompts`，0 符号） → `bookfriend.novel_app.memory_admin.constants`
-- `src/bookfriend/novel_app/memory_admin/tools.py`（`bookfriend.novel_app.memory_admin.tools`，35 符号） → `bookfriend.harness.llm`, `bookfriend.harness.tools`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.review`, `bookfriend.novel_app.memory_admin.constants`, `bookfriend.novel_app.memory_admin.ports`, `bookfriend.novel_app.shared_contracts`
+- `src/bookfriend/novel_app/memory_admin/tools.py`（`bookfriend.novel_app.memory_admin.tools`，48 符号） → `bookfriend.harness.llm`, `bookfriend.harness.tools`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.review`, `bookfriend.novel_app.memory_admin.constants`, `bookfriend.novel_app.memory_admin.ports`, `bookfriend.novel_app.shared_contracts`, `bookfriend.novel_app.tool_support`
 - `src/bookfriend/novel_app/policy.py`（`bookfriend.novel_app.policy`，7 符号） → `bookfriend.harness.session.types`, `bookfriend.harness.tools`, `bookfriend.local.errors`, `bookfriend.novel.errors`, `bookfriend.novel.service`, `bookfriend.novel_app.shared_contracts`
 - `src/bookfriend/novel_app/shared_contracts.py`（`bookfriend.novel_app.shared_contracts`，1 符号）
+- `src/bookfriend/novel_app/tool_support.py`（`bookfriend.novel_app.tool_support`，3 符号） → `bookfriend.harness.tools`
 
 ### 4.2 前端模块
 
@@ -352,7 +366,7 @@
 #### `api`（3 模块）
 
 - `frontend/src/api/client.ts`（`api/client`，13 符号） → `api/types`
-- `frontend/src/api/novel.ts`（`api/novel`，33 符号） → `api/client`, `api/types`
+- `frontend/src/api/novel.ts`（`api/novel`，34 符号） → `api/client`, `api/types`
 - `frontend/src/api/types.ts`（`api/types`，66 符号）
 
 #### `components`（21 模块）
@@ -379,14 +393,15 @@
 - `frontend/src/components/ui/Toast.tsx`（`components/ui/Toast`，9 符号） → `lib/cn`, `lib/constants`
 - `frontend/src/components/ui/Tooltip.tsx`（`components/ui/Tooltip`，1 符号） → `lib/constants`
 
-#### `features`（32 模块）
+#### `features`（34 模块）
 
 - `frontend/src/features/memoryAdmin/MemoryAdminApp.tsx`（`features/memoryAdmin/MemoryAdminApp`，13 符号） → `api/client`, `api/novel`, `api/types`, `components/ui/Button`, `components/ui/IconButton`, `components/ui/Spinner`, `components/ui/Toast`, `features/memoryAdmin/memoryAdminConfig`, `features/thread/useThread`, `features/workspace/BootScreen`, `features/workspace/Workspace`, `hooks/useDraft`, `hooks/useTheme`, `lib/errorGuidance`, `lib/format`, `lib/storage`
 - `frontend/src/features/memoryAdmin/approvalPreview.ts`（`features/memoryAdmin/approvalPreview`，12 符号） → `features/memoryAdmin/memoryAdminConfig`
 - `frontend/src/features/memoryAdmin/memoryAdminConfig.ts`（`features/memoryAdmin/memoryAdminConfig`，19 符号）
-- `frontend/src/features/novel/BookshelfPage.tsx`（`features/novel/BookshelfPage`，3 符号） → `api/novel`, `api/types`, `components/ui/AlertDialog`, `components/ui/Button`, `components/ui/DropdownMenu`, `components/ui/IconButton`, `components/ui/Spinner`, `components/ui/Toast`, `features/novel/NovelRulesDialog`, `features/novel/NovelUploadDialog`, `features/novel/novelUtils`, `features/sessions/SessionIssuesBanner`, `lib/format`
+- `frontend/src/features/novel/BookshelfPage.tsx`（`features/novel/BookshelfPage`，3 符号） → `api/novel`, `api/types`, `components/ui/AlertDialog`, `components/ui/Button`, `components/ui/DropdownMenu`, `components/ui/IconButton`, `components/ui/Spinner`, `components/ui/Toast`, `features/novel/NovelEditBookDialog`, `features/novel/NovelRulesDialog`, `features/novel/NovelUploadDialog`, `features/novel/novelUtils`, `features/sessions/SessionIssuesBanner`, `lib/format`
 - `frontend/src/features/novel/NovelApp.tsx`（`features/novel/NovelApp`，16 符号） → `api/client`, `api/novel`, `api/types`, `components/ui/Toast`, `features/novel/BookshelfPage`, `features/novel/NovelCitation`, `features/novel/novelConfig`, `features/novel/novelUtils`, `features/thread/useThread`, `features/workspace/BootScreen`, `features/workspace/Workspace`, `hooks/useDraft`, `hooks/useTheme`, `lib/errorGuidance`, `lib/sessionState`, `lib/storage`
 - `frontend/src/features/novel/NovelCitation.tsx`（`features/novel/NovelCitation`，9 符号） → `api/novel`, `components/markdown/CitationContext`, `lib/citations`, `lib/cn`
+- `frontend/src/features/novel/NovelEditBookDialog.tsx`（`features/novel/NovelEditBookDialog`，4 符号） → `api/novel`, `components/ui/Button`, `components/ui/Dialog`
 - `frontend/src/features/novel/NovelRulesDialog.tsx`（`features/novel/NovelRulesDialog`，3 符号） → `api/novel`, `components/ui/Button`, `components/ui/Dialog`, `components/ui/Spinner`
 - `frontend/src/features/novel/NovelUploadDialog.tsx`（`features/novel/NovelUploadDialog`，4 符号） → `api/novel`, `components/ui/Button`, `components/ui/Dialog`, `components/ui/Spinner`, `features/novel/novelUtils`, `features/novel/useNovelImport`
 - `frontend/src/features/novel/novelConfig.ts`（`features/novel/novelConfig`，4 符号）
@@ -396,9 +411,10 @@
 - `frontend/src/features/runtime/Inspector.tsx`（`features/runtime/Inspector`，13 符号） → `api/types`, `components/ui/AlertDialog`, `components/ui/Button`, `components/ui/CopyButton`, `components/ui/Dialog`, `components/ui/IconButton`, `components/ui/Spinner`, `components/ui/Tabs`, `features/thread/useThread`, `lib/cn`, `lib/format`, `lib/labels`, `lib/sessionState`
 - `frontend/src/features/runtime/ModelSelect.tsx`（`features/runtime/ModelSelect`，4 符号） → `api/types`, `components/ui/Spinner`, `lib/cn`, `lib/format`
 - `frontend/src/features/runtime/SubagentDialog.tsx`（`features/runtime/SubagentDialog`，2 符号） → `api/client`, `components/tool/ToolCard`, `components/ui/Badge`, `components/ui/Button`, `components/ui/Dialog`, `components/ui/IconButton`, `components/ui/Spinner`, `features/thread/InterruptedDraft`, `features/thread/MessageItem`, `lib/format`, `lib/labels`, `lib/threadView`
+- `frontend/src/features/sessions/RenameSessionDialog.tsx`（`features/sessions/RenameSessionDialog`，3 符号） → `components/ui/Button`, `components/ui/Dialog`
 - `frontend/src/features/sessions/SessionIssuesBanner.tsx`（`features/sessions/SessionIssuesBanner`，1 符号） → `api/types`, `lib/cn`
-- `frontend/src/features/sessions/Sidebar.tsx`（`features/sessions/Sidebar`，7 符号） → `api/types`, `components/ui/Button`, `components/ui/Dialog`, `components/ui/DropdownMenu`, `components/ui/IconButton`, `components/ui/Spinner`, `lib/cn`, `lib/format`, `lib/sessionState`
-- `frontend/src/features/sessions/Topbar.tsx`（`features/sessions/Topbar`，2 符号） → `api/types`, `components/ui/Button`, `components/ui/DropdownMenu`, `components/ui/IconButton`, `components/ui/Spinner`, `features/thread/useThread`, `lib/cn`, `lib/sessionState`
+- `frontend/src/features/sessions/Sidebar.tsx`（`features/sessions/Sidebar`，7 符号） → `api/types`, `components/ui/Button`, `components/ui/Dialog`, `components/ui/DropdownMenu`, `components/ui/IconButton`, `components/ui/Spinner`, `features/sessions/RenameSessionDialog`, `lib/cn`, `lib/format`, `lib/sessionState`
+- `frontend/src/features/sessions/Topbar.tsx`（`features/sessions/Topbar`，2 符号） → `api/types`, `components/ui/Button`, `components/ui/DropdownMenu`, `components/ui/IconButton`, `components/ui/Spinner`, `features/sessions/RenameSessionDialog`, `features/thread/useThread`, `lib/cn`, `lib/sessionState`
 - `frontend/src/features/thread/Composer.tsx`（`features/thread/Composer`，2 符号） → `components/ui/Button`, `components/ui/Spinner`, `hooks/useMediaQuery`, `lib/constants`, `lib/sessionState`
 - `frontend/src/features/thread/InterruptedDraft.tsx`（`features/thread/InterruptedDraft`，1 符号） → `api/types`, `components/markdown/Markdown`, `components/ui/CopyButton`, `lib/citations`, `lib/labels`
 - `frontend/src/features/thread/MessageItem.tsx`（`features/thread/MessageItem`，5 符号） → `api/types`, `components/markdown/Markdown`, `components/markdown/ReasoningBlock`, `components/tool/ToolCard`, `components/ui/CopyButton`, `lib/citations`, `lib/cn`, `lib/messages`
@@ -440,15 +456,15 @@
 
 ## 5. 测试概览
 
-共 101 个测试文件、879 个用例/标题；映射仅来自测试文件直接导入的索引内模块（`index.testTargets`）与契约的 `tests` 锚点。
+共 109 个测试文件、889 个用例/标题；映射仅来自测试文件直接导入的索引内模块（`index.testTargets`）与契约的 `tests` 锚点。
 
 | 语言 | 类型 | 文件数 | 用例数 |
 |---|---|---:|---:|
-| python | acceptance | 21 | 472 |
+| python | acceptance | 27 | 475 |
 | python | e2e | 1 | 0 |
-| python | unit | 36 | 212 |
+| python | unit | 37 | 213 |
 | typescript | e2e | 8 | 14 |
-| typescript | unit | 35 | 181 |
+| typescript | unit | 36 | 187 |
 
 | 测试文件 | 类型 | 用例数 | 直接导入的索引模块 |
 |---|---|---:|---|
@@ -472,7 +488,7 @@
 | `frontend/tests/features/DegradationVisibility.test.tsx` | typescript / unit | 8 | `api/client`, `api/types`, `components/ui/Toast`, `features/thread/Thread`, `features/thread/useThread` |
 | `frontend/tests/features/Inspector.test.tsx` | typescript / unit | 4 | `api/client`, `features/runtime/Inspector`, `features/runtime/SubagentDialog` |
 | `frontend/tests/features/MemoryAdminApp.test.tsx` | typescript / unit | 6 | `api/client`, `api/novel` |
-| `frontend/tests/features/MemoryAdminApprovalPreview.test.tsx` | typescript / unit | 7 | `api/types`, `components/tool/ApprovalTray` |
+| `frontend/tests/features/MemoryAdminApprovalPreview.test.tsx` | typescript / unit | 9 | `api/types`, `components/tool/ApprovalTray` |
 | `frontend/tests/features/MemoryAdminToolLabels.test.tsx` | typescript / unit | 2 | `features/memoryAdmin/memoryAdminConfig`, `features/thread/StreamingMessage` |
 | `frontend/tests/features/ModelSelect.test.tsx` | typescript / unit | 3 | `api/types`, `features/runtime/ModelSelect` |
 | `frontend/tests/features/NovelApp.test.tsx` | typescript / unit | 18 | `api/client`, `api/novel`, `api/types`, `components/ui/Toast`, `features/novel/NovelApp`, `lib/storage` |
@@ -480,6 +496,7 @@
 | `frontend/tests/features/NovelImport.test.tsx` | typescript / unit | 7 | `api/novel`, `components/ui/Toast`, `features/novel/BookshelfPage`, `features/novel/useNovelImport` |
 | `frontend/tests/features/NovelMemoryToolLabels.test.tsx` | typescript / unit | 2 | `features/novel/novelConfig`, `features/thread/StreamingMessage` |
 | `frontend/tests/features/NovelUtils.test.ts` | typescript / unit | 3 | `features/novel/novelConfig`, `features/novel/novelUtils` |
+| `frontend/tests/features/RenameAndBookEdit.test.tsx` | typescript / unit | 4 | `api/novel`, `features/novel/NovelEditBookDialog`, `features/sessions/Sidebar` |
 | `frontend/tests/features/Sidebar.test.tsx` | typescript / unit | 3 | `features/sessions/Sidebar` |
 | `frontend/tests/features/Thread.test.tsx` | typescript / unit | 9 | `api/client`, `features/thread/Thread`, `features/thread/threadReducer`, `features/thread/useThread` |
 | `frontend/tests/features/ThreadConnection.test.tsx` | typescript / unit | 3 | `api/client` |
@@ -505,16 +522,22 @@
 | `tests/acceptance/test_instructions_contract.py` | python / acceptance | 5 | `bookfriend.harness.llm`, `bookfriend.local.config`, `bookfriend.local.runtime`, `bookfriend.local.server` |
 | `tests/acceptance/test_local_state_observability_contracts.py` | python / acceptance | 18 | `bookfriend.harness.llm`, `bookfriend.harness.llm.protocols`, `bookfriend.harness.session`, `bookfriend.harness.session.types`, `bookfriend.local.config`, `bookfriend.local.errors`, `bookfriend.local.server` |
 | `tests/acceptance/test_memory_admin_contracts.py` | python / acceptance | 60 | `bookfriend.harness.context`, `bookfriend.harness.domain`, `bookfriend.harness.llm`, `bookfriend.harness.tools`, `bookfriend.local.errors`, `bookfriend.local.server`, `bookfriend.novel.service`, `bookfriend.novel_app.domain`, `bookfriend.novel_app.feature`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.context`, `bookfriend.novel_app.memory.ingest`, `bookfriend.novel_app.memory.lifecycle`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.wiki_store`, `bookfriend.novel_app.memory_admin`, `bookfriend.novel_app.memory_admin.constants`, `bookfriend.novel_app.memory_admin.context`, `bookfriend.novel_app.memory_admin.tools`, `bookfriend.novel_app.policy` |
-| `tests/acceptance/test_memory_p11_foundation_contracts.py` | python / acceptance | 49 | `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.ingest`, `bookfriend.novel_app.memory.repo` |
-| `tests/acceptance/test_memory_p12_wiki_contracts.py` | python / acceptance | 18 | `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.wiki_store` |
-| `tests/acceptance/test_memory_p13_extract_worker_contracts.py` | python / acceptance | 66 | `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.prompts`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.validation`, `bookfriend.novel_app.memory.wiki_store`, `bookfriend.novel_app.memory.worker` |
-| `tests/acceptance/test_memory_p14_retrieval_contracts.py` | python / acceptance | 36 | `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.onnx_models`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.retrieval` |
-| `tests/acceptance/test_memory_p15_surface_contracts.py` | python / acceptance | 56 | `bookfriend.harness.context`, `bookfriend.harness.llm`, `bookfriend.harness.tools`, `bookfriend.local.errors`, `bookfriend.novel.errors`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.context`, `bookfriend.novel_app.memory.http`, `bookfriend.novel_app.memory.lifecycle`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.retrieval`, `bookfriend.novel_app.memory.tools`, `bookfriend.novel_app.policy` |
-| `tests/acceptance/test_memory_v3_lifecycle_contracts.py` | python / acceptance | 44 | `bookfriend.harness.context`, `bookfriend.harness.tools`, `bookfriend.local.errors`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.context`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.http`, `bookfriend.novel_app.memory.lifecycle`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.review`, `bookfriend.novel_app.memory.tools`, `bookfriend.novel_app.memory.validation`, `bookfriend.novel_app.memory.wiki_search`, `bookfriend.novel_app.memory.wiki_store`, `bookfriend.novel_app.memory.worker` |
+| `tests/acceptance/test_memory_event_driven_ingest_contracts.py` | python / acceptance | 9 | `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.db`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.ingest`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.sqlite_repo`, `bookfriend.novel_app.memory.worker` |
+| `tests/acceptance/test_memory_p11_foundation_contracts.py` | python / acceptance | 43 | `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.ingest`, `bookfriend.novel_app.memory.repo` |
+| `tests/acceptance/test_memory_p12_wiki_contracts.py` | python / acceptance | 14 | `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.wiki_store` |
+| `tests/acceptance/test_memory_p13_extract_worker_contracts.py` | python / acceptance | 64 | `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.prompts`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.validation`, `bookfriend.novel_app.memory.wiki_store`, `bookfriend.novel_app.memory.worker` |
+| `tests/acceptance/test_memory_p14_retrieval_contracts.py` | python / acceptance | 7 | `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.db`, `bookfriend.novel_app.memory.facade`, `bookfriend.novel_app.memory.lifecycle`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.retrieval`, `bookfriend.novel_app.memory.sqlite_repo`, `bookfriend.novel_app.memory.tools`, `bookfriend.novel_app.memory.wiki_search` |
+| `tests/acceptance/test_memory_p15_surface_contracts.py` | python / acceptance | 48 | `bookfriend.harness.context`, `bookfriend.harness.llm`, `bookfriend.harness.tools`, `bookfriend.local.errors`, `bookfriend.novel.errors`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.context`, `bookfriend.novel_app.memory.http`, `bookfriend.novel_app.memory.lifecycle`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.retrieval`, `bookfriend.novel_app.memory.tools`, `bookfriend.novel_app.policy` |
+| `tests/acceptance/test_memory_points_and_feedback_contracts.py` | python / acceptance | 16 | `bookfriend.harness.tools`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.context`, `bookfriend.novel_app.memory.db`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.facade`, `bookfriend.novel_app.memory.lifecycle`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.review`, `bookfriend.novel_app.memory.sqlite_repo`, `bookfriend.novel_app.memory.tools`, `bookfriend.novel_app.memory.validation`, `bookfriend.novel_app.memory.wiki_store`, `bookfriend.novel_app.memory.worker`, `bookfriend.novel_app.memory_admin.tools` |
+| `tests/acceptance/test_memory_production_path_contracts.py` | python / acceptance | 4 | `bookfriend.local.config`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.db`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.sqlite_repo`, `bookfriend.novel_app.memory.wiki_store`, `bookfriend.novel_app.memory.worker` |
+| `tests/acceptance/test_memory_repo_parity_contracts.py` | python / acceptance | 2 | `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.db`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.sqlite_repo` |
+| `tests/acceptance/test_memory_sqlite_contracts.py` | python / acceptance | 20 | `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.db`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.sqlite_repo` |
+| `tests/acceptance/test_memory_v3_lifecycle_contracts.py` | python / acceptance | 29 | `bookfriend.harness.context`, `bookfriend.harness.tools`, `bookfriend.local.errors`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.context`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.http`, `bookfriend.novel_app.memory.lifecycle`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.review`, `bookfriend.novel_app.memory.tools`, `bookfriend.novel_app.memory.validation`, `bookfriend.novel_app.memory.wiki_search`, `bookfriend.novel_app.memory.wiki_store`, `bookfriend.novel_app.memory.worker` |
 | `tests/acceptance/test_message_source_classification.py` | python / acceptance | 13 | `bookfriend.harness.compaction.region`, `bookfriend.harness.session`, `bookfriend.harness.session.read_model`, `bookfriend.harness.session.titles`, `bookfriend.harness.session.types` |
 | `tests/acceptance/test_novel_link_escape_contracts.py` | python / acceptance | 6 | `bookfriend.novel`, `bookfriend.novel.errors`, `bookfriend.novel.rules`, `bookfriend.novel.search`, `bookfriend.novel.service`, `bookfriend.novel.store` |
 | `tests/acceptance/test_novel_rule_atomic_contracts.py` | python / acceptance | 3 | `bookfriend.local.server`, `bookfriend.novel.errors`, `bookfriend.novel.service`, `bookfriend.novel_app.feature` |
 | `tests/acceptance/test_project_knowledge_contracts.py` | python / acceptance | 52 | — |
+| `tests/acceptance/test_redesign_v3_contracts.py` | python / acceptance | 16 | `bookfriend.local.config`, `bookfriend.local.errors`, `bookfriend.local.server`, `bookfriend.novel.service`, `bookfriend.novel_app.http`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.context`, `bookfriend.novel_app.memory.db`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.facade`, `bookfriend.novel_app.memory.lifecycle`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.sqlite_repo`, `bookfriend.novel_app.memory.validation`, `bookfriend.novel_app.memory.wiki_store` |
 | `tests/acceptance/test_search_query_cache_contracts.py` | python / acceptance | 4 | `bookfriend.novel`, `bookfriend.novel.cache`, `bookfriend.novel.search`, `bookfriend.novel.service`, `bookfriend.novel.store` |
 | `tests/acceptance/test_session_artifact_cleanup_contracts.py` | python / acceptance | 10 | `bookfriend.harness.session`, `bookfriend.harness.tools.artifacts`, `bookfriend.local.errors`, `bookfriend.local.server` |
 | `tests/test_agent_lifecycle.py` | python / unit | 7 | `bookfriend.harness.agent`, `bookfriend.harness.llm`, `bookfriend.harness.tools` |
@@ -537,7 +560,8 @@
 | `tests/test_local_sse_wake.py` | python / unit | 2 | `bookfriend.local.runtime`, `bookfriend.local.sse` |
 | `tests/test_local_view_model.py` | python / unit | 9 | `bookfriend.harness.agent`, `bookfriend.harness.compaction`, `bookfriend.harness.llm`, `bookfriend.harness.meter`, `bookfriend.harness.session`, `bookfriend.harness.session.types`, `bookfriend.harness.tools`, `bookfriend.local.config`, `bookfriend.local.runtime`, `bookfriend.local.server` |
 | `tests/test_local_web_ui.py` | python / unit | 1 | `bookfriend.local.server` |
-| `tests/test_memory_runtime_regressions.py` | python / unit | 2 | `bookfriend.local.config`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.wiki_store` |
+| `tests/test_memory_runtime_regressions.py` | python / unit | 1 | `bookfriend.local.config`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.wiki_store` |
+| `tests/test_meter_surface_fold_contracts.py` | python / unit | 2 | `bookfriend.harness.meter`, `bookfriend.harness.meter.surface_fold`, `bookfriend.harness.session`, `bookfriend.harness.session.types` |
 | `tests/test_novel_acceptance.py` | python / unit | 2 | `bookfriend.novel.service`, `bookfriend.novel_app.acceptance` |
 | `tests/test_novel_api.py` | python / unit | 8 | `bookfriend.local.server` |
 | `tests/test_novel_cli.py` | python / unit | 7 | — |
@@ -600,6 +624,15 @@
 | `MEMORY-SPEC-V2` | 书友记忆系统 Spec v2 受控实现契约（PG+pgvector 双作用域 wiki + 混合检索） | L1 | 书友域/记忆 | docs/architecture.md § 6.1 书友记忆系统（受控实现 · Spec v2：第二层 wiki + 第三层 RAG） | memory, pgvector, wiki, rag, onnx, bm25, 双作用域, explicit, user, book, no-canon, BOOKFRIEND_MEMORY, M0, M1 | 8 / 3 | `DEC-021`、`DEC-022` |
 | `MEMORY-V3-LIFECYCLE` | 记忆系统 V3 增补：证据链、wiki 混合检索 search_wiki、重要度/复习强化/可逆休眠与 schema v2 迁移 | L1 | 书友域/记忆 | docs/memory-architecture-v3.md § 书友记忆系统 V3 架构增补：可检索、可溯源、可复习的长期记忆 | memory, V3, provenance, evidence, wiki-search, search_wiki, review, dormancy, decay, importance, schema-v2, migration | 4 / 4 | `DEC-023` |
 | `MEMORY-ADMIN-AGENT` | 记忆管理员独立 Agent 系统（记忆管理 v1 / Schema v3） | L1 | 书友域/记忆 | docs/memory-admin-architecture.md § 书友记忆管理员独立 Agent 系统架构契约（记忆管理 v1 / Schema v3） | memory, memory-admin, agent, schema-v3, session-isolation, approval, reversible-retire, migration, 记忆管理员, 独立Agent | 19 / 6 | `DEC-024`、`DEC-025` |
+| `MEMORY-SQLITE-FTS` | 记忆系统 SQLite + FTS5 迁移（Schema v4 / 关键词检索 / 去 PG+ONNX） | L1 | 书友域/记忆 | docs/memory-sqlite-migration.md § 记忆系统 SQLite + FTS5 迁移（2026-12-29 已实施） | memory, sqlite, fts5, keyword-search, schema-v4, migration, 记忆, 检索 | 10 / 6 | `DEC-026` |
+| `MEMORY-EVENT-INGEST-V5` | 记忆摄入事件驱动 + 偏移游标（Schema v5）与默认路径修复契约 | L1 | 书友域/记忆 | docs/memory-sqlite-migration.md § 11. T1-1 事件驱动摄入与 Schema v5（2026-12-29 实施） | memory, sqlite, ingest, event-driven, cursor, schema-v5, 记忆 | 10 / 5 | `DEC-027` |
+| `MEMORY-V7-PIPELINE` | 记忆 Schema v7：模型选候选页、用户画像、书本提示词反哺闭环、压缩事件任务与删除清理 | L1 | 书友域/记忆 | docs/memory-sqlite-migration.md § 13. T2-2/T2-3/T3-1–T3-7/T4-1 实施记录（2026-12-29） | memory, schema-v7, profile, book-prompt, compaction-jobs, deletion, rename | 20 / 4 | `DEC-029`、`DEC-030`、`DEC-031` |
+| `HARNESS-EVENT-WAIT` | harness 取消/完成/任务输出等待事件化（移除固定短间隔轮询） | L1 | harness | docs/harness-standards.md § 12. 记忆域标准（`novel_app/memory/constants.py`、`novel_app/memory_admin/constants.py`、`docs/memory-coding-spec.md`、`docs/memory-architecture-v3.md`、`docs/memory-admin-architecture.md`） | harness, event-driven, cancel, jobs | 8 / 2 | `DEC-029` |
+| `MEMORY-POINTS-V8` | 记忆 Schema v8：独立记忆点（抽取/证据/注入/翻阅/复习/管理员）与反哺去时间门槛 | L1 | 书友域/记忆 | docs/memory-system-design.md § 4. 提示词与产物 | memory, schema-v8, memory-points, prompt-feedback, admin | 20 / 5 | `DEC-031` |
+| `AI-REVIEW-REMEDIATION-V1` | AI 编码审查整改：单一 surface 折叠、仓储协议直调、测试替身出生产包、宽泛捕获收窄 | L1 | 架构/记忆 | docs/ai-coding-review.md § 2.3 问题清单 | review, harness, memory, architecture, tests, remediation | 10 / 2 | `DEC-032` |
+| `AI-REVIEW-REMEDIATION-V2` | 暂缓项施工：抽取事务拆编排器、装配/注册函数拆构建函数、工具助手合并、JSON 解析统一、提示词档1去重 v0.6 | L1 | 架构/记忆 | docs/ai-coding-review.md § 2.8 整改记录（二）：暂缓项施工（2026-12-29，DEC-033） | review, remediation, memory, harness, local, prompts | 12 / 4 | `DEC-033` |
+| `AI-REVIEW-REMEDIATION-V3` | 剩余候选清零（_admin_call、worker 报告直读、渲染预算合并、去盲睡）与 except-pass 审计补日志 | L1 | 架构/记忆 | docs/ai-coding-review.md § 2.9 整改记录（三）：剩余候选清零与吞错审计（2026-12-30，DEC-034） | review, remediation, memory, harness, local, logging | 18 / 2 | `DEC-034` |
+| `AI-REVIEW-REMEDIATION-V4` | 全仓 ≥120 行函数清零：43 个超长函数等价拆分，事件校验改分发表，工具/提示词/流翻译/压缩/调度拆子函数 | L1 | 架构/harness/记忆 | docs/ai-coding-review.md § 2.10 整改记录（四）：全仓 ≥120 行函数清零（2026-12-30，DEC-035） | review, remediation, harness, memory, refactor | 32 / 10 | `DEC-035` |
 
 契约正文不复制进生成物：以 `doc` + `heading` 定位，用 `python -m tools.project_knowledge contract <id>` 查看文档节与展开后的代码/测试文件。
 
@@ -632,6 +665,16 @@
 | `DEC-023` | 记忆系统 V3 新增架构：原话证据链、wiki 混合检索 search_wiki、重要度/复习强化/可逆休眠（schema v2 迁移） | accepted | 2026-12-28 | `MEMORY-V3-LIFECYCLE` | — | 15 / 5 | memory, V3, provenance, wiki-search, review, dormancy, schema-v2, real-dialogue |
 | `DEC-024` | 记忆管理员独立 Agent 系统：独立会话/入口/提示词/工具、可恢复遗忘、写前确认预览与 Schema v3 修订 actor | accepted | 2026-12-29 | `MEMORY-ADMIN-AGENT` | — | 20 / 9 | memory, memory-admin, agent, schema-v3, approval, reversible-retire, real-dialogue, no-physical-delete |
 | `DEC-025` | Pythonic 模块解耦与边界整理：共享叶子契约、懒加载包入口、facade/lifecycle 拆分与 memory_admin 端口 | accepted | 2026-12-29 | `ARCH-LAYERS`、`MEMORY-ADMIN-AGENT` | — | 19 / 5 | architecture, pythonic, decoupling, lazy-import, ports-and-adapters, module-boundaries, memory-admin |
+| `DEC-026` | 记忆系统去 PostgreSQL/pgvector/ONNX，迁移到 SQLite + FTS5 关键词检索（Schema v4） | accepted | 2026-12-29 | `MEMORY-SQLITE-FTS` | — | 8 / 3 | memory, sqlite, fts5, migration, decision, 记忆 |
+| `DEC-027` | 记忆摄入改为事件驱动 + 偏移游标（Schema v5），修复默认冷却存储并建立生产路径集成测试 | accepted | 2026-12-29 | `MEMORY-EVENT-INGEST-V5` | — | 11 / 5 | memory, ingest, event-driven, schema-v5, cooldown, decision, 记忆 |
+| `DEC-028` | 检索路线重定：废止 FTS5 关键词索引与 embedding 方案，采用客观结构化字段 + 模型理解问题 | accepted | 2026-12-29 | — | — | 15 / 4 | memory, retrieval, fts5, embedding, structured-memory, decision, 检索, 决策 |
+| `DEC-029` | 按设计报告 v2 实施 T2-2/T2-3/T3-1–T3-7/T4-1：Schema v7 画像/书本提示词/压缩任务/删除清理/改名与事件等待 | accepted | 2026-12-29 | `MEMORY-V7-PIPELINE`、`HARNESS-EVENT-WAIT` | — | 31 / 3 | memory, schema-v7, profile, book-prompt, compaction, deletion, rename, harness, decision |
+| `DEC-030` | T3-8 mimo-only 真实校准：B 提示词 v0.4（画像与显式页同步、反哺只写读者侧） | accepted | 2026-12-29 | `MEMORY-V7-PIPELINE` | — | 5 / 3 | memory, calibration, prompt, profile, book-prompt, mimo, decision |
+| `DEC-031` | Schema v8 独立记忆点与书本提示词反哺去时间门槛（T3-8 收口） | accepted | 2026-12-29 | `MEMORY-POINTS-V8`、`MEMORY-V7-PIPELINE` | — | 21 / 8 | memory, schema-v8, memory-points, prompt-feedback, admin, decision |
+| `DEC-032` | AI 编码审查整改：P0 单一 fold 与替身出生产包、P1 收窄宽泛捕获与反射探测、P2 常量与测试整改 | accepted | 2026-12-29 | `AI-REVIEW-REMEDIATION-V1` | — | 17 / 2 | review, harness, memory, architecture, remediation |
+| `DEC-033` | 暂缓项施工（二）：create_app 同文件拆私有函数、工具助手合并、JSON 解析统一、B 提示词档1去重升 v0.6 | accepted | 2026-12-29 | `AI-REVIEW-REMEDIATION-V2` | — | 15 / 4 | review, remediation, memory, harness, local, prompts |
+| `DEC-034` | 完成剩余暂缓项并审计全部 except-pass：去反射/去盲睡/补日志；42 个大函数与提示词档 2 仍未做 | accepted | 2026-12-30 | `AI-REVIEW-REMEDIATION-V3` | — | 3 / 2 | review, remediation, memory, harness, local, logging |
+| `DEC-035` | 全仓 ≥120 行函数清零（43→0）：等价拆分记忆/书友/本地/harness 函数、不新增注释，事件校验改分发表；提示词档 2/真模型校准/前端/提交仍未做 | accepted | 2026-12-30 | `AI-REVIEW-REMEDIATION-V4` | — | 6 / 5 | review, remediation, harness, memory, refactor |
 
 ## 8. 理解基准
 
@@ -652,6 +695,7 @@
 | `BENCH-MEMORY-SPEC-V2` | 实现书友记忆系统 Spec v2：PostgreSQL+pgvector 统一承载第二层 wiki 与第三层对话混合检索，双作用域 user/book、explicit 保护、JSONL 游标对账（turn_index 单调）、本地 ONNX 向量与重排、BM25/RRF 与 /api/memory 可观测接口。 | `MEMORY-SPEC-V2` | `DEC-021` | `docs/memory-coding-spec.md` | `tests/acceptance/test_memory_p11_foundation_contracts.py` |
 | `BENCH-MEMORY-V3` | 为书友记忆系统新增 V3 长期记忆能力：B 抽取将原话证据链 evidence_message_ids 与 importance 写入 memory_wiki_evidence，新增只读工具 search_wiki 做 wiki 页向量+BM25+RRF+rerank 混合检索，实现重要度/访问强化/指数衰减与 auto 页可逆休眠与检索唤醒，并提供 PostgreSQL schema v1→v2 幂等迁移。 | `MEMORY-V3-LIFECYCLE` | `DEC-023` | `src/bookfriend/novel_app/memory/review.py`、`src/bookfriend/novel_app/memory/wiki_search.py` | `tests/acceptance/test_memory_v3_lifecycle_contracts.py` |
 | `BENCH-MEMORY-ADMIN-AGENT` | 实现独立于书友对话系统的记忆管理员 AI Agent：新增独立入口与管理员会话，对长期记忆页做查看、修改、合并、可恢复遗忘、恢复与回退，写操作经确认预览与审批，记忆管理员对话不进入书友检索与后台抽取，并完成 PostgreSQL schema v3 修订 actor 迁移。 | `MEMORY-ADMIN-AGENT` | `DEC-024` | `src/bookfriend/novel_app/memory_admin/tools.py`、`docs/memory-admin-architecture.md` | `tests/acceptance/test_memory_admin_contracts.py` |
+| `BENCH-MEMORY-SQLITE` | 把记忆系统从 PostgreSQL/pgvector 与本地 ONNX 向量重排迁移到 SQLite 单文件 + FTS5 关键词检索（Schema v4），删除 vectorize 接口与向量字段并修复复习候选窗口 | `MEMORY-SQLITE-FTS` | `DEC-026` | `src/bookfriend/novel_app/memory/sqlite_repo.py`、`docs/memory-sqlite-migration.md` | `tests/acceptance/test_memory_sqlite_contracts.py`、`tests/acceptance/test_memory_p14_retrieval_contracts.py` |
 
 基准只衡量 `context --task` 的确定性检索覆盖（L1 契约/决策、L2 文件/测试），不代表真实模型答题质量。
 

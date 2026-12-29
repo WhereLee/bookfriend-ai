@@ -168,6 +168,37 @@ export function buildMemoryApprovalPreview(
       note = "仅恢复标题、摘要、正文；作用域与重要度保持不变。";
       break;
     }
+    case "update_memory_point": {
+      pushRow(rows, "记忆点 ID", args.point_id);
+      pushRow(rows, "基础版本", args.base_version);
+      pushRow(rows, "新内容", args.content, true);
+      pushRow(rows, "重要度", args.importance);
+      pushRow(rows, "原因", args.reason);
+      note = "确认后才会更新这条记忆点；旧版本会保留在修订记录中。";
+      break;
+    }
+    case "retire_memory_point": {
+      pushRow(rows, "记忆点 ID", args.point_id);
+      pushRow(rows, "基础版本", args.base_version);
+      pushRow(rows, "原因", args.reason);
+      note = "遗忘后书友不会再读到这条记忆点；数据、证据与修订记录都会保留，之后可随时恢复。";
+      break;
+    }
+    case "restore_memory_point": {
+      pushRow(rows, "记忆点 ID", args.point_id);
+      pushRow(rows, "基础版本", args.base_version);
+      pushRow(rows, "原因", args.reason);
+      note = "恢复后这条记忆点会重新参与书友的上下文与检索。";
+      break;
+    }
+    case "revert_memory_point": {
+      pushRow(rows, "记忆点 ID", args.point_id);
+      pushRow(rows, "当前版本", args.base_version);
+      pushRow(rows, "回退到版本", args.target_version);
+      pushRow(rows, "原因", args.reason);
+      note = "仅恢复该版本的内容与重要度，并生成新的修订记录。";
+      break;
+    }
     default:
       return null;
   }

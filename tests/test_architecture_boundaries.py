@@ -111,13 +111,8 @@ def test_memory_system_spec_v2_boundaries() -> None:
                     raise AssertionError(
                         f"{path.relative_to(SRC)}:{lineno}: inner layer imports memory_admin: {name}"
                     )
-    approved_memory_deps = {
-        "psycopg",
-        "onnxruntime",
-        "tokenizers",
-        "jieba",
-        "rank_bm25",
-    }
+    approved_memory_deps = {"jieba"}
+    removed_memory_deps = {"psycopg", "onnxruntime", "tokenizers", "rank_bm25"}
     for path in sorted(admin_dir.rglob("*.py")):
         for lineno, name in _module_imports(path):
             for dep in approved_memory_deps:
@@ -128,6 +123,11 @@ def test_memory_system_spec_v2_boundaries() -> None:
                     )
     for path in sorted(SRC.rglob("*.py")):
         for lineno, name in _module_imports(path):
+            for dep in removed_memory_deps:
+                if _matches(name, dep):
+                    raise AssertionError(
+                        f"{path.relative_to(SRC)}:{lineno}: imports removed memory dependency: {name}"
+                    )
             if (
                 _matches(name, "bookfriend.harness.memory")
                 or _matches(name, "bookfriend.local.memory")

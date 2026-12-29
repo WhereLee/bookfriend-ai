@@ -328,91 +328,12 @@ class OpenAIChatAdapter(LlmAdapter):
                     refusal_text = delta.get("refusal")
                     if isinstance(refusal_text, str) and refusal_text:
                         refused = True
-                    reasoning_text = delta.get("reasoning_content")
-                    if not isinstance(reasoning_text, str):
-                        reasoning_text = delta.get("reasoning")
-                    if isinstance(reasoning_text, str) and reasoning_text:
-                        if reasoning is None:
-                            reasoning = _Block(index=1, kind="reasoning")
-                            yield BlockStart(index=1, block_type="reasoning")
-                        reasoning.text += reasoning_text
-                        yield ReasoningDelta(index=1, text=reasoning_text)
-                    content = delta.get("content")
-                    if isinstance(content, str) and content:
-                        if text is None:
-                            text = _Block(index=0, kind="text")
-                            yield BlockStart(index=0, block_type="text")
-                        text.text += content
-                        yield TextDelta(index=0, text=content)
-                    for item in delta.get("tool_calls") or []:
-                        item = ensure_object(item)
-                        index = item.get("index", 0)
-                        if isinstance(index, bool) or not isinstance(index, int):
-                            raise LlmError.create(
-                                "Chat tool call index must be an integer",
-                                MALFORMED_RESPONSE,
-                            )
-                        raw_id = item.get("id")
-                        call_id = str(raw_id) if raw_id not in (None, "") else ""
-                        function = item.get("function")
-                        function = ensure_object(function) if function is not None else {}
-                        block = tools_by_id.get(call_id) if call_id else None
-                        if block is None and call_id:
-                            candidate = tools_by_wire_index.get(index)
-                            if candidate is not None and (
-                                not candidate.tool_id
-                                or candidate.tool_id == call_id
-                            ):
-                                block = candidate
-                        if block is None and not call_id:
-                            block = tools_by_wire_index.get(index)
-                        created = block is None
-                        if block is None:
-                            slot_index = 2 + len(tools)
-                            block = _Block(index=slot_index, kind="tool-call")
-                            block.tool_id = call_id
-                            block.tool_name = str(function.get("name") or "")
-                            tools[slot_index] = block
-                            if call_id:
-                                tools_by_id[call_id] = block
-                            tools_by_wire_index[index] = block
-                            yield BlockStart(
-                                index=slot_index,
-                                block_type="tool-call",
-                            )
-                            yield ToolCallDelta(
-                                index=slot_index,
-                                id=block.tool_id,
-                                name=block.tool_name or None,
-                                arguments_delta="",
-                            )
-                        else:
-                            if call_id and not block.tool_id:
-                                block.tool_id = call_id
-                                tools_by_id[call_id] = block
-                            tools_by_wire_index[index] = block
-                        slot_index = block.index
-                        name_fragment = function.get("name")
-                        if (
-                            not created
-                            and isinstance(name_fragment, str)
-                            and name_fragment
-                        ):
-                            block.tool_name += name_fragment
-                        arguments = function.get("arguments")
-                        arguments_fragment = arguments if isinstance(arguments, str) else ""
-                        if arguments_fragment:
-                            block.args += arguments_fragment
-                        if (
-                            isinstance(name_fragment, str)
-                            and name_fragment
-                        ) or arguments_fragment:
-                            yield ToolCallDelta(
-                                index=slot_index,
-                                id=block.tool_id,
-                                name=block.tool_name or None,
-                                arguments_delta=arguments_fragment,
-                            )
+                    text, reasoning = yield from self._apply_chat_text_delta(
+                        delta, text, reasoning
+                    )
+                    yield from self._apply_chat_tool_deltas(
+                        delta, tools, tools_by_id, tools_by_wire_index
+                    )
                 if choice.get("finish_reason") is not None:
                     finish_reason = str(choice["finish_reason"])
             if payload.get("usage") is not None:
@@ -430,6 +351,104 @@ class OpenAIChatAdapter(LlmAdapter):
             usage,
             refused=refused,
         )
+
+    def _apply_chat_text_delta(
+        self, delta: Mapping[str, Any], text: _Block | None, reasoning: _Block | None
+    ) -> Iterator[StreamChunk]:
+        reasoning_text = delta.get("reasoning_content")
+        if not isinstance(reasoning_text, str):
+            reasoning_text = delta.get("reasoning")
+        if isinstance(reasoning_text, str) and reasoning_text:
+            if reasoning is None:
+                reasoning = _Block(index=1, kind="reasoning")
+                yield BlockStart(index=1, block_type="reasoning")
+            reasoning.text += reasoning_text
+            yield ReasoningDelta(index=1, text=reasoning_text)
+        content = delta.get("content")
+        if isinstance(content, str) and content:
+            if text is None:
+                text = _Block(index=0, kind="text")
+                yield BlockStart(index=0, block_type="text")
+            text.text += content
+            yield TextDelta(index=0, text=content)
+        return text, reasoning
+
+    def _apply_chat_tool_deltas(
+        self,
+        delta: Mapping[str, Any],
+        tools: dict[int, _Block],
+        tools_by_id: dict[str, _Block],
+        tools_by_wire_index: dict[int, _Block],
+    ) -> Iterator[StreamChunk]:
+        for item in delta.get("tool_calls") or []:
+            item = ensure_object(item)
+            index = item.get("index", 0)
+            if isinstance(index, bool) or not isinstance(index, int):
+                raise LlmError.create(
+                    "Chat tool call index must be an integer",
+                    MALFORMED_RESPONSE,
+                )
+            raw_id = item.get("id")
+            call_id = str(raw_id) if raw_id not in (None, "") else ""
+            function = item.get("function")
+            function = ensure_object(function) if function is not None else {}
+            block = tools_by_id.get(call_id) if call_id else None
+            if block is None and call_id:
+                candidate = tools_by_wire_index.get(index)
+                if candidate is not None and (
+                    not candidate.tool_id
+                    or candidate.tool_id == call_id
+                ):
+                    block = candidate
+            if block is None and not call_id:
+                block = tools_by_wire_index.get(index)
+            created = block is None
+            if block is None:
+                slot_index = 2 + len(tools)
+                block = _Block(index=slot_index, kind="tool-call")
+                block.tool_id = call_id
+                block.tool_name = str(function.get("name") or "")
+                tools[slot_index] = block
+                if call_id:
+                    tools_by_id[call_id] = block
+                tools_by_wire_index[index] = block
+                yield BlockStart(
+                    index=slot_index,
+                    block_type="tool-call",
+                )
+                yield ToolCallDelta(
+                    index=slot_index,
+                    id=block.tool_id,
+                    name=block.tool_name or None,
+                    arguments_delta="",
+                )
+            else:
+                if call_id and not block.tool_id:
+                    block.tool_id = call_id
+                    tools_by_id[call_id] = block
+                tools_by_wire_index[index] = block
+            slot_index = block.index
+            name_fragment = function.get("name")
+            if (
+                not created
+                and isinstance(name_fragment, str)
+                and name_fragment
+            ):
+                block.tool_name += name_fragment
+            arguments = function.get("arguments")
+            arguments_fragment = arguments if isinstance(arguments, str) else ""
+            if arguments_fragment:
+                block.args += arguments_fragment
+            if (
+                isinstance(name_fragment, str)
+                and name_fragment
+            ) or arguments_fragment:
+                yield ToolCallDelta(
+                    index=slot_index,
+                    id=block.tool_id,
+                    name=block.tool_name or None,
+                    arguments_delta=arguments_fragment,
+                )
 
     def _settle(
         self,

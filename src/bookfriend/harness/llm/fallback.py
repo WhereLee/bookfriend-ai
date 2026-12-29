@@ -114,7 +114,6 @@ class FallbackExecutor:
     ) -> Iterator[FallbackFrame]:
         if not isinstance(plan, RoutePlan):
             raise TypeError("plan must be a RoutePlan")
-        retry = RetryExecutor()
         attempted = False
         for index, route in enumerate(plan.routes):
             if cancel.cancelled:
@@ -139,64 +138,18 @@ class FallbackExecutor:
             attempted = True
             policy = route.retry_policy or default_policy
             state = state_for_route(route, policy)
-            route_content = False
-            last_outcome: SuccessOutcome | AbortedOutcome | FailureOutcome | None = None
-            circuit_recorded = False
-            def bound_factory(state: RetryState, route: Route = route):
-                return attempt_factory(route)(state)
-
-            try:
-                frames = retry.stream(
-                    bound_factory,
-                    policy,
-                    state,
-                    cancel,
-                    on_scheduled=on_scheduled,
-                    on_started=on_started,
-                    random=random,
-                    clock=clock,
-                    provider=route.provider,
-                    model=route.model,
-                )
-                try:
-                    for frame in frames:
-                        if (
-                            isinstance(frame, AttemptChunk)
-                            and chunk_has_content(frame.chunk)
-                        ):
-                            route_content = True
-                        if isinstance(frame, AttemptEnd):
-                            last_outcome = frame.outcome
-                            if circuit is not None:
-                                if isinstance(frame.outcome, SuccessOutcome):
-                                    circuit.record_success(route.provider)
-                                    circuit_recorded = True
-                                elif isinstance(frame.outcome, AbortedOutcome):
-                                    circuit.release(route.provider)
-                                    circuit_recorded = True
-                        yield frame
-                finally:
-                    close = getattr(frames, "close", None)
-                    if callable(close):
-                        try:
-                            close()
-                        except Exception:
-                            pass
-                if cancel.cancelled:
-                    return
-                if (
-                    circuit is not None
-                    and not circuit_recorded
-                    and isinstance(last_outcome, FailureOutcome)
-                ):
-                    if last_outcome.failure.code in CIRCUIT_FAILURE_CODES:
-                        circuit.record_failure(route.provider)
-                    else:
-                        circuit.record_neutral(route.provider)
-                    circuit_recorded = True
-            finally:
-                if circuit is not None and not circuit_recorded:
-                    circuit.release(route.provider)
+            last_outcome, route_content = yield from self._stream_route(
+                route=route,
+                attempt_factory=attempt_factory,
+                policy=policy,
+                state=state,
+                cancel=cancel,
+                on_scheduled=on_scheduled,
+                on_started=on_started,
+                random=random,
+                clock=clock,
+                circuit=circuit,
+            )
             if isinstance(last_outcome, SuccessOutcome | AbortedOutcome):
                 return
             if last_outcome is None:
@@ -233,6 +186,83 @@ class FallbackExecutor:
                 "all providers are in circuit-open cooldown",
                 PROVIDER_CIRCUIT_OPEN,
             )
+
+    def _stream_route(
+        self,
+        *,
+        route: Route,
+        attempt_factory: Callable[[Route], Callable[[RetryState], AttemptRun]],
+        policy: RetryPolicy,
+        state: RetryState,
+        cancel: CancelToken,
+        on_scheduled: Callable[[RetrySchedule], None] | None,
+        on_started: Callable[[RetryStarted], None] | None,
+        random: Callable[[], float] | None,
+        clock: Callable[[], int] | None,
+        circuit: ProviderCircuitBreaker | None,
+    ) -> Iterator[FallbackFrame]:
+        route_content = False
+        last_outcome: SuccessOutcome | AbortedOutcome | FailureOutcome | None = None
+        circuit_recorded = False
+        retry = RetryExecutor()
+
+        def bound_factory(state: RetryState, route: Route = route):
+            return attempt_factory(route)(state)
+
+        try:
+            frames = retry.stream(
+                bound_factory,
+                policy,
+                state,
+                cancel,
+                on_scheduled=on_scheduled,
+                on_started=on_started,
+                random=random,
+                clock=clock,
+                provider=route.provider,
+                model=route.model,
+            )
+            try:
+                for frame in frames:
+                    if (
+                        isinstance(frame, AttemptChunk)
+                        and chunk_has_content(frame.chunk)
+                    ):
+                        route_content = True
+                    if isinstance(frame, AttemptEnd):
+                        last_outcome = frame.outcome
+                        if circuit is not None:
+                            if isinstance(frame.outcome, SuccessOutcome):
+                                circuit.record_success(route.provider)
+                                circuit_recorded = True
+                            elif isinstance(frame.outcome, AbortedOutcome):
+                                circuit.release(route.provider)
+                                circuit_recorded = True
+                    yield frame
+            finally:
+                close = getattr(frames, "close", None)
+                if callable(close):
+                    try:
+                        close()
+                    except Exception as exc:
+                        log.warning("fallback stream close failed: %s", type(exc).__name__, exc_info=True)
+            if cancel.cancelled:
+                return last_outcome, route_content
+            if (
+                circuit is not None
+                and not circuit_recorded
+                and isinstance(last_outcome, FailureOutcome)
+            ):
+                if last_outcome.failure.code in CIRCUIT_FAILURE_CODES:
+                    circuit.record_failure(route.provider)
+                else:
+                    circuit.record_neutral(route.provider)
+                circuit_recorded = True
+        finally:
+            if circuit is not None and not circuit_recorded:
+                circuit.release(route.provider)
+        return last_outcome, route_content
+
 
 
 __all__ = [

@@ -60,16 +60,12 @@ DEFAULT_TOKEN_POLICY = TokenPolicy()
 class ToolRuntimePolicy:
     max_parallel: int = 10
     batch_cancel_grace_s: float = 1.0
-    batch_poll_s: float = 0.02
     body_drain_grace_s: float = 0.5
-    body_poll_s: float = 0.05
 
     def __post_init__(self) -> None:
         for name in (
             "batch_cancel_grace_s",
-            "batch_poll_s",
             "body_drain_grace_s",
-            "body_poll_s",
         ):
             value = getattr(self, name)
             if not math.isfinite(value) or value <= 0:

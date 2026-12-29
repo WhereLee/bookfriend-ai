@@ -1,15 +1,13 @@
-"""记忆仓储数据类、异常族、MemoryRepo 协议与内存参考实现（Spec v2 §5.1 / §6）。
+"""记忆仓储数据类、异常族与 MemoryRepo 协议（Spec v2 §5.1 / §6）。
 
-`InMemoryMemoryRepo` 与 `PgMemoryRepo` 实现同一套业务语义：游标只增不减、按完整回合
-组批、apply_extraction_result 全有或全无、explicit 页保护与乐观锁版本校验。
+`SqliteMemoryRepo`（SQLite，Schema v8 无 FTS/向量）实现本协议定义的业务语义：游标只增不减、按完整回合
+组批、apply_extraction_result 全有或全无、explicit 页保护与乐观锁版本校验；回忆走结构化翻阅（客观字段过滤 + 分页）。
+内存参考实现已迁至 ``tests/support/memory_inmemory.py``，仅供单测与语义契约使用。
 """
 
 from __future__ import annotations
 
-import math
-import threading
-import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Protocol
 
 from ..shared_contracts import ADMIN_MERGE_MAX_PAGES
@@ -39,6 +37,10 @@ class MemoryRepoProtectedError(MemoryRepoConflictError):
 
 class MemoryPageNotFoundError(MemoryServiceError):
     code = "MEMORY_PAGE_NOT_FOUND"
+
+
+class MemoryPointNotFoundError(MemoryPageNotFoundError):
+    code = "MEMORY_POINT_NOT_FOUND"
 
 
 class MemoryInvalidInputError(MemoryServiceError):
@@ -72,6 +74,14 @@ class DialogueMessageInput:
     kind: str
     content: str
     created_at_ms: int
+
+
+@dataclass(frozen=True)
+class IngestCursorState:
+    last_seq: int = -1
+    byte_offset: int = 0
+    turn_counter: int = 0
+    book_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -143,6 +153,132 @@ class MemoryOperationInput:
 
 
 @dataclass(frozen=True)
+class BookPrompt:
+    book_id: str
+    prompt: str
+    version: int
+    updated_at_ms: int
+    updated_by: str
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class BookPromptRevision:
+    book_id: str
+    version: int
+    prompt: str
+    reason: str
+    actor: str
+    created_at_ms: int
+    evidence_message_ids: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class ProfileItem:
+    id: int
+    category: str
+    content: str
+    importance: int
+    origin: str
+    status: str
+    version: int
+    access_count: int
+    last_accessed_at_ms: int | None
+    created_at_ms: int
+    updated_at_ms: int
+
+
+@dataclass(frozen=True)
+class ProfileUpdateInput:
+    action: str
+    target_item_id: int | None = None
+    category: str | None = None
+    content: str | None = None
+    importance: int | None = None
+    reason: str | None = None
+    evidence_message_ids: tuple[int, ...] = ()
+    expected_version: int | None = None
+
+
+@dataclass(frozen=True)
+class MemoryPoint:
+    id: str
+    scope: str
+    book_id: str | None
+    content: str
+    importance: int
+    status: str
+    version: int
+    created_at_ms: int
+    updated_at_ms: int
+    access_count: int = 0
+    last_accessed_at_ms: int | None = None
+
+
+@dataclass(frozen=True)
+class MemoryPointRevision:
+    point_id: str
+    version: int
+    action: str
+    actor: str
+    snapshot_content: str
+    snapshot_importance: int
+    reason: str
+    created_at_ms: int
+
+
+@dataclass(frozen=True)
+class MemoryPointEvidence:
+    point_id: str
+    version: int
+    message_id: int
+    quote: str
+    created_at_ms: int
+
+
+@dataclass(frozen=True)
+class MemoryPointOperationInput:
+    action: str
+    scope: str
+    book_id: str | None = None
+    target_point_id: str | None = None
+    content: str | None = None
+    reason: str | None = None
+    evidence_message_ids: tuple[int, ...] = ()
+    importance: int | None = None
+
+
+@dataclass(frozen=True)
+class PromptFeedbackInput:
+    should_update: bool
+    book_id: str | None = None
+    new_prompt: str | None = None
+    reason: str = ""
+    evidence_message_ids: tuple[int, ...] = ()
+    expected_version: int | None = None
+
+
+@dataclass(frozen=True)
+class ExtractJob:
+    id: int
+    dedupe_key: str
+    book_id: str | None
+    session_id: str | None
+    trigger: str
+    compaction_seq: int | None
+    status: str
+    attempts: int
+    last_error: str | None
+    created_at_ms: int
+    updated_at_ms: int
+    applied_operations: int = 0
+    profile_updates_applied: int = 0
+    memory_points_applied: int = 0
+    prompt_updated: bool = False
+    prompt_decision_reason: str = ""
+
+
+@dataclass(frozen=True)
 class MemoryEvidence:
     page_id: str
     version: int
@@ -182,7 +318,7 @@ def _wiki_page_status_allowed(status: str, include_dormant: bool) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# 管理员操作输入校验（memory-admin-architecture §5.2；PG 与内存实现共用）
+# 管理员操作输入校验（memory-admin-architecture §5.2；内存与 SQLite 实现共用）
 # ---------------------------------------------------------------------------
 
 _ADMIN_MERGE_MIN_PAGES = 2
@@ -266,24 +402,26 @@ def _validate_admin_merge_request(
 
 
 # ---------------------------------------------------------------------------
-# 仓储协议（PG 与内存实现必须逐一实现）
+# 仓储协议（内存与 SQLite 实现必须逐一实现）
 # ---------------------------------------------------------------------------
 
 
 class MemoryRepo(Protocol):
     def get_ingest_cursor(self, session_id: str) -> int: ...
 
-    def insert_messages_and_advance_cursor(
+    def get_ingest_cursor_state(self, session_id: str) -> IngestCursorState: ...
+
+    def commit_ingest_batch(
         self,
         *,
         session_id: str,
         book_id: str | None,
         rows: list[DialogueMessageInput],
         next_last_seq: int,
+        byte_offset: int,
+        turn_counter: int,
         now_ms: int,
     ) -> int: ...
-
-    def get_corpus_version(self) -> int: ...
 
     def count_unprocessed_closed_turns(self) -> dict[str | None, int]: ...
 
@@ -304,6 +442,10 @@ class MemoryRepo(Protocol):
         message_ids_to_mark: list[int],
         prompt_version: str,
         now_ms: int,
+        profile_updates: list[ProfileUpdateInput] | None = None,
+        prompt_feedback: PromptFeedbackInput | None = None,
+        point_operations: list[MemoryPointOperationInput] | None = None,
+        expected_point_versions: dict[str, int] | None = None,
     ) -> list[WikiPage]: ...
 
     def list_active_pages(self, *, scope: str, book_id: str | None) -> list[WikiPage]: ...
@@ -326,20 +468,19 @@ class MemoryRepo(Protocol):
         now_ms: int,
     ) -> tuple[WikiPage, bool]: ...
 
-    def fetch_pending_embeddings(self, *, limit: int) -> list[tuple[int, str]]: ...
-
-    def save_embeddings(self, *, items: list[tuple[int, list[float]]]) -> int: ...
-
-    def search_vector_conversations(
+    def browse_conversations(
         self,
         *,
-        query_vector: list[float],
         book_id_filter: str | None,
         restrict_to_book: bool,
+        session_id: str | None,
+        role: str | None,
+        kind: str | None,
+        after_ms: int | None,
+        before_ms: int | None,
+        offset: int,
         limit: int,
-    ) -> list[tuple[DialogueMessage, float]]: ...
-
-    def fetch_bm25_corpus(self) -> list[tuple[int, str | None, str]]: ...
+    ) -> tuple[list[DialogueMessage], int]: ...
 
     def get_conversations_by_ids(self, ids: list[int]) -> list[DialogueMessage]: ...
 
@@ -355,23 +496,15 @@ class MemoryRepo(Protocol):
 
     # ---- V3 扩展（wiki 检索、访问强化、休眠/唤醒、证据） ----
 
-    def fetch_pending_wiki_embeddings(
-        self, *, limit: int
-    ) -> list[tuple[str, int, str]]: ...
-
-    def save_wiki_embeddings(
-        self, *, items: list[tuple[str, int, list[float]]]
-    ) -> int: ...
-
-    def search_vector_wiki_pages(
+    def browse_wiki_pages(
         self,
         *,
-        query_vector: list[float],
         current_book_id: str | None,
-        scope: str = "context",
-        include_dormant: bool = True,
+        scope: str,
+        status: str,
+        offset: int,
         limit: int,
-    ) -> list[tuple[WikiPage, float]]: ...
+    ) -> tuple[list[WikiPage], int]: ...
 
     def list_wiki_pages_for_scope(
         self,
@@ -380,6 +513,8 @@ class MemoryRepo(Protocol):
         scope: str = "context",
         include_dormant: bool = False,
     ) -> list[WikiPage]: ...
+
+    def list_review_candidates(self, *, limit: int) -> list[WikiPage]: ...
 
     def touch_page_access(self, *, page_id: str, now_ms: int) -> bool: ...
 
@@ -397,6 +532,45 @@ class MemoryRepo(Protocol):
     def list_page_evidence(
         self, *, page_id: str, version: int | None = None
     ) -> list[MemoryEvidence]: ...
+
+    # ---- 记忆点（独立于 wiki 页的原子读者侧要点） ----
+
+    def list_active_points(self, *, scope: str, book_id: str | None) -> list[MemoryPoint]: ...
+
+    def get_point(self, point_id: str, *, current_book_id: str | None) -> MemoryPoint: ...
+
+    def browse_memory_points(
+        self,
+        *,
+        current_book_id: str | None,
+        scope: str,
+        status: str,
+        offset: int,
+        limit: int,
+    ) -> tuple[list[MemoryPoint], int]: ...
+
+    def list_point_evidence(
+        self, *, point_id: str, version: int | None = None
+    ) -> list[MemoryPointEvidence]: ...
+
+    def list_recent_point_revisions(
+        self, *, point_id: str, limit: int
+    ) -> list[MemoryPointRevision]: ...
+
+    def list_point_review_candidates(self, *, limit: int) -> list[MemoryPoint]: ...
+
+    def touch_point_access(self, *, point_id: str, now_ms: int) -> bool: ...
+
+    def mark_point_dormant(
+        self,
+        *,
+        point_id: str,
+        expected_version: int,
+        now_ms: int,
+        reason: str,
+    ) -> MemoryPoint: ...
+
+    def revive_point(self, *, point_id: str, now_ms: int) -> MemoryPoint: ...
 
     # ---- 记忆管理员扩展（memory-admin-architecture §5.2） ----
 
@@ -459,1182 +633,96 @@ class MemoryRepo(Protocol):
         now_ms: int,
     ) -> WikiPage: ...
 
+    # ---- 记忆管理员：独立记忆点 ----
 
-# ---------------------------------------------------------------------------
-# 纯内存参考实现（供单测与无 PG 场景使用）
-# ---------------------------------------------------------------------------
+    def admin_get_point(self, *, point_id: str) -> MemoryPoint: ...
 
-
-def _page_order_key(page: WikiPage) -> tuple[int, str]:
-    return (-page.updated_at_ms, page.id)
-
-
-def _revision_order_key(revision: WikiRevision) -> tuple[int, int, str]:
-    return (-revision.created_at_ms, -revision.version, revision.page_id)
-
-
-class InMemoryMemoryRepo:
-    """纯 Python 内存存储，语义与 PgMemoryRepo 完全一致。"""
-
-    def __init__(self) -> None:
-        self._lock = threading.RLock()
-        self._next_message_id = 1
-        self._messages: dict[int, DialogueMessage] = {}
-        self._seen_message_keys: set[tuple[str, int]] = set()
-        self._cursors: dict[str, int] = {}
-        self._corpus_version = 0
-        self._pages: dict[str, WikiPage] = {}
-        self._revisions: list[WikiRevision] = []
-        self._embeddings: dict[int, list[float]] = {}
-        self._wiki_embeddings: dict[str, tuple[int, list[float]]] = {}
-        self._evidence: list[MemoryEvidence] = []
-
-    # ---- 1. 对账与游标 ----
-
-    def get_ingest_cursor(self, session_id: str) -> int:
-        with self._lock:
-            return self._cursors.get(session_id, -1)
-
-    def insert_messages_and_advance_cursor(
+    def admin_list_points(
         self,
         *,
-        session_id: str,
-        book_id: str | None,
-        rows: list[DialogueMessageInput],
-        next_last_seq: int,
-        now_ms: int,
-    ) -> int:
-        inserted = 0
-        with self._lock:
-            for row in rows:
-                key = (row.session_id, row.seq)
-                if key in self._seen_message_keys:
-                    continue
-                self._seen_message_keys.add(key)
-                message_id = self._next_message_id
-                self._next_message_id += 1
-                self._messages[message_id] = DialogueMessage(
-                    id=message_id,
-                    session_id=row.session_id,
-                    seq=row.seq,
-                    book_id=row.book_id,
-                    turn_index=row.turn_index,
-                    role=row.role,
-                    kind=row.kind,
-                    content=row.content,
-                    created_at_ms=row.created_at_ms,
-                    memory_processed=0,
-                )
-                inserted += 1
-            if inserted > 0:
-                self._corpus_version += 1
-                previous = self._cursors.get(session_id, -1)
-                self._cursors[session_id] = max(previous, next_last_seq)
-            return inserted
-
-    def get_corpus_version(self) -> int:
-        with self._lock:
-            return self._corpus_version
-
-    # ---- 2. B 组批读取与原子提交 ----
-
-    def count_unprocessed_closed_turns(self) -> dict[str | None, int]:
-        with self._lock:
-            turns: dict[str | None, set[tuple[str, int]]] = {}
-            for message in self._messages.values():
-                if message.memory_processed != 0:
-                    continue
-                if message.kind not in ("user", "reply"):
-                    continue
-                bucket = turns.setdefault(message.book_id, set())
-                bucket.add((message.session_id, message.turn_index))
-            return {
-                book_id: len(keys)
-                for book_id, keys in turns.items()
-                if keys
-            }
-
-    def fetch_unprocessed_batch(
-        self,
-        *,
-        book_id: str | None,
-        max_messages: int,
-        max_dialogue_chars: int,
-        context_per_message_chars: int,
-    ) -> list[DialogueMessage]:
-        del context_per_message_chars
-        with self._lock:
-            rows = [
-                message
-                for message in self._messages.values()
-                if message.memory_processed == 0 and message.book_id == book_id
-            ]
-        rows.sort(key=lambda m: (m.turn_index, m.session_id, m.seq))
-        groups: list[list[DialogueMessage]] = []
-        for message in rows:
-            if groups:
-                last = groups[-1]
-                if (
-                    last[0].session_id == message.session_id
-                    and last[0].turn_index == message.turn_index
-                ):
-                    last.append(message)
-                    continue
-            groups.append([message])
-        batch: list[DialogueMessage] = []
-        batch_chars = 0
-        for group in groups:
-            group_chars = sum(len(message.content) for message in group)
-            if batch:
-                if len(batch) + len(group) > max_messages:
-                    break
-                if batch_chars + group_chars > max_dialogue_chars:
-                    break
-            batch.extend(group)
-            batch_chars += group_chars
-        return batch
-
-    def apply_extraction_result(
-        self,
-        *,
-        operations: list[MemoryOperationInput],
-        expected_versions: dict[str, int],
-        message_ids_to_mark: list[int],
-        prompt_version: str,
-        now_ms: int,
-    ) -> list[WikiPage]:
-        del prompt_version
-        expected = dict(expected_versions)
-        unique_ids = list(dict.fromkeys(message_ids_to_mark))
-        with self._lock:
-            working_pages = dict(self._pages)
-            new_revisions: list[WikiRevision] = []
-            new_evidence: list[MemoryEvidence] = []
-            result_pages: list[WikiPage] = []
-
-            def collect_evidence(
-                page_id: str,
-                version: int,
-                raw_message_ids: tuple[int, ...] | list[int],
-            ) -> None:
-                for message_id in dict.fromkeys(raw_message_ids):
-                    message = self._messages.get(message_id)
-                    if message is None:
-                        raise MemoryRepoConflictError("证据引用的对话消息不存在")
-                    new_evidence.append(
-                        MemoryEvidence(
-                            page_id=page_id,
-                            version=version,
-                            message_id=message_id,
-                            quote=_evidence_quote(message.content),
-                            created_at_ms=now_ms,
-                        )
-                    )
-
-            for operation in operations:
-                action = operation.action
-                if action == "create":
-                    if operation.scope == "user":
-                        if operation.book_id is not None:
-                            raise MemoryRepoConflictError("user 作用域记忆页不能绑定 book_id")
-                        book_id: str | None = None
-                    elif operation.scope == "book":
-                        if not isinstance(operation.book_id, str) or not operation.book_id:
-                            raise MemoryRepoConflictError("book 作用域记忆页必须提供 book_id")
-                        book_id = operation.book_id
-                    else:
-                        raise MemoryRepoConflictError("未知的记忆作用域")
-                    page_id = uuid.uuid4().hex
-                    while page_id in working_pages:
-                        page_id = uuid.uuid4().hex
-                    importance = (
-                        operation.importance
-                        if operation.importance is not None
-                        else constants.WIKI_IMPORTANCE_DEFAULT
-                    )
-                    page = WikiPage(
-                        id=page_id,
-                        scope=operation.scope,
-                        book_id=book_id,
-                        title=operation.title or "",
-                        summary=operation.summary or "",
-                        body_markdown=operation.body_markdown or "",
-                        origin="auto",
-                        status="active",
-                        version=1,
-                        created_at_ms=now_ms,
-                        updated_at_ms=now_ms,
-                        importance=importance,
-                        access_count=0,
-                        last_accessed_at_ms=None,
-                    )
-                    working_pages[page_id] = page
-                    new_revisions.append(
-                        WikiRevision(
-                            page_id=page_id,
-                            version=1,
-                            action="create",
-                            actor="b_auto",
-                            snapshot_title=page.title,
-                            snapshot_summary=page.summary,
-                            snapshot_body=page.body_markdown,
-                            reason="",
-                            created_at_ms=now_ms,
-                        )
-                    )
-                    collect_evidence(page_id, 1, operation.evidence_message_ids)
-                    result_pages.append(page)
-                    continue
-                if action not in ("update", "retire"):
-                    raise MemoryRepoConflictError("未知的记忆操作类型")
-                target_id = operation.target_page_id
-                current = working_pages.get(target_id) if target_id else None
-                if current is None or current.status != "active":
-                    raise MemoryRepoConflictError("目标记忆页不存在或已废止")
-                if current.origin == "explicit":
-                    raise MemoryRepoProtectedError("用户显式记忆页不允许自动修改或废止")
-                expected_version = expected.get(target_id) if target_id else None
-                if expected_version is None or current.version != expected_version:
-                    raise MemoryRepoConflictError("目标记忆页版本已变化")
-                if operation.scope != current.scope or operation.book_id != current.book_id:
-                    raise MemoryRepoConflictError("目标记忆页作用域与请求不一致")
-                if action == "update":
-                    importance = (
-                        operation.importance
-                        if operation.importance is not None
-                        else current.importance
-                    )
-                    updated = replace(
-                        current,
-                        title=operation.title or "",
-                        summary=operation.summary or "",
-                        body_markdown=operation.body_markdown or "",
-                        importance=importance,
-                        version=current.version + 1,
-                        updated_at_ms=now_ms,
-                    )
-                    new_revisions.append(
-                        WikiRevision(
-                            page_id=current.id,
-                            version=updated.version,
-                            action="update",
-                            actor="b_auto",
-                            snapshot_title=updated.title,
-                            snapshot_summary=updated.summary,
-                            snapshot_body=updated.body_markdown,
-                            reason="",
-                            created_at_ms=now_ms,
-                        )
-                    )
-                else:
-                    updated = replace(
-                        current,
-                        status="retired",
-                        version=current.version + 1,
-                        updated_at_ms=now_ms,
-                    )
-                    new_revisions.append(
-                        WikiRevision(
-                            page_id=current.id,
-                            version=updated.version,
-                            action="retire",
-                            actor="b_auto",
-                            snapshot_title=current.title,
-                            snapshot_summary=current.summary,
-                            snapshot_body=current.body_markdown,
-                            reason=operation.reason or "",
-                            created_at_ms=now_ms,
-                        )
-                    )
-                collect_evidence(current.id, updated.version, operation.evidence_message_ids)
-                working_pages[current.id] = updated
-                result_pages.append(updated)
-            for message_id in unique_ids:
-                if message_id not in self._messages:
-                    raise MemoryRepoConflictError("要标记的对话消息不存在")
-            for message_id in unique_ids:
-                message = self._messages[message_id]
-                if message.memory_processed == 0:
-                    self._messages[message_id] = replace(message, memory_processed=1)
-            self._pages = working_pages
-            self._revisions.extend(new_revisions)
-            self._evidence.extend(new_evidence)
-            return result_pages
-
-    # ---- 3. 显式工具写入 ----
-
-    def explicit_upsert(
-        self,
-        *,
-        scope: str,
-        book_id: str | None,
-        target_page_id: str | None,
-        title: str,
-        summary: str,
-        body_markdown: str,
-        now_ms: int,
-    ) -> tuple[WikiPage, bool]:
-        with self._lock:
-            if target_page_id is not None:
-                current = self._pages.get(target_page_id)
-                if current is None or current.status != "active":
-                    raise MemoryPageNotFoundError()
-                if current.scope != scope or current.book_id != book_id:
-                    raise MemoryRepoConflictError("目标记忆页作用域与请求不一致")
-                return self._explicit_update(current, title, summary, body_markdown, now_ms)
-            matches = [
-                page
-                for page in self._pages.values()
-                if page.status == "active"
-                and page.scope == scope
-                and page.book_id == book_id
-                and page.title == title
-            ]
-            if matches:
-                matches.sort(key=_page_order_key)
-                return self._explicit_update(matches[0], title, summary, body_markdown, now_ms)
-            if scope == "user":
-                if book_id is not None:
-                    raise MemoryRepoConflictError("user 作用域记忆页不能绑定 book_id")
-                normalized_book_id: str | None = None
-            elif scope == "book":
-                if not isinstance(book_id, str) or not book_id:
-                    raise MemoryRepoConflictError("book 作用域记忆页必须提供 book_id")
-                normalized_book_id = book_id
-            else:
-                raise MemoryRepoConflictError("未知的记忆作用域")
-            page_id = uuid.uuid4().hex
-            while page_id in self._pages:
-                page_id = uuid.uuid4().hex
-            page = WikiPage(
-                id=page_id,
-                scope=scope,
-                book_id=normalized_book_id,
-                title=title,
-                summary=summary,
-                body_markdown=body_markdown,
-                origin="explicit",
-                status="active",
-                version=1,
-                created_at_ms=now_ms,
-                updated_at_ms=now_ms,
-            )
-            self._pages[page_id] = page
-            self._revisions.append(
-                WikiRevision(
-                    page_id=page_id,
-                    version=1,
-                    action="create",
-                    actor="explicit_tool",
-                    snapshot_title=title,
-                    snapshot_summary=summary,
-                    snapshot_body=body_markdown,
-                    reason="",
-                    created_at_ms=now_ms,
-                )
-            )
-            return page, True
-
-    def _explicit_update(
-        self,
-        current: WikiPage,
-        title: str,
-        summary: str,
-        body_markdown: str,
-        now_ms: int,
-    ) -> tuple[WikiPage, bool]:
-        updated = replace(
-            current,
-            title=title,
-            summary=summary,
-            body_markdown=body_markdown,
-            origin="explicit",
-            version=current.version + 1,
-            updated_at_ms=now_ms,
-        )
-        self._pages[current.id] = updated
-        self._revisions.append(
-            WikiRevision(
-                page_id=current.id,
-                version=updated.version,
-                action="update",
-                actor="explicit_tool",
-                snapshot_title=title,
-                snapshot_summary=summary,
-                snapshot_body=body_markdown,
-                reason="",
-                created_at_ms=now_ms,
-            )
-        )
-        return updated, False
-
-    # ---- 4. 第三层向量与语料读取 ----
-
-    def fetch_pending_embeddings(self, *, limit: int) -> list[tuple[int, str]]:
-        with self._lock:
-            rows = [
-                (message_id, message.content)
-                for message_id, message in sorted(self._messages.items())
-                if message.kind in ("user", "reply")
-                and message_id not in self._embeddings
-            ]
-        return rows[: max(limit, 0)]
-
-    def save_embeddings(self, *, items: list[tuple[int, list[float]]]) -> int:
-        for _, vector in items:
-            if len(vector) != constants.EMBEDDING_DIM:
-                raise ValueError(
-                    f"向量维度必须为 {constants.EMBEDDING_DIM}，实际为 {len(vector)}"
-                )
-        saved = 0
-        with self._lock:
-            for message_id, vector in items:
-                if message_id in self._messages and message_id not in self._embeddings:
-                    self._embeddings[message_id] = [float(value) for value in vector]
-                    saved += 1
-        return saved
-
-    def search_vector_conversations(
-        self,
-        *,
-        query_vector: list[float],
-        book_id_filter: str | None,
-        restrict_to_book: bool,
-        limit: int,
-    ) -> list[tuple[DialogueMessage, float]]:
-        with self._lock:
-            scored: list[tuple[DialogueMessage, float]] = []
-            for message_id, vector in self._embeddings.items():
-                message = self._messages.get(message_id)
-                if message is None or message.kind not in ("user", "reply"):
-                    continue
-                if restrict_to_book:
-                    if book_id_filter is None:
-                        if message.book_id is not None:
-                            continue
-                    elif message.book_id != book_id_filter:
-                        continue
-                score = self._cosine_similarity(query_vector, vector)
-                scored.append((message, score))
-        scored.sort(key=lambda item: (-item[1], item[0].id))
-        if limit <= 0:
-            return []
-        return scored[:limit]
-
-    def fetch_bm25_corpus(self) -> list[tuple[int, str | None, str]]:
-        with self._lock:
-            return [
-                (message.id, message.book_id, message.content)
-                for message in sorted(self._messages.values(), key=lambda m: m.id)
-                if message.kind in ("user", "reply")
-            ]
-
-    def get_conversations_by_ids(self, ids: list[int]) -> list[DialogueMessage]:
-        with self._lock:
-            result: list[DialogueMessage] = []
-            for message_id in ids:
-                message = self._messages.get(message_id)
-                if message is not None:
-                    result.append(message)
-            return result
-
-    # ---- 5. HTTP 可观测只读方法 ----
-
-    def list_active_pages(self, *, scope: str, book_id: str | None) -> list[WikiPage]:
-        with self._lock:
-            pages = [
-                page
-                for page in self._pages.values()
-                if page.status == "active"
-                and page.scope == scope
-                and page.book_id == book_id
-            ]
-        pages.sort(key=_page_order_key)
-        return pages
-
-    def list_pages_for_index(
-        self, *, current_book_id: str | None, max_user: int, max_book: int
-    ) -> tuple[list[WikiPage], list[WikiPage]]:
-        user_pages = self.list_active_pages(scope="user", book_id=None)[: max(max_user, 0)]
-        if current_book_id is None:
-            return user_pages, []
-        book_pages = self.list_active_pages(scope="book", book_id=current_book_id)[
-            : max(max_book, 0)
-        ]
-        return user_pages, book_pages
-
-    def get_page(self, page_id: str, *, current_book_id: str | None) -> WikiPage:
-        with self._lock:
-            page = self._pages.get(page_id)
-            if page is None or page.status != "active":
-                raise MemoryPageNotFoundError()
-            if page.scope == "book" and page.book_id != current_book_id:
-                raise MemoryPageNotFoundError()
-            return page
-
-    def list_wiki_pages(
-        self, *, scope: str | None, status: str | None, limit: int, offset: int
-    ) -> tuple[list[WikiPage], int]:
-        with self._lock:
-            pages = [
-                page
-                for page in self._pages.values()
-                if (scope is None or page.scope == scope)
-                and (status is None or page.status == status)
-            ]
-        pages.sort(key=_page_order_key)
-        total = len(pages)
-        start = max(offset, 0)
-        end = start + max(limit, 0)
-        return pages[start:end], total
-
-    def list_recent_revisions(
-        self, *, page_id: str | None, limit: int
-    ) -> list[WikiRevision]:
-        with self._lock:
-            revisions = [
-                revision
-                for revision in self._revisions
-                if page_id is None or revision.page_id == page_id
-            ]
-        revisions.sort(key=_revision_order_key)
-        return revisions[: max(limit, 0)]
-
-    def stats_snapshot(self) -> dict[str, int]:
-        with self._lock:
-            messages = list(self._messages.values())
-            pages = list(self._pages.values())
-            active_pages = [page for page in pages if page.status == "active"]
-            return {
-                "total_conversations": len(messages),
-                "unprocessed_messages": sum(
-                    1 for message in messages if message.memory_processed == 0
-                ),
-                "unembedded_messages": sum(
-                    1
-                    for message in messages
-                    if message.kind in ("user", "reply")
-                    and message.id not in self._embeddings
-                ),
-                "active_wiki_pages": len(active_pages),
-                "user_wiki_pages": sum(1 for page in active_pages if page.scope == "user"),
-                "book_wiki_pages": sum(1 for page in active_pages if page.scope == "book"),
-                "explicit_wiki_pages": sum(
-                    1 for page in active_pages if page.origin == "explicit"
-                ),
-            }
-
-    # ---- 6. V3：wiki 向量、混合检索支撑、访问强化与休眠/唤醒 ----
-
-    def fetch_pending_wiki_embeddings(
-        self, *, limit: int
-    ) -> list[tuple[str, int, str]]:
-        with self._lock:
-            pending: list[tuple[WikiPage, str]] = []
-            for page in self._pages.values():
-                if page.status != "active":
-                    continue
-                stored = self._wiki_embeddings.get(page.id)
-                if stored is not None and stored[0] == page.version:
-                    continue
-                text = f"{page.title}\n{page.summary}\n{page.body_markdown}"
-                pending.append((page, text))
-        pending.sort(key=lambda item: _page_order_key(item[0]))
-        limit_value = max(int(limit), 0)
-        return [
-            (page.id, page.version, text) for page, text in pending[:limit_value]
-        ]
-
-    def save_wiki_embeddings(
-        self, *, items: list[tuple[str, int, list[float]]]
-    ) -> int:
-        for _page_id, _version, vector in items:
-            if len(vector) != constants.EMBEDDING_DIM:
-                raise ValueError(
-                    f"向量维度必须为 {constants.EMBEDDING_DIM}，实际为 {len(vector)}"
-                )
-        saved = 0
-        with self._lock:
-            for page_id, version, vector in items:
-                page = self._pages.get(page_id)
-                if page is None or page.status != "active" or page.version != version:
-                    continue
-                stored = self._wiki_embeddings.get(page_id)
-                if stored is not None and stored[0] == version:
-                    continue
-                self._wiki_embeddings[page_id] = (
-                    version,
-                    [float(value) for value in vector],
-                )
-                saved += 1
-        return saved
-
-    def search_vector_wiki_pages(
-        self,
-        *,
-        query_vector: list[float],
-        current_book_id: str | None,
-        scope: str = "context",
-        include_dormant: bool = True,
-        limit: int,
-    ) -> list[tuple[WikiPage, float]]:
-        if len(query_vector) != constants.EMBEDDING_DIM:
-            raise ValueError(
-                f"查询向量维度必须为 {constants.EMBEDDING_DIM}，实际为 {len(query_vector)}"
-            )
-        _validate_wiki_scope(scope)
-        with self._lock:
-            scored: list[tuple[WikiPage, float]] = []
-            for page_id, (_stored_version, vector) in self._wiki_embeddings.items():
-                page = self._pages.get(page_id)
-                if page is None:
-                    continue
-                if not _wiki_page_status_allowed(page.status, include_dormant):
-                    continue
-                if not _wiki_page_in_scope(page, current_book_id, scope):
-                    continue
-                similarity = self._cosine_similarity(query_vector, vector)
-                scored.append((page, similarity))
-        scored.sort(key=lambda item: (-item[1], item[0].id))
-        limit_value = max(int(limit), 0)
-        return scored[:limit_value]
-
-    def list_wiki_pages_for_scope(
-        self,
-        *,
-        current_book_id: str | None,
-        scope: str = "context",
-        include_dormant: bool = False,
-    ) -> list[WikiPage]:
-        _validate_wiki_scope(scope)
-        with self._lock:
-            pages = [
-                page
-                for page in self._pages.values()
-                if _wiki_page_status_allowed(page.status, include_dormant)
-                and _wiki_page_in_scope(page, current_book_id, scope)
-            ]
-        pages.sort(key=_page_order_key)
-        return pages
-
-    def touch_page_access(self, *, page_id: str, now_ms: int) -> bool:
-        with self._lock:
-            page = self._pages.get(page_id)
-            if page is None or page.status != "active":
-                return False
-            self._pages[page_id] = replace(
-                page,
-                access_count=page.access_count + 1,
-                last_accessed_at_ms=now_ms,
-            )
-            return True
-
-    def mark_page_dormant(
-        self,
-        *,
-        page_id: str,
-        expected_version: int,
-        now_ms: int,
-        reason: str,
-    ) -> WikiPage:
-        with self._lock:
-            current = self._pages.get(page_id)
-            if current is None:
-                raise MemoryRepoConflictError("目标记忆页不存在或已失效")
-            if current.origin == "explicit":
-                raise MemoryRepoProtectedError("用户显式记忆页不允许自动休眠")
-            if current.status != "active" or current.version != expected_version:
-                raise MemoryRepoConflictError("目标记忆页状态或版本已变化")
-            new_version = current.version + 1
-            updated = replace(
-                current,
-                status="dormant",
-                version=new_version,
-                updated_at_ms=now_ms,
-            )
-            self._pages[page_id] = updated
-            self._revisions.append(
-                WikiRevision(
-                    page_id=current.id,
-                    version=new_version,
-                    action="dormant",
-                    actor="system_review",
-                    snapshot_title=current.title,
-                    snapshot_summary=current.summary,
-                    snapshot_body=current.body_markdown,
-                    reason=reason,
-                    created_at_ms=now_ms,
-                )
-            )
-            return updated
-
-    def revive_page(self, *, page_id: str, now_ms: int) -> WikiPage:
-        with self._lock:
-            current = self._pages.get(page_id)
-            if current is None:
-                raise MemoryPageNotFoundError()
-            if current.status == "active":
-                return current
-            if current.status == "retired":
-                raise MemoryRepoConflictError("目标记忆页已废止，不可唤醒")
-            if current.origin == "explicit":
-                raise MemoryRepoConflictError("用户显式记忆页不允许自动唤醒")
-            new_version = current.version + 1
-            new_access_count = current.access_count + 1
-            updated = replace(
-                current,
-                status="active",
-                version=new_version,
-                updated_at_ms=now_ms,
-                access_count=new_access_count,
-                last_accessed_at_ms=now_ms,
-            )
-            self._pages[page_id] = updated
-            self._revisions.append(
-                WikiRevision(
-                    page_id=current.id,
-                    version=new_version,
-                    action="revive",
-                    actor="system_review",
-                    snapshot_title=current.title,
-                    snapshot_summary=current.summary,
-                    snapshot_body=current.body_markdown,
-                    reason="检索命中自动唤醒",
-                    created_at_ms=now_ms,
-                )
-            )
-            return updated
-
-    def list_page_evidence(
-        self, *, page_id: str, version: int | None = None
-    ) -> list[MemoryEvidence]:
-        with self._lock:
-            items = [
-                item
-                for item in self._evidence
-                if item.page_id == page_id
-                and (version is None or item.version == version)
-            ]
-        items.sort(key=lambda item: (-item.version, item.message_id))
-        return items
-
-    # ---- 7. 记忆管理员操作（memory-admin-architecture §5.2） ----
-
-    def _copy_version_evidence(
-        self, page_id: str, from_version: int, to_version: int
-    ) -> list[MemoryEvidence]:
-        return [
-            replace(item, version=to_version)
-            for item in self._evidence
-            if item.page_id == page_id and item.version == from_version
-        ]
-
-    def admin_get_page(self, *, page_id: str) -> WikiPage:
-        with self._lock:
-            page = self._pages.get(page_id)
-            if page is None:
-                raise MemoryPageNotFoundError()
-            return page
-
-    def admin_list_pages(
-        self,
-        *,
-        scope: str,
         bound_book_id: str | None,
+        scope: str,
         status: str | None,
-        query: str | None,
         limit: int,
         offset: int,
-    ) -> tuple[list[WikiPage], int]:
-        _validate_admin_list_params(
-            scope=scope,
-            bound_book_id=bound_book_id,
-            status=status,
-            query=query,
-            limit=limit,
-            offset=offset,
-        )
-        needle = None if query is None else query.casefold()
-        with self._lock:
-            pages: list[WikiPage] = []
-            for page in self._pages.values():
-                if scope == "context":
-                    visible = page.scope == "user" or (
-                        bound_book_id is not None
-                        and page.scope == "book"
-                        and page.book_id == bound_book_id
-                    )
-                elif scope == "user":
-                    visible = page.scope == "user"
-                else:
-                    visible = page.scope == "book" and page.book_id == bound_book_id
-                if not visible:
-                    continue
-                if status is not None and page.status != status:
-                    continue
-                if needle is not None:
-                    haystack = f"{page.title} {page.summary} {page.body_markdown}"
-                    if needle not in haystack.casefold():
-                        continue
-                pages.append(page)
-        pages.sort(key=_page_order_key)
-        total = len(pages)
-        return pages[offset : offset + limit], total
+    ) -> tuple[list[MemoryPoint], int]: ...
 
-    def admin_update_page(
+    def admin_update_point(
         self,
         *,
-        page_id: str,
+        point_id: str,
         expected_version: int,
-        title: str,
-        summary: str,
-        body_markdown: str,
-        importance: int,
-        scope: str,
-        book_id: str | None,
-        reason: str,
-        now_ms: int,
-    ) -> WikiPage:
-        normalized_book_id = _validate_admin_scope_and_book(scope, book_id)
-        with self._lock:
-            current = self._pages.get(page_id)
-            if current is None:
-                raise MemoryPageNotFoundError()
-            if (
-                current.status != "active"
-                or not _is_strict_int(expected_version)
-                or current.version != expected_version
-            ):
-                raise MemoryRepoConflictError("目标记忆页状态或版本已变化")
-            new_version = current.version + 1
-            updated = replace(
-                current,
-                title=title,
-                summary=summary,
-                body_markdown=body_markdown,
-                importance=importance,
-                scope=scope,
-                book_id=normalized_book_id,
-                version=new_version,
-                updated_at_ms=now_ms,
-            )
-            revision = WikiRevision(
-                page_id=current.id,
-                version=new_version,
-                action="update",
-                actor="memory_admin",
-                snapshot_title=title,
-                snapshot_summary=summary,
-                snapshot_body=body_markdown,
-                reason=reason,
-                created_at_ms=now_ms,
-            )
-            new_evidence = self._copy_version_evidence(
-                current.id, current.version, new_version
-            )
-            self._pages[page_id] = updated
-            self._revisions.append(revision)
-            self._evidence.extend(new_evidence)
-            return updated
-
-    def admin_merge_pages(
-        self,
-        *,
-        target_page_id: str,
-        page_versions: list[tuple[str, int]],
-        title: str,
-        summary: str,
-        body_markdown: str,
+        content: str,
         importance: int,
         reason: str,
         now_ms: int,
-    ) -> tuple[WikiPage, list[WikiPage]]:
-        pairs = _validate_admin_merge_request(target_page_id, page_versions)
-        with self._lock:
-            pages_by_id: dict[str, WikiPage] = {}
-            for page_id, _version in pairs:
-                page = self._pages.get(page_id)
-                if page is None:
-                    raise MemoryPageNotFoundError()
-                pages_by_id[page_id] = page
-            target = pages_by_id[target_page_id]
-            for page_id, version in pairs:
-                page = pages_by_id[page_id]
-                if page.status != "active" or page.version != version:
-                    raise MemoryRepoConflictError("合并目标页面状态或版本已变化")
-            for page_id, _version in pairs:
-                page = pages_by_id[page_id]
-                if page.scope != target.scope or page.book_id != target.book_id:
-                    raise MemoryRepoConflictError("合并页面作用域不一致")
+    ) -> MemoryPoint: ...
 
-            new_target_version = target.version + 1
-            new_origin = (
-                "explicit"
-                if any(pages_by_id[page_id].origin == "explicit" for page_id, _ in pairs)
-                else target.origin
-            )
-            updated_target = replace(
-                target,
-                title=title,
-                summary=summary,
-                body_markdown=body_markdown,
-                importance=importance,
-                origin=new_origin,
-                status="active",
-                version=new_target_version,
-                updated_at_ms=now_ms,
-            )
-            new_revisions: list[WikiRevision] = [
-                WikiRevision(
-                    page_id=target.id,
-                    version=new_target_version,
-                    action="update",
-                    actor="memory_admin",
-                    snapshot_title=title,
-                    snapshot_summary=summary,
-                    snapshot_body=body_markdown,
-                    reason=reason,
-                    created_at_ms=now_ms,
-                )
-            ]
-            new_evidence: list[MemoryEvidence] = []
-            seen_message_ids: set[int] = set()
-            for page_id, version in pairs:
-                page_items = [
-                    item
-                    for item in self._evidence
-                    if item.page_id == page_id and item.version == version
-                ]
-                page_items.sort(key=lambda item: item.message_id)
-                for item in page_items:
-                    if item.message_id in seen_message_ids:
-                        continue
-                    seen_message_ids.add(item.message_id)
-                    new_evidence.append(
-                        MemoryEvidence(
-                            page_id=target.id,
-                            version=new_target_version,
-                            message_id=item.message_id,
-                            quote=item.quote,
-                            created_at_ms=item.created_at_ms,
-                        )
-                    )
-            updated_sources: list[WikiPage] = []
-            updated_pages: dict[str, WikiPage] = {target.id: updated_target}
-            for page_id, version in pairs:
-                if page_id == target_page_id:
-                    continue
-                source = pages_by_id[page_id]
-                source_new_version = source.version + 1
-                updated_source = replace(
-                    source,
-                    status="retired",
-                    version=source_new_version,
-                    updated_at_ms=now_ms,
-                )
-                updated_sources.append(updated_source)
-                updated_pages[source.id] = updated_source
-                new_revisions.append(
-                    WikiRevision(
-                        page_id=source.id,
-                        version=source_new_version,
-                        action="retire",
-                        actor="memory_admin",
-                        snapshot_title=source.title,
-                        snapshot_summary=source.summary,
-                        snapshot_body=source.body_markdown,
-                        reason=f"合并至 {target_page_id}：{reason}",
-                        created_at_ms=now_ms,
-                    )
-                )
-                source_items = [
-                    item
-                    for item in self._evidence
-                    if item.page_id == source.id and item.version == version
-                ]
-                source_items.sort(key=lambda item: item.message_id)
-                for item in source_items:
-                    new_evidence.append(
-                        MemoryEvidence(
-                            page_id=source.id,
-                            version=source_new_version,
-                            message_id=item.message_id,
-                            quote=item.quote,
-                            created_at_ms=item.created_at_ms,
-                        )
-                    )
-            for page_id, page in updated_pages.items():
-                self._pages[page_id] = page
-            self._revisions.extend(new_revisions)
-            self._evidence.extend(new_evidence)
-            return updated_target, updated_sources
+    def admin_retire_point(
+        self, *, point_id: str, expected_version: int, reason: str, now_ms: int
+    ) -> MemoryPoint: ...
 
-    def admin_retire_page(
-        self, *, page_id: str, expected_version: int, reason: str, now_ms: int
-    ) -> WikiPage:
-        with self._lock:
-            current = self._pages.get(page_id)
-            if current is None:
-                raise MemoryPageNotFoundError()
-            if (
-                current.status not in ("active", "dormant")
-                or not _is_strict_int(expected_version)
-                or current.version != expected_version
-            ):
-                raise MemoryRepoConflictError("目标记忆页状态或版本已变化")
-            new_version = current.version + 1
-            updated = replace(
-                current,
-                status="retired",
-                version=new_version,
-                updated_at_ms=now_ms,
-            )
-            revision = WikiRevision(
-                page_id=current.id,
-                version=new_version,
-                action="retire",
-                actor="memory_admin",
-                snapshot_title=current.title,
-                snapshot_summary=current.summary,
-                snapshot_body=current.body_markdown,
-                reason=reason,
-                created_at_ms=now_ms,
-            )
-            new_evidence = self._copy_version_evidence(
-                current.id, current.version, new_version
-            )
-            self._pages[page_id] = updated
-            self._revisions.append(revision)
-            self._evidence.extend(new_evidence)
-            return updated
+    def admin_restore_point(
+        self, *, point_id: str, expected_version: int, reason: str, now_ms: int
+    ) -> MemoryPoint: ...
 
-    def admin_restore_page(
-        self, *, page_id: str, expected_version: int, reason: str, now_ms: int
-    ) -> WikiPage:
-        with self._lock:
-            current = self._pages.get(page_id)
-            if current is None:
-                raise MemoryPageNotFoundError()
-            if (
-                current.status not in ("dormant", "retired")
-                or not _is_strict_int(expected_version)
-                or current.version != expected_version
-            ):
-                raise MemoryRepoConflictError("目标记忆页状态或版本已变化")
-            new_version = current.version + 1
-            updated = replace(
-                current,
-                status="active",
-                version=new_version,
-                updated_at_ms=now_ms,
-            )
-            revision = WikiRevision(
-                page_id=current.id,
-                version=new_version,
-                action="revive",
-                actor="memory_admin",
-                snapshot_title=current.title,
-                snapshot_summary=current.summary,
-                snapshot_body=current.body_markdown,
-                reason=reason,
-                created_at_ms=now_ms,
-            )
-            new_evidence = self._copy_version_evidence(
-                current.id, current.version, new_version
-            )
-            self._pages[page_id] = updated
-            self._revisions.append(revision)
-            self._evidence.extend(new_evidence)
-            return updated
-
-    def admin_revert_page(
+    def admin_revert_point(
         self,
         *,
-        page_id: str,
+        point_id: str,
         expected_version: int,
         target_version: int,
         reason: str,
         now_ms: int,
-    ) -> WikiPage:
-        with self._lock:
-            current = self._pages.get(page_id)
-            if current is None:
-                raise MemoryPageNotFoundError()
-            if (
-                current.status != "active"
-                or not _is_strict_int(expected_version)
-                or current.version != expected_version
-            ):
-                raise MemoryRepoConflictError("目标记忆页状态或版本已变化")
-            if (
-                not _is_strict_int(target_version)
-                or target_version <= 0
-                or target_version >= expected_version
-            ):
-                raise MemoryRepoConflictError("回退目标版本不合法")
-            target_revision = next(
-                (
-                    revision
-                    for revision in self._revisions
-                    if revision.page_id == page_id and revision.version == target_version
-                ),
-                None,
-            )
-            if target_revision is None:
-                raise MemoryRepoConflictError("回退目标版本不存在")
-            new_version = current.version + 1
-            restored_title = target_revision.snapshot_title
-            restored_summary = target_revision.snapshot_summary
-            restored_body = target_revision.snapshot_body
-            updated = replace(
-                current,
-                title=restored_title,
-                summary=restored_summary,
-                body_markdown=restored_body,
-                version=new_version,
-                updated_at_ms=now_ms,
-            )
-            revision = WikiRevision(
-                page_id=current.id,
-                version=new_version,
-                action="update",
-                actor="memory_admin",
-                snapshot_title=restored_title,
-                snapshot_summary=restored_summary,
-                snapshot_body=restored_body,
-                reason=f"回退至 v{target_version}：{reason}",
-                created_at_ms=now_ms,
-            )
-            new_evidence = self._copy_version_evidence(
-                current.id, current.version, new_version
-            )
-            self._pages[page_id] = updated
-            self._revisions.append(revision)
-            self._evidence.extend(new_evidence)
-            return updated
+    ) -> MemoryPoint: ...
 
-    @staticmethod
-    def _cosine_similarity(left: list[float], right: list[float]) -> float:
-        dot = 0.0
-        left_norm = 0.0
-        right_norm = 0.0
-        for a, b in zip(left, right):
-            dot += a * b
-            left_norm += a * a
-            right_norm += b * b
-        if left_norm <= 0.0 or right_norm <= 0.0:
-            return 0.0
-        return dot / (math.sqrt(left_norm) * math.sqrt(right_norm))
+    # ---- 抽取任务与删除清理 ----
+
+    def create_extract_job(
+        self,
+        *,
+        dedupe_key: str,
+        book_id: str | None,
+        session_id: str | None,
+        trigger: str,
+        compaction_seq: int | None,
+        now_ms: int,
+    ) -> tuple[ExtractJob, bool]: ...
+
+    def update_extract_job(
+        self,
+        job_id: int,
+        *,
+        status: str,
+        attempts: int | None = None,
+        last_error: str | None = None,
+        applied_operations: int | None = None,
+        profile_updates_applied: int | None = None,
+        memory_points_applied: int | None = None,
+        prompt_updated: bool | None = None,
+        prompt_decision_reason: str | None = None,
+        now_ms: int,
+    ) -> ExtractJob: ...
+
+    def cleanup_deleted_session(
+        self, session_id: str, *, now_ms: int
+    ) -> dict[str, int]: ...
+
+    def cleanup_deleted_book(self, book_id: str, *, now_ms: int) -> dict[str, int]: ...
 
 
 __all__ = [
     "ConversationHit",
     "DialogueMessage",
     "DialogueMessageInput",
-    "InMemoryMemoryRepo",
+    "IngestCursorState",
     "MemoryConfigError",
     "MemoryEvidence",
     "MemoryInvalidInputError",
+    "MemoryPoint",
+    "MemoryPointEvidence",
+    "MemoryPointOperationInput",
+    "MemoryPointRevision",
     "MemoryOperationInput",
     "MemoryPageNotFoundError",
     "MemoryRepo",

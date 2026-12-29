@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
+from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from bookfriend.novel.errors import NovelError
@@ -45,7 +47,12 @@ def _parse_seq(book_id: str, value: str) -> int:
 
 def create_novel_router(library: NovelLibrary) -> APIRouter:
     router = APIRouter()
+    _register_novel_write_routes(router, library)
+    _register_novel_read_routes(router, library)
+    return router
 
+
+def _register_novel_write_routes(router: APIRouter, library: NovelLibrary) -> None:
     @router.post(UPLOAD_PATH)
     async def import_novel(
         request: Request,
@@ -85,6 +92,37 @@ def create_novel_router(library: NovelLibrary) -> APIRouter:
         except NovelError as exc:
             return novel_error_response(exc)
 
+    @router.patch(f"{API_PREFIX}/books/{{book_id}}")
+    async def update_book(book_id: str, request: Request) -> Any:
+        raw = await request.body()
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return novel_error_response(
+                NovelError("INVALID_ARGUMENTS", "请求体必须是合法 JSON。")
+            )
+        if not isinstance(payload, dict) or not payload:
+            return novel_error_response(
+                NovelError("INVALID_ARGUMENTS", "请求体必须是包含 title/author 的 JSON 对象。")
+            )
+        unknown = set(payload) - {"title", "author"}
+        if unknown:
+            return novel_error_response(
+                NovelError("INVALID_ARGUMENTS", "请求体包含不支持的字段。")
+            )
+        try:
+            meta = await run_in_threadpool(
+                library.update_book_meta,
+                book_id,
+                title=payload.get("title") if "title" in payload else None,
+                author=payload.get("author") if "author" in payload else None,
+            )
+            return JSONResponse(status_code=200, content={"book": meta})
+        except NovelError as exc:
+            return novel_error_response(exc)
+
+
+def _register_novel_read_routes(router: APIRouter, library: NovelLibrary) -> None:
     @router.get(f"{API_PREFIX}/books/{{book_id}}/chapters")
     def list_chapters(book_id: str) -> Any:
         try:
@@ -132,8 +170,6 @@ def create_novel_router(library: NovelLibrary) -> APIRouter:
             return {"removed": library.remove_book(book_id)}
         except NovelError as exc:
             return novel_error_response(exc)
-
-    return router
 
 
 __all__ = [

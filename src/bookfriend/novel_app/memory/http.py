@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Mapping
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Request
@@ -45,7 +44,6 @@ _REVIEW_REPORT_KEYS = (
 _STATS_ZERO: Mapping[str, int] = {
     "totalConversations": 0,
     "unprocessedMessages": 0,
-    "unembeddedMessages": 0,
     "activeWikiPages": 0,
     "userWikiPages": 0,
     "bookWikiPages": 0,
@@ -53,14 +51,8 @@ _STATS_ZERO: Mapping[str, int] = {
 }
 
 
-def _model_dir_name(path: str | None) -> str | None:
-    if not isinstance(path, str) or not path.strip():
-        return None
-    return Path(path).name or None
-
-
 def _disabled_status_payload(box: "MemoryRuntimeBox") -> dict[str, Any]:
-    settings = box.settings
+    del box
     return {
         "enabled": False,
         "workerAlive": False,
@@ -68,10 +60,7 @@ def _disabled_status_payload(box: "MemoryRuntimeBox") -> dict[str, Any]:
         "ingestErrors": [],
         "stats": dict(_STATS_ZERO),
         "cooldown": {"active": False, "untilMs": None, "lastError": None},
-        "lastEmbeddingError": None,
         "lastWorkerError": None,
-        "embeddingModel": _model_dir_name(getattr(settings, "embedding_model_dir", None)),
-        "rerankModel": _model_dir_name(getattr(settings, "rerank_model_dir", None)),
     }
 
 
@@ -128,6 +117,9 @@ def _review_report_payload(report: Any) -> dict[str, Any]:
             "evaluated": int(report["evaluated"]),
             "dormantCount": int(report["dormantCount"]),
             "dormantPageIds": [str(item) for item in report["dormantPageIds"]],
+            "dormantPointIds": [
+                str(item) for item in report.get("dormantPointIds", [])
+            ],
             "skippedExplicit": int(report["skippedExplicit"]),
             "skippedConflicts": int(report["skippedConflicts"]),
         }
@@ -143,6 +135,9 @@ def _review_report_payload(report: Any) -> dict[str, Any]:
             "evaluated": int(report.evaluated),
             "dormantCount": len(dormant_ids),
             "dormantPageIds": dormant_ids,
+            "dormantPointIds": [
+                str(item) for item in getattr(report, "dormant_point_ids", ())
+            ],
             "skippedExplicit": int(report.skipped_explicit),
             "skippedConflicts": int(report.skipped_conflicts),
         }
@@ -155,7 +150,12 @@ def _review_report_payload(report: Any) -> dict[str, Any]:
 
 def create_memory_router(box: "MemoryRuntimeBox") -> APIRouter:
     router = APIRouter(prefix="/api/memory", tags=["memory"])
+    _register_memory_query_routes(router, box)
+    _register_memory_manage_routes(router, box)
+    return router
 
+
+def _register_memory_query_routes(router: APIRouter, box: "MemoryRuntimeBox") -> None:
     @router.get("/status")
     def memory_status() -> dict[str, Any]:
         if box.settings.enabled is False:
@@ -234,6 +234,8 @@ def create_memory_router(box: "MemoryRuntimeBox") -> APIRouter:
             )
         return dict(payload)
 
+
+def _register_memory_manage_routes(router: APIRouter, box: "MemoryRuntimeBox") -> None:
     @router.post("/extract")
     async def memory_extract(request: Request) -> JSONResponse:
         service = _require_service(box)
@@ -247,19 +249,70 @@ def create_memory_router(box: "MemoryRuntimeBox") -> APIRouter:
             raise _backend_unavailable("触发记忆整理失败，请稍后重试。", exc) from exc
         return JSONResponse(
             status_code=202,
-            content={"accepted": True, "message": _EXTRACT_ACCEPTED_MESSAGE},
+            content={
+                "accepted": True,
+                "message": _EXTRACT_ACCEPTED_MESSAGE,
+                "scope": "book" if book_id is not None else "all",
+                "bookId": book_id,
+            },
         )
 
-    @router.post("/vectorize")
-    def memory_vectorize() -> JSONResponse:
+    @router.get("/profile")
+    def memory_profile() -> dict[str, Any]:
         service = _require_service(box)
         try:
-            service.trigger_vectorize()
+            return service.profile_items_payload()
         except LocalError:
             raise
         except Exception as exc:
-            raise _backend_unavailable("触发向量补齐失败，请稍后重试。", exc) from exc
-        return JSONResponse(status_code=202, content={"accepted": True})
+            raise _backend_unavailable("读取用户画像失败，请稍后重试。", exc) from exc
+
+    @router.get("/extract/jobs")
+    def memory_extract_jobs() -> dict[str, Any]:
+        service = _require_service(box)
+        try:
+            return service.extract_jobs_payload(
+                limit=constants.MEMORY_HTTP_LIST_DEFAULT_LIMIT
+            )
+        except LocalError:
+            raise
+        except Exception as exc:
+            raise _backend_unavailable("读取抽取任务失败，请稍后重试。", exc) from exc
+
+    @router.get("/book-prompts/{book_id}")
+    def memory_book_prompt(book_id: str) -> dict[str, Any]:
+        service = _require_service(box)
+        try:
+            return service.book_prompt_payload(book_id)
+        except LocalError:
+            raise
+        except Exception as exc:
+            raise _backend_unavailable("读取书本提示词失败，请稍后重试。", exc) from exc
+
+    @router.post("/book-prompts/{book_id}/revert")
+    async def memory_book_prompt_revert(
+        book_id: str, request: Request
+    ) -> dict[str, Any]:
+        service = _require_service(box)
+        raw_body = await request.body()
+        try:
+            payload = json.loads(raw_body.decode("utf-8")) if raw_body.strip() else {}
+        except (UnicodeDecodeError, ValueError):
+            raise _invalid_input("请求体必须是合法 JSON") from None
+        if not isinstance(payload, dict):
+            raise _invalid_input("请求体必须是 JSON 对象")
+        version = payload.get("version")
+        if type(version) is not int or version <= 0:
+            raise _invalid_input("参数 version 必须是正整数")
+        try:
+            return service.revert_book_prompt(book_id, version)
+        except LocalError:
+            raise
+        except Exception as exc:
+            detail = str(exc)
+            if "不存在" in detail:
+                raise _invalid_input("书本提示词或目标版本不存在") from exc
+            raise _backend_unavailable("回退书本提示词失败，请稍后重试。", exc) from exc
 
     @router.post("/review")
     def memory_review() -> dict[str, Any]:
@@ -272,8 +325,6 @@ def create_memory_router(box: "MemoryRuntimeBox") -> APIRouter:
         except Exception as exc:
             raise _backend_unavailable(_REVIEW_UNAVAILABLE_MESSAGE, exc) from exc
         return payload
-
-    return router
 
 
 def _parse_extract_book_id(raw_body: bytes) -> str | None:

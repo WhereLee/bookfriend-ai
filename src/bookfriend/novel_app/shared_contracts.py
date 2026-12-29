@@ -25,17 +25,25 @@ ADMIN_MERGE_MAX_PAGES = 8
 
 ADMIN_ONLY_TOOL_NAMES = (
     "list_memory_pages",
+    "list_memory_points",
     "read_memory_page",
+    "read_memory_point",
     "update_memory_page",
     "merge_memory_pages",
     "retire_memory_page",
     "restore_memory_page",
     "revert_memory_page",
+    "update_memory_point",
+    "retire_memory_point",
+    "restore_memory_point",
+    "revert_memory_point",
 )
 
 MEMORY_ADMIN_TOOL_NAMES = (
     "list_memory_pages",
+    "list_memory_points",
     "read_memory_page",
+    "read_memory_point",
     "search_conversation",
     "search_wiki",
     "update_memory_page",
@@ -43,6 +51,10 @@ MEMORY_ADMIN_TOOL_NAMES = (
     "retire_memory_page",
     "restore_memory_page",
     "revert_memory_page",
+    "update_memory_point",
+    "retire_memory_point",
+    "restore_memory_point",
+    "revert_memory_point",
 )
 
 

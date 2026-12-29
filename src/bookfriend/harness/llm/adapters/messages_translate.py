@@ -151,95 +151,19 @@ def translate_messages(
                 usage = merge_messages_usage(usage, message["usage"])
             continue
         if kind == "content_block_start":
-            if not started:
-                raise LlmError.create(
-                    "Messages content arrived before message_start",
-                    MALFORMED_RESPONSE,
-                )
-            if stop_reason is not None:
-                raise LlmError.create(
-                    "Messages content started after settlement",
-                    MALFORMED_RESPONSE,
-                )
-            wire_index = _index(payload)
-            if wire_index in blocks:
-                raise LlmError.create(
-                    "Messages content block started twice",
-                    MALFORMED_RESPONSE,
-                )
-            native = ensure_object(payload.get("content_block"))
-            block = _start_block(len(ordered), native)
-            blocks[wire_index] = block
-            ordered.append(block)
-            yield BlockStart(index=block.index, block_type=block.kind)
-            if block.kind == "text" and block.text:
-                yield TextDelta(index=block.index, text=block.text)
-            elif block.kind == "reasoning" and block.text:
-                yield ReasoningDelta(index=block.index, text=block.text)
-            elif block.kind == "tool-call":
-                yield ToolCallDelta(
-                    index=block.index,
-                    id=block.tool_id,
-                    name=block.tool_name or None,
-                    arguments_delta="",
-                )
+            yield from _translate_block_start(
+                payload,
+                blocks,
+                ordered,
+                started=started,
+                stop_reason=stop_reason,
+            )
             continue
         if kind == "content_block_delta":
-            block = _open_block(blocks, _index(payload))
-            delta = ensure_object(payload.get("delta"))
-            delta_type = delta.get("type")
-            if delta_type == "text_delta" and block.kind == "text":
-                text = _string(delta.get("text"), "text")
-                block.text += text
-                yield TextDelta(index=block.index, text=text)
-                continue
-            if delta_type == "thinking_delta" and block.kind == "reasoning":
-                text = _string(delta.get("thinking"), "thinking")
-                block.text += text
-                yield ReasoningDelta(index=block.index, text=text)
-                continue
-            if delta_type == "signature_delta" and block.kind == "reasoning":
-                block.signature += _string(delta.get("signature"), "signature")
-                continue
-            if delta_type == "input_json_delta" and block.kind == "tool-call":
-                fragment = _string(delta.get("partial_json"), "partial_json")
-                block.args += fragment
-                yield ToolCallDelta(
-                    index=block.index,
-                    id=block.tool_id,
-                    name=None,
-                    arguments_delta=fragment,
-                )
-                continue
-            raise LlmError.create(
-                f"Messages returned unsupported delta {delta_type!r} for {block.kind}",
-                MALFORMED_RESPONSE,
-            )
+            yield from _translate_block_delta(payload, blocks)
+            continue
         if kind == "content_block_stop":
-            block = _open_block(blocks, _index(payload))
-            block.closed = True
-            if block.kind == "text":
-                yield BlockEnd(index=block.index, block=TextBlock(text=block.text))
-            elif block.kind == "reasoning":
-                yield BlockEnd(
-                    index=block.index,
-                    block=ReasoningBlock(text=block.text),
-                )
-            else:
-                if not block.args and block.input is not None:
-                    block.args = json.dumps(
-                        dict(block.input),
-                        ensure_ascii=False,
-                        separators=(",", ":"),
-                    )
-                yield BlockEnd(
-                    index=block.index,
-                    block=ToolCallBlock(
-                        id=block.tool_id or f"call-{block.index}",
-                        name=block.tool_name,
-                        arguments=block.args,
-                    ),
-                )
+            yield from _translate_block_stop(payload, blocks)
             continue
         if kind == "message_delta":
             if not started:
@@ -266,57 +190,14 @@ def translate_messages(
                     "Messages stopped before message_start",
                     MALFORMED_RESPONSE,
                 )
-            if payload.get("usage") is not None:
-                usage = merge_messages_usage(usage, payload["usage"])
-            failure = (
-                MESSAGES_FINISH_POLICY.failure(stop_reason)
-                if stop_reason is not None
-                else None
-            )
-            if failure is not None:
-                yield UsageChunk(usage=usage)
-                raise failure
-            if any(not block.closed for block in ordered):
-                raise LlmError.create(
-                    "Messages stopped with an open content block",
-                    MALFORMED_RESPONSE,
-                )
-            if stop_reason is None:
-                raise LlmError.create(
-                    "Messages stopped without a stop reason",
-                    MALFORMED_RESPONSE,
-                )
-            reason = _finish_reason(stop_reason)
-            if not ordered and isinstance(reason, Stop):
-                raise LlmError.create(
-                    "Messages returned no content",
-                    EMPTY_RESPONSE,
-                )
-            if not isinstance(reason, MaxTokens):
-                for block in ordered:
-                    if block.kind == "tool-call":
-                        tool_text(
-                            ToolCallBlock(
-                                id=block.tool_id or f"call-{block.index}",
-                                name=block.tool_name,
-                                arguments=block.args,
-                            )
-                        )
-            replay_blocks = [
-                MessagesReplayBlock(
-                    type=block.kind,
-                    signature=block.signature or None,
-                )
-                for block in ordered
-            ]
-            envelope = make_replay_envelope(
-                provider,
-                model,
-                replay_blocks,
+            yield from _finish_messages_stream(
+                ordered,
+                payload=payload,
                 stop_reason=stop_reason,
+                usage=usage,
+                provider=provider,
+                model=model,
             )
-            yield UsageChunk(usage=usage)
-            yield FinishChunk(reason, replay_state=envelope)
             return
         if kind == "error":
             raise provider_error(payload)
@@ -325,6 +206,176 @@ def translate_messages(
         "Messages stream ended before message_stop",
         STREAM_CLOSED,
     )
+
+
+def _translate_block_start(
+    payload: Mapping[str, Any],
+    blocks: dict[int, _Block],
+    ordered: list[_Block],
+    *,
+    started: bool,
+    stop_reason: str | None,
+):
+    if not started:
+        raise LlmError.create(
+            "Messages content arrived before message_start",
+            MALFORMED_RESPONSE,
+        )
+    if stop_reason is not None:
+        raise LlmError.create(
+            "Messages content started after settlement",
+            MALFORMED_RESPONSE,
+        )
+    wire_index = _index(payload)
+    if wire_index in blocks:
+        raise LlmError.create(
+            "Messages content block started twice",
+            MALFORMED_RESPONSE,
+        )
+    native = ensure_object(payload.get("content_block"))
+    block = _start_block(len(ordered), native)
+    blocks[wire_index] = block
+    ordered.append(block)
+    yield BlockStart(index=block.index, block_type=block.kind)
+    if block.kind == "text" and block.text:
+        yield TextDelta(index=block.index, text=block.text)
+    elif block.kind == "reasoning" and block.text:
+        yield ReasoningDelta(index=block.index, text=block.text)
+    elif block.kind == "tool-call":
+        yield ToolCallDelta(
+            index=block.index,
+            id=block.tool_id,
+            name=block.tool_name or None,
+            arguments_delta="",
+        )
+
+
+def _translate_block_delta(
+    payload: Mapping[str, Any],
+    blocks: dict[int, _Block],
+):
+        block = _open_block(blocks, _index(payload))
+        delta = ensure_object(payload.get("delta"))
+        delta_type = delta.get("type")
+        if delta_type == "text_delta" and block.kind == "text":
+            text = _string(delta.get("text"), "text")
+            block.text += text
+            yield TextDelta(index=block.index, text=text)
+            return
+        if delta_type == "thinking_delta" and block.kind == "reasoning":
+            text = _string(delta.get("thinking"), "thinking")
+            block.text += text
+            yield ReasoningDelta(index=block.index, text=text)
+            return
+        if delta_type == "signature_delta" and block.kind == "reasoning":
+            block.signature += _string(delta.get("signature"), "signature")
+            return
+        if delta_type == "input_json_delta" and block.kind == "tool-call":
+            fragment = _string(delta.get("partial_json"), "partial_json")
+            block.args += fragment
+            yield ToolCallDelta(
+                index=block.index,
+                id=block.tool_id,
+                name=None,
+                arguments_delta=fragment,
+            )
+            return
+        raise LlmError.create(
+            f"Messages returned unsupported delta {delta_type!r} for {block.kind}",
+            MALFORMED_RESPONSE,
+        )
+
+
+def _translate_block_stop(
+    payload: Mapping[str, Any],
+    blocks: dict[int, _Block],
+):
+        block = _open_block(blocks, _index(payload))
+        block.closed = True
+        if block.kind == "text":
+            yield BlockEnd(index=block.index, block=TextBlock(text=block.text))
+        elif block.kind == "reasoning":
+            yield BlockEnd(
+                index=block.index,
+                block=ReasoningBlock(text=block.text),
+            )
+        else:
+            if not block.args and block.input is not None:
+                block.args = json.dumps(
+                    dict(block.input),
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            yield BlockEnd(
+                index=block.index,
+                block=ToolCallBlock(
+                    id=block.tool_id or f"call-{block.index}",
+                    name=block.tool_name,
+                    arguments=block.args,
+                ),
+            )
+
+
+def _finish_messages_stream(
+    ordered: list[_Block],
+    *,
+    payload: Mapping[str, Any],
+    stop_reason: str | None,
+    usage: TokenUsage,
+    provider: str,
+    model: str,
+):
+    if payload.get("usage") is not None:
+        usage = merge_messages_usage(usage, payload["usage"])
+    failure = (
+        MESSAGES_FINISH_POLICY.failure(stop_reason)
+        if stop_reason is not None
+        else None
+    )
+    if failure is not None:
+        yield UsageChunk(usage=usage)
+        raise failure
+    if any(not block.closed for block in ordered):
+        raise LlmError.create(
+            "Messages stopped with an open content block",
+            MALFORMED_RESPONSE,
+        )
+    if stop_reason is None:
+        raise LlmError.create(
+            "Messages stopped without a stop reason",
+            MALFORMED_RESPONSE,
+        )
+    reason = _finish_reason(stop_reason)
+    if not ordered and isinstance(reason, Stop):
+        raise LlmError.create(
+            "Messages returned no content",
+            EMPTY_RESPONSE,
+        )
+    if not isinstance(reason, MaxTokens):
+        for block in ordered:
+            if block.kind == "tool-call":
+                tool_text(
+                    ToolCallBlock(
+                        id=block.tool_id or f"call-{block.index}",
+                        name=block.tool_name,
+                        arguments=block.args,
+                    )
+                )
+    replay_blocks = [
+        MessagesReplayBlock(
+            type=block.kind,
+            signature=block.signature or None,
+        )
+        for block in ordered
+    ]
+    envelope = make_replay_envelope(
+        provider,
+        model,
+        replay_blocks,
+        stop_reason=stop_reason,
+    )
+    yield UsageChunk(usage=usage)
+    yield FinishChunk(reason, replay_state=envelope)
 
 
 def _start_block(index: int, native: Mapping[str, Any]) -> _Block:

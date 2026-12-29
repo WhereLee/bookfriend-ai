@@ -26,6 +26,7 @@ NOVEL_TOOL_NAMES = (
     "save_memory",
     "search_conversation",
     "search_wiki",
+    "search_memory_points",
 )
 NOVEL_HIDDEN_TOOL_NAMES = frozenset(
     {
