@@ -2,7 +2,7 @@
 
 > 自动生成，请勿手改：运行 `python -m tools.project_knowledge update` 重建。 事实层为 `index.json`，意图层为 `docs/project/contracts.json` 与 `decisions.json`，更新协议见 `docs/project/README.md` §6。
 
-- 来源指纹：`2179592cf44e898b14b08f7961bcc54f52eae3af95e92f207f039ee40e5ae710`（输入 387 个文件；换行归一、相对 POSIX 路径、无时间戳/绝对路径/提交号）
+- 来源指纹：`af6d180767b0c02f3611b4370ce06076a57949b95111ad2032c663901845d1c8`（输入 389 个文件；换行归一、相对 POSIX 路径、无时间戳/绝对路径/提交号）
 - 生成物：`index.json`（机器可读事实）、`repo-map.md`（本文件）、`manifest.json`（指纹与 SHA-256）
 
 ## 1. 规模
@@ -10,14 +10,14 @@
 | 指标 | 数量 |
 |---|---:|
 | Python 模块 | 172 |
-| 前端模块 | 82 |
-| 模块合计 | 254 |
-| 符号（函数/类/方法/TS 声明） | 3271 |
-| 调用/引用候选边 | 6132 |
+| 前端模块 | 83 |
+| 模块合计 | 255 |
+| 符号（函数/类/方法/TS 声明） | 3274 |
+| 调用/引用候选边 | 6138 |
 | HTTP 路由 | 56 |
 | 工具定义 | 29 |
-| 测试文件 | 114 |
-| 测试用例/标题 | 933 |
+| 测试文件 | 115 |
+| 测试用例/标题 | 936 |
 | 契约 | 53 |
 | 决策 | 37 |
 | 理解基准 case | 16 |
@@ -26,12 +26,12 @@
 
 依赖边来自索引内模块的直接 import（外部包不计）；同层与跨层均列出。
 
-### Python（172 模块 / 2642 符号）
+### Python（172 模块 / 2644 符号）
 
 | 层 | 模块数 | 符号数 |
 |---|---:|---:|
 | `(root)` | 6 | 33 |
-| `harness` | 99 | 1389 |
+| `harness` | 99 | 1391 |
 | `local` | 18 | 417 |
 | `novel` | 10 | 176 |
 | `novel_app` | 39 | 627 |
@@ -52,14 +52,14 @@
 | `novel_app` | `novel` | 13 |
 | `novel_app` | `novel_app` | 116 |
 
-### 前端（82 模块 / 629 符号）
+### 前端（83 模块 / 630 符号）
 
 | 层 | 模块数 | 符号数 |
 |---|---:|---:|
 | `(root)` | 2 | 4 |
 | `api` | 4 | 130 |
 | `components` | 21 | 117 |
-| `features` | 36 | 230 |
+| `features` | 37 | 231 |
 | `hooks` | 3 | 9 |
 | `lib` | 16 | 139 |
 
@@ -73,9 +73,9 @@
 | `components` | `components` | 17 |
 | `components` | `features` | 1 |
 | `components` | `lib` | 32 |
-| `features` | `api` | 38 |
-| `features` | `components` | 70 |
-| `features` | `features` | 49 |
+| `features` | `api` | 41 |
+| `features` | `components` | 71 |
+| `features` | `features` | 51 |
 | `features` | `hooks` | 6 |
 | `features` | `lib` | 58 |
 | `hooks` | `lib` | 3 |
@@ -242,13 +242,13 @@
 - `src/bookfriend/harness/llm/adapters/anthropic_messages.py`（`bookfriend.harness.llm.adapters.anthropic_messages`，18 符号） → `bookfriend.harness.llm.adapter`, `bookfriend.harness.llm.adapters.common`, `bookfriend.harness.llm.adapters.http_stream`, `bookfriend.harness.llm.adapters.messages_serialize`, `bookfriend.harness.llm.adapters.messages_translate`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.config`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.retry`, `bookfriend.harness.llm.transport`, `bookfriend.harness.llm.types`, `bookfriend.harness.standards`
 - `src/bookfriend/harness/llm/adapters/common.py`（`bookfriend.harness.llm.adapters.common`，14 符号） → `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.config`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.sse`, `bookfriend.harness.llm.transport`, `bookfriend.harness.llm.types`, `bookfriend.harness.standards`
 - `src/bookfriend/harness/llm/adapters/finish.py`（`bookfriend.harness.llm.adapters.finish`，4 符号） → `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.types`
-- `src/bookfriend/harness/llm/adapters/http_stream.py`（`bookfriend.harness.llm.adapters.http_stream`，1 符号） → `bookfriend.harness.llm.adapters.common`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.sse`, `bookfriend.harness.llm.transport`, `bookfriend.harness.llm.types`
+- `src/bookfriend/harness/llm/adapters/http_stream.py`（`bookfriend.harness.llm.adapters.http_stream`，2 符号） → `bookfriend.harness.llm.adapters.common`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.sse`, `bookfriend.harness.llm.transport`, `bookfriend.harness.llm.types`
 - `src/bookfriend/harness/llm/adapters/messages_replay.py`（`bookfriend.harness.llm.adapters.messages_replay`，6 符号） → `bookfriend.harness.llm.types`
 - `src/bookfriend/harness/llm/adapters/messages_serialize.py`（`bookfriend.harness.llm.adapters.messages_serialize`，6 符号） → `bookfriend.harness.llm.adapters.messages_replay`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.types`
 - `src/bookfriend/harness/llm/adapters/messages_translate.py`（`bookfriend.harness.llm.adapters.messages_translate`，15 符号） → `bookfriend.harness.llm.adapters.common`, `bookfriend.harness.llm.adapters.finish`, `bookfriend.harness.llm.adapters.messages_replay`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.sse`, `bookfriend.harness.llm.types`
 - `src/bookfriend/harness/llm/adapters/openai_chat.py`（`bookfriend.harness.llm.adapters.openai_chat`，18 符号） → `bookfriend.harness.llm.adapter`, `bookfriend.harness.llm.adapters.common`, `bookfriend.harness.llm.adapters.finish`, `bookfriend.harness.llm.adapters.http_stream`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.config`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.protocols`, `bookfriend.harness.llm.sse`, `bookfriend.harness.llm.transport`, `bookfriend.harness.llm.types`, `bookfriend.harness.llm.usage`
 - `src/bookfriend/harness/llm/adapters/openai_responses.py`（`bookfriend.harness.llm.adapters.openai_responses`，22 符号） → `bookfriend.harness.llm.adapter`, `bookfriend.harness.llm.adapters.common`, `bookfriend.harness.llm.adapters.finish`, `bookfriend.harness.llm.adapters.http_stream`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.config`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.sse`, `bookfriend.harness.llm.transport`, `bookfriend.harness.llm.types`, `bookfriend.harness.llm.usage`
-- `src/bookfriend/harness/llm/assembler.py`（`bookfriend.harness.llm.assembler`，14 符号） → `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.types`
+- `src/bookfriend/harness/llm/assembler.py`（`bookfriend.harness.llm.assembler`，15 符号） → `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.types`
 - `src/bookfriend/harness/llm/attempt_plan.py`（`bookfriend.harness.llm.attempt_plan`，6 符号） → `bookfriend.harness.llm.attempts`, `bookfriend.harness.llm.budget`, `bookfriend.harness.llm.cancel`, `bookfriend.harness.llm.types`
 - `src/bookfriend/harness/llm/attempts.py`（`bookfriend.harness.llm.attempts`，18 符号） → `bookfriend.harness.llm.assembler`, `bookfriend.harness.llm.stream`, `bookfriend.harness.llm.types`
 - `src/bookfriend/harness/llm/budget.py`（`bookfriend.harness.llm.budget`，5 符号）
@@ -416,10 +416,11 @@
 - `frontend/src/components/ui/Toast.tsx`（`components/ui/Toast`，9 符号） → `lib/cn`, `lib/constants`
 - `frontend/src/components/ui/Tooltip.tsx`（`components/ui/Tooltip`，1 符号） → `lib/constants`
 
-#### `features`（36 模块）
+#### `features`（37 模块）
 
 - `frontend/src/features/cloud/CloudPanel.tsx`（`features/cloud/CloudPanel`，9 符号） → `api/client`, `api/cloud`, `api/types`, `components/ui/Button`, `components/ui/Dialog`, `components/ui/Spinner`, `lib/cloudLinks`, `lib/cn`, `lib/format`
 - `frontend/src/features/cloud/CloudQuotaActions.tsx`（`features/cloud/CloudQuotaActions`，2 符号） → `api/cloud`, `lib/cloudLinks`, `lib/format`
+- `frontend/src/features/cloud/MessageCost.tsx`（`features/cloud/MessageCost`，1 符号） → `api/client`, `api/cloud`, `api/types`, `components/ui/CopyButton`, `features/cloud/CloudPanel`
 - `frontend/src/features/memoryAdmin/MemoryAdminApp.tsx`（`features/memoryAdmin/MemoryAdminApp`，13 符号） → `api/client`, `api/novel`, `api/types`, `components/ui/Button`, `components/ui/IconButton`, `components/ui/Spinner`, `components/ui/Toast`, `features/memoryAdmin/memoryAdminConfig`, `features/thread/useThread`, `features/workspace/BootScreen`, `features/workspace/Workspace`, `hooks/useDraft`, `hooks/useTheme`, `lib/errorGuidance`, `lib/format`, `lib/storage`
 - `frontend/src/features/memoryAdmin/approvalPreview.ts`（`features/memoryAdmin/approvalPreview`，12 符号） → `features/memoryAdmin/memoryAdminConfig`
 - `frontend/src/features/memoryAdmin/memoryAdminConfig.ts`（`features/memoryAdmin/memoryAdminConfig`，19 符号）
@@ -442,7 +443,7 @@
 - `frontend/src/features/sessions/Topbar.tsx`（`features/sessions/Topbar`，2 符号） → `api/types`, `components/ui/Button`, `components/ui/DropdownMenu`, `components/ui/IconButton`, `components/ui/Spinner`, `features/sessions/RenameSessionDialog`, `features/thread/useThread`, `lib/cn`, `lib/sessionState`
 - `frontend/src/features/thread/Composer.tsx`（`features/thread/Composer`，2 符号） → `components/ui/Button`, `components/ui/Spinner`, `hooks/useMediaQuery`, `lib/constants`, `lib/sessionState`
 - `frontend/src/features/thread/InterruptedDraft.tsx`（`features/thread/InterruptedDraft`，1 符号） → `api/types`, `components/markdown/Markdown`, `components/ui/CopyButton`, `lib/citations`, `lib/labels`
-- `frontend/src/features/thread/MessageItem.tsx`（`features/thread/MessageItem`，5 符号） → `api/types`, `components/markdown/Markdown`, `components/markdown/ReasoningBlock`, `components/tool/ToolCard`, `components/ui/CopyButton`, `lib/citations`, `lib/cn`, `lib/messages`
+- `frontend/src/features/thread/MessageItem.tsx`（`features/thread/MessageItem`，5 符号） → `api/types`, `components/markdown/Markdown`, `components/markdown/ReasoningBlock`, `components/tool/ToolCard`, `components/ui/CopyButton`, `features/cloud/MessageCost`, `lib/citations`, `lib/cn`, `lib/messages`
 - `frontend/src/features/thread/PendingInputsBar.tsx`（`features/thread/PendingInputsBar`，2 符号） → `api/types`, `components/ui/Button`, `components/ui/Spinner`, `lib/format`
 - `frontend/src/features/thread/StreamingMessage.tsx`（`features/thread/StreamingMessage`，2 符号） → `components/markdown/Markdown`, `components/markdown/ReasoningBlock`, `features/thread/threadReducer`
 - `frontend/src/features/thread/Thread.tsx`（`features/thread/Thread`，5 符号） → `api/types`, `components/tool/ToolCard`, `components/ui/Button`, `components/ui/Spinner`, `features/cloud/CloudQuotaActions`, `features/thread/InterruptedDraft`, `features/thread/MessageItem`, `features/thread/StreamingMessage`, `features/thread/Welcome`, `features/thread/useStickToBottom`, `features/thread/useThread`, `lib/cn`, `lib/constants`, `lib/errorGuidance`, `lib/sessionState`, `lib/threadView`
@@ -482,7 +483,7 @@
 
 ## 5. 测试概览
 
-共 114 个测试文件、933 个用例/标题；映射仅来自测试文件直接导入的索引内模块（`index.testTargets`）与契约的 `tests` 锚点。
+共 115 个测试文件、936 个用例/标题；映射仅来自测试文件直接导入的索引内模块（`index.testTargets`）与契约的 `tests` 锚点。
 
 | 语言 | 类型 | 文件数 | 用例数 |
 |---|---|---:|---:|
@@ -490,7 +491,7 @@
 | python | e2e | 1 | 0 |
 | python | unit | 39 | 240 |
 | typescript | e2e | 8 | 14 |
-| typescript | unit | 39 | 204 |
+| typescript | unit | 40 | 207 |
 
 | 测试文件 | 类型 | 用例数 | 直接导入的索引模块 |
 |---|---|---:|---|
@@ -519,6 +520,7 @@
 | `frontend/tests/features/MemoryAdminApp.test.tsx` | typescript / unit | 6 | `api/client`, `api/novel` |
 | `frontend/tests/features/MemoryAdminApprovalPreview.test.tsx` | typescript / unit | 9 | `api/types`, `components/tool/ApprovalTray` |
 | `frontend/tests/features/MemoryAdminToolLabels.test.tsx` | typescript / unit | 2 | `features/memoryAdmin/memoryAdminConfig`, `features/thread/StreamingMessage` |
+| `frontend/tests/features/MessageCost.test.tsx` | typescript / unit | 3 | `features/cloud/MessageCost`, `features/thread/MessageItem` |
 | `frontend/tests/features/ModelSelect.test.tsx` | typescript / unit | 4 | `api/types`, `features/runtime/ModelSelect` |
 | `frontend/tests/features/NovelApp.test.tsx` | typescript / unit | 18 | `api/client`, `api/novel`, `api/types`, `components/ui/Toast`, `features/novel/NovelApp`, `lib/storage` |
 | `frontend/tests/features/NovelCitation.test.tsx` | typescript / unit | 12 | `api/client`, `api/novel`, `components/markdown/Markdown`, `features/novel/NovelCitation`, `features/thread/MessageItem` |

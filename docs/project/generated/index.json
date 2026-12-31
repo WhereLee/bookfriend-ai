@@ -4,20 +4,20 @@
     "name": "project-knowledge",
     "version": 1
   },
-  "sourceFingerprint": "2179592cf44e898b14b08f7961bcc54f52eae3af95e92f207f039ee40e5ae710",
+  "sourceFingerprint": "af6d180767b0c02f3611b4370ce06076a57949b95111ad2032c663901845d1c8",
   "inputs": {
-    "count": 387
+    "count": 389
   },
   "stats": {
     "pythonModules": 172,
-    "frontendModules": 82,
-    "modules": 254,
-    "symbols": 3271,
-    "calls": 6132,
+    "frontendModules": 83,
+    "modules": 255,
+    "symbols": 3274,
+    "calls": 6138,
     "routes": 56,
     "tools": 29,
-    "tests": 114,
-    "testCases": 933,
+    "tests": 115,
+    "testCases": 936,
     "contracts": 53,
     "decisions": 37,
     "benchmarkCases": 16
@@ -159,7 +159,7 @@
         "py:bookfriend.harness.standards",
         "py:bookfriend.harness.tools"
       ],
-      "lineCount": 1795
+      "lineCount": 1799
     },
     {
       "id": "py:bookfriend.harness.agent.messages",
@@ -634,7 +634,7 @@
         "py:bookfriend.harness.llm.transport",
         "py:bookfriend.harness.llm.types"
       ],
-      "lineCount": 98
+      "lineCount": 120
     },
     {
       "id": "py:bookfriend.harness.llm.adapters.messages_replay",
@@ -723,7 +723,7 @@
         "py:bookfriend.harness.llm.errors",
         "py:bookfriend.harness.llm.types"
       ],
-      "lineCount": 194
+      "lineCount": 200
     },
     {
       "id": "py:bookfriend.harness.llm.attempt_plan",
@@ -748,7 +748,7 @@
         "py:bookfriend.harness.llm.stream",
         "py:bookfriend.harness.llm.types"
       ],
-      "lineCount": 228
+      "lineCount": 230
     },
     {
       "id": "py:bookfriend.harness.llm.budget",
@@ -905,7 +905,7 @@
       "imports": [
         "py:bookfriend.harness.session.types"
       ],
-      "lineCount": 869
+      "lineCount": 880
     },
     {
       "id": "py:bookfriend.harness.llm.usage",
@@ -990,7 +990,7 @@
         "py:bookfriend.harness.session.types",
         "py:bookfriend.harness.standards"
       ],
-      "lineCount": 978
+      "lineCount": 986
     },
     {
       "id": "py:bookfriend.harness.session.jsonl",
@@ -1013,7 +1013,7 @@
       "path": "src/bookfriend/harness/session/payloads.py",
       "name": "bookfriend.harness.session.payloads",
       "imports": [],
-      "lineCount": 612
+      "lineCount": 615
     },
     {
       "id": "py:bookfriend.harness.session.persistence",
@@ -2288,7 +2288,7 @@
       "path": "frontend/src/api/types.ts",
       "name": "api/types",
       "imports": [],
-      "lineCount": 707
+      "lineCount": 709
     },
     {
       "id": "ts:frontend/src/components/ErrorBoundary.tsx",
@@ -2562,6 +2562,20 @@
         "ts:frontend/src/lib/format.ts"
       ],
       "lineCount": 56
+    },
+    {
+      "id": "ts:frontend/src/features/cloud/MessageCost.tsx",
+      "language": "typescript",
+      "path": "frontend/src/features/cloud/MessageCost.tsx",
+      "name": "features/cloud/MessageCost",
+      "imports": [
+        "ts:frontend/src/api/client.ts",
+        "ts:frontend/src/api/cloud.ts",
+        "ts:frontend/src/api/types.ts",
+        "ts:frontend/src/components/ui/CopyButton.tsx",
+        "ts:frontend/src/features/cloud/CloudPanel.tsx"
+      ],
+      "lineCount": 78
     },
     {
       "id": "ts:frontend/src/features/memoryAdmin/MemoryAdminApp.tsx",
@@ -2901,11 +2915,12 @@
         "ts:frontend/src/components/markdown/ReasoningBlock.tsx",
         "ts:frontend/src/components/tool/ToolCard.tsx",
         "ts:frontend/src/components/ui/CopyButton.tsx",
+        "ts:frontend/src/features/cloud/MessageCost.tsx",
         "ts:frontend/src/lib/citations.ts",
         "ts:frontend/src/lib/cn.ts",
         "ts:frontend/src/lib/messages.ts"
       ],
-      "lineCount": 179
+      "lineCount": 185
     },
     {
       "id": "ts:frontend/src/features/thread/PendingInputsBar.tsx",
@@ -3853,7 +3868,7 @@
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
       "line": 32,
-      "endLine": 42
+      "endLine": 44
     },
     {
       "id": "ts:frontend/src/api/types.ts:ToolCardKind",
@@ -3862,8 +3877,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "type",
       "path": "frontend/src/api/types.ts",
-      "line": 44,
-      "endLine": 44
+      "line": 46,
+      "endLine": 46
     },
     {
       "id": "ts:frontend/src/api/types.ts:ToolLocation",
@@ -3872,8 +3887,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 46,
-      "endLine": 49
+      "line": 48,
+      "endLine": 51
     },
     {
       "id": "ts:frontend/src/api/types.ts:FileDiff",
@@ -3882,8 +3897,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 51,
-      "endLine": 55
+      "line": 53,
+      "endLine": 57
     },
     {
       "id": "ts:frontend/src/api/types.ts:SearchMatch",
@@ -3892,8 +3907,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 57,
-      "endLine": 60
+      "line": 59,
+      "endLine": 62
     },
     {
       "id": "ts:frontend/src/api/types.ts:SearchMatchGroup",
@@ -3902,8 +3917,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 62,
-      "endLine": 65
+      "line": 64,
+      "endLine": 67
     },
     {
       "id": "ts:frontend/src/api/types.ts:ToolCallView",
@@ -3912,8 +3927,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 67,
-      "endLine": 77
+      "line": 69,
+      "endLine": 79
     },
     {
       "id": "ts:frontend/src/api/types.ts:ToolResultView",
@@ -3922,8 +3937,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 79,
-      "endLine": 94
+      "line": 81,
+      "endLine": 96
     },
     {
       "id": "ts:frontend/src/api/types.ts:ToolPresentationError",
@@ -3932,8 +3947,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 96,
-      "endLine": 100
+      "line": 98,
+      "endLine": 102
     },
     {
       "id": "ts:frontend/src/api/types.ts:SideEffects",
@@ -3942,8 +3957,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 102,
-      "endLine": 108
+      "line": 104,
+      "endLine": 110
     },
     {
       "id": "ts:frontend/src/api/types.ts:ToolPresentation",
@@ -3952,8 +3967,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 110,
-      "endLine": 128
+      "line": 112,
+      "endLine": 130
     },
     {
       "id": "ts:frontend/src/api/types.ts:PendingApproval",
@@ -3962,8 +3977,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 130,
-      "endLine": 139
+      "line": 132,
+      "endLine": 141
     },
     {
       "id": "ts:frontend/src/api/types.ts:PendingInput",
@@ -3972,8 +3987,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 141,
-      "endLine": 145
+      "line": 143,
+      "endLine": 147
     },
     {
       "id": "ts:frontend/src/api/types.ts:InterruptedDraft",
@@ -3982,8 +3997,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 147,
-      "endLine": 151
+      "line": 149,
+      "endLine": 153
     },
     {
       "id": "ts:frontend/src/api/types.ts:UsageInfo",
@@ -3992,8 +4007,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 153,
-      "endLine": 162
+      "line": 155,
+      "endLine": 164
     },
     {
       "id": "ts:frontend/src/api/types.ts:ProviderCircuitInfo",
@@ -4002,8 +4017,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 164,
-      "endLine": 171
+      "line": 166,
+      "endLine": 173
     },
     {
       "id": "ts:frontend/src/api/types.ts:CircuitInfo",
@@ -4012,8 +4027,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 173,
-      "endLine": 181
+      "line": 175,
+      "endLine": 183
     },
     {
       "id": "ts:frontend/src/api/types.ts:InstructionsInfo",
@@ -4022,8 +4037,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 183,
-      "endLine": 187
+      "line": 185,
+      "endLine": 189
     },
     {
       "id": "ts:frontend/src/api/types.ts:JobSummary",
@@ -4032,8 +4047,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 189,
-      "endLine": 197
+      "line": 191,
+      "endLine": 199
     },
     {
       "id": "ts:frontend/src/api/types.ts:JobsInfo",
@@ -4042,8 +4057,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 199,
-      "endLine": 202
+      "line": 201,
+      "endLine": 204
     },
     {
       "id": "ts:frontend/src/api/types.ts:SubagentSummary",
@@ -4052,8 +4067,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 204,
-      "endLine": 218
+      "line": 206,
+      "endLine": 220
     },
     {
       "id": "ts:frontend/src/api/types.ts:SubagentCapacity",
@@ -4062,8 +4077,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 220,
-      "endLine": 227
+      "line": 222,
+      "endLine": 229
     },
     {
       "id": "ts:frontend/src/api/types.ts:SubagentsInfo",
@@ -4072,8 +4087,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 229,
-      "endLine": 233
+      "line": 231,
+      "endLine": 235
     },
     {
       "id": "ts:frontend/src/api/types.ts:SessionSummary",
@@ -4082,8 +4097,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 235,
-      "endLine": 245
+      "line": 237,
+      "endLine": 247
     },
     {
       "id": "ts:frontend/src/api/types.ts:TurnErrorInfo",
@@ -4092,8 +4107,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 247,
-      "endLine": 252
+      "line": 249,
+      "endLine": 254
     },
     {
       "id": "ts:frontend/src/api/types.ts:RetryStateInfo",
@@ -4102,8 +4117,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 254,
-      "endLine": 260
+      "line": 256,
+      "endLine": 262
     },
     {
       "id": "ts:frontend/src/api/types.ts:FallbackInfo",
@@ -4112,8 +4127,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 262,
-      "endLine": 271
+      "line": 264,
+      "endLine": 273
     },
     {
       "id": "ts:frontend/src/api/types.ts:SessionView",
@@ -4122,8 +4137,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 273,
-      "endLine": 311
+      "line": 275,
+      "endLine": 313
     },
     {
       "id": "ts:frontend/src/api/types.ts:ModelRouteInfo",
@@ -4132,8 +4147,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 313,
-      "endLine": 320
+      "line": 315,
+      "endLine": 322
     },
     {
       "id": "ts:frontend/src/api/types.ts:OrchestrationInfo",
@@ -4142,8 +4157,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 322,
-      "endLine": 335
+      "line": 324,
+      "endLine": 337
     },
     {
       "id": "ts:frontend/src/api/types.ts:HealthPayload",
@@ -4152,8 +4167,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 337,
-      "endLine": 360
+      "line": 339,
+      "endLine": 362
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudHealthInfo",
@@ -4162,8 +4177,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 362,
-      "endLine": 366
+      "line": 364,
+      "endLine": 368
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudAccountInfo",
@@ -4172,8 +4187,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 368,
-      "endLine": 372
+      "line": 370,
+      "endLine": 374
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudModelInfo",
@@ -4182,8 +4197,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 374,
-      "endLine": 381
+      "line": 376,
+      "endLine": 383
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudLoginInfo",
@@ -4192,8 +4207,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 383,
-      "endLine": 390
+      "line": 385,
+      "endLine": 392
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudWallet",
@@ -4202,8 +4217,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 392,
-      "endLine": 401
+      "line": 394,
+      "endLine": 403
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudPendingPlanChange",
@@ -4212,8 +4227,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 403,
-      "endLine": 410
+      "line": 405,
+      "endLine": 412
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudSubscription",
@@ -4222,8 +4237,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 412,
-      "endLine": 426
+      "line": 414,
+      "endLine": 428
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudUsageItem",
@@ -4232,8 +4247,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 428,
-      "endLine": 440
+      "line": 430,
+      "endLine": 442
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudNoticeItem",
@@ -4242,8 +4257,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 442,
-      "endLine": 449
+      "line": 444,
+      "endLine": 451
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudNotices",
@@ -4252,8 +4267,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 451,
-      "endLine": 454
+      "line": 453,
+      "endLine": 456
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudProduct",
@@ -4262,8 +4277,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 456,
-      "endLine": 462
+      "line": 458,
+      "endLine": 464
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudOrder",
@@ -4272,8 +4287,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 464,
-      "endLine": 473
+      "line": 466,
+      "endLine": 475
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudUsageDetail",
@@ -4282,8 +4297,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 475,
-      "endLine": 481
+      "line": 477,
+      "endLine": 483
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudSessionItem",
@@ -4292,8 +4307,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 483,
-      "endLine": 489
+      "line": 485,
+      "endLine": 491
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudStatusPayload",
@@ -4302,8 +4317,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 491,
-      "endLine": 514
+      "line": 493,
+      "endLine": 516
     },
     {
       "id": "ts:frontend/src/api/types.ts:SessionListIssue",
@@ -4312,8 +4327,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 516,
-      "endLine": 520
+      "line": 518,
+      "endLine": 522
     },
     {
       "id": "ts:frontend/src/api/types.ts:SessionsPayload",
@@ -4322,8 +4337,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 522,
-      "endLine": 525
+      "line": 524,
+      "endLine": 527
     },
     {
       "id": "ts:frontend/src/api/types.ts:MemoryStatusPayload",
@@ -4332,8 +4347,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 527,
-      "endLine": 530
+      "line": 529,
+      "endLine": 532
     },
     {
       "id": "ts:frontend/src/api/types.ts:SessionMessagesPage",
@@ -4342,8 +4357,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 532,
-      "endLine": 543
+      "line": 534,
+      "endLine": 545
     },
     {
       "id": "ts:frontend/src/api/types.ts:SubagentDetail",
@@ -4352,8 +4367,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 545,
-      "endLine": 554
+      "line": 547,
+      "endLine": 556
     },
     {
       "id": "ts:frontend/src/api/types.ts:SendMessageResult",
@@ -4362,8 +4377,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 556,
-      "endLine": 560
+      "line": 558,
+      "endLine": 562
     },
     {
       "id": "ts:frontend/src/api/types.ts:CancelResult",
@@ -4372,8 +4387,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 562,
-      "endLine": 566
+      "line": 564,
+      "endLine": 568
     },
     {
       "id": "ts:frontend/src/api/types.ts:ResumeResult",
@@ -4382,8 +4397,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 568,
-      "endLine": 571
+      "line": 570,
+      "endLine": 573
     },
     {
       "id": "ts:frontend/src/api/types.ts:CompactResult",
@@ -4392,8 +4407,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 573,
-      "endLine": 577
+      "line": 575,
+      "endLine": 579
     },
     {
       "id": "ts:frontend/src/api/types.ts:ResolveApprovalResult",
@@ -4402,8 +4417,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 579,
-      "endLine": 584
+      "line": 581,
+      "endLine": 586
     },
     {
       "id": "ts:frontend/src/api/types.ts:KillJobResult",
@@ -4412,8 +4427,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 586,
-      "endLine": 591
+      "line": 588,
+      "endLine": 593
     },
     {
       "id": "ts:frontend/src/api/types.ts:ApprovalDecision",
@@ -4422,8 +4437,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "type",
       "path": "frontend/src/api/types.ts",
-      "line": 593,
-      "endLine": 593
+      "line": 595,
+      "endLine": 595
     },
     {
       "id": "ts:frontend/src/api/types.ts:ServerEventRecord",
@@ -4432,8 +4447,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 595,
-      "endLine": 601
+      "line": 597,
+      "endLine": 603
     },
     {
       "id": "ts:frontend/src/api/types.ts:StreamMeta",
@@ -4442,8 +4457,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 603,
-      "endLine": 605
+      "line": 605,
+      "endLine": 607
     },
     {
       "id": "ts:frontend/src/api/types.ts:SnapshotMessage",
@@ -4452,8 +4467,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 607,
-      "endLine": 609
+      "line": 609,
+      "endLine": 611
     },
     {
       "id": "ts:frontend/src/api/types.ts:LiveToolPhase",
@@ -4462,8 +4477,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "type",
       "path": "frontend/src/api/types.ts",
-      "line": 611,
-      "endLine": 611
+      "line": 613,
+      "endLine": 613
     },
     {
       "id": "ts:frontend/src/api/types.ts:LiveDelta",
@@ -4472,8 +4487,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 613,
-      "endLine": 625
+      "line": 615,
+      "endLine": 627
     },
     {
       "id": "ts:frontend/src/api/types.ts:LiveMessage",
@@ -4482,8 +4497,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 627,
-      "endLine": 631
+      "line": 629,
+      "endLine": 633
     },
     {
       "id": "ts:frontend/src/api/types.ts:EventMessage",
@@ -4492,8 +4507,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 633,
-      "endLine": 637
+      "line": 635,
+      "endLine": 639
     },
     {
       "id": "ts:frontend/src/api/types.ts:StatusMessage",
@@ -4502,8 +4517,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 639,
-      "endLine": 643
+      "line": 641,
+      "endLine": 645
     },
     {
       "id": "ts:frontend/src/api/types.ts:ApprovalMessage",
@@ -4512,8 +4527,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 645,
-      "endLine": 649
+      "line": 647,
+      "endLine": 651
     },
     {
       "id": "ts:frontend/src/api/types.ts:ApprovalResolvedMessage",
@@ -4522,8 +4537,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 651,
-      "endLine": 658
+      "line": 653,
+      "endLine": 660
     },
     {
       "id": "ts:frontend/src/api/types.ts:JobEventMessage",
@@ -4532,8 +4547,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 660,
-      "endLine": 665
+      "line": 662,
+      "endLine": 667
     },
     {
       "id": "ts:frontend/src/api/types.ts:SubagentEventMessage",
@@ -4542,8 +4557,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 667,
-      "endLine": 672
+      "line": 669,
+      "endLine": 674
     },
     {
       "id": "ts:frontend/src/api/types.ts:ErrorMessage",
@@ -4552,8 +4567,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 674,
-      "endLine": 681
+      "line": 676,
+      "endLine": 683
     },
     {
       "id": "ts:frontend/src/api/types.ts:ClosedMessage",
@@ -4562,8 +4577,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 683,
-      "endLine": 685
+      "line": 685,
+      "endLine": 687
     },
     {
       "id": "ts:frontend/src/api/types.ts:ServerStreamMessage",
@@ -4572,8 +4587,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "type",
       "path": "frontend/src/api/types.ts",
-      "line": 687,
-      "endLine": 697
+      "line": 689,
+      "endLine": 699
     },
     {
       "id": "ts:frontend/src/api/types.ts:ApiErrorEnvelope",
@@ -4582,8 +4597,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 699,
-      "endLine": 707
+      "line": 701,
+      "endLine": 709
     },
     {
       "id": "ts:frontend/src/components/ErrorBoundary.tsx:ErrorBoundaryState",
@@ -5864,6 +5879,16 @@
       "path": "frontend/src/features/cloud/CloudQuotaActions.tsx",
       "line": 18,
       "endLine": 56
+    },
+    {
+      "id": "ts:frontend/src/features/cloud/MessageCost.tsx:MessageCost",
+      "name": "MessageCost",
+      "qualified": "MessageCost",
+      "module": "ts:frontend/src/features/cloud/MessageCost.tsx",
+      "kind": "function",
+      "path": "frontend/src/features/cloud/MessageCost.tsx",
+      "line": 14,
+      "endLine": 78
     },
     {
       "id": "ts:frontend/src/features/memoryAdmin/MemoryAdminApp.tsx:AdminSessionSummary",
@@ -7342,8 +7367,8 @@
       "module": "ts:frontend/src/features/thread/MessageItem.tsx",
       "kind": "interface",
       "path": "frontend/src/features/thread/MessageItem.tsx",
-      "line": 19,
-      "endLine": 24
+      "line": 20,
+      "endLine": 25
     },
     {
       "id": "ts:frontend/src/features/thread/MessageItem.tsx:UserMessageItem",
@@ -7352,8 +7377,8 @@
       "module": "ts:frontend/src/features/thread/MessageItem.tsx",
       "kind": "function",
       "path": "frontend/src/features/thread/MessageItem.tsx",
-      "line": 26,
-      "endLine": 41
+      "line": 27,
+      "endLine": 42
     },
     {
       "id": "ts:frontend/src/features/thread/MessageItem.tsx:ToolMessageItem",
@@ -7362,8 +7387,8 @@
       "module": "ts:frontend/src/features/thread/MessageItem.tsx",
       "kind": "function",
       "path": "frontend/src/features/thread/MessageItem.tsx",
-      "line": 43,
-      "endLine": 73
+      "line": 44,
+      "endLine": 74
     },
     {
       "id": "ts:frontend/src/features/thread/MessageItem.tsx:AssistantMessageItem",
@@ -7372,8 +7397,8 @@
       "module": "ts:frontend/src/features/thread/MessageItem.tsx",
       "kind": "function",
       "path": "frontend/src/features/thread/MessageItem.tsx",
-      "line": 75,
-      "endLine": 162
+      "line": 76,
+      "endLine": 168
     },
     {
       "id": "ts:frontend/src/features/thread/MessageItem.tsx:MessageItem",
@@ -7382,8 +7407,8 @@
       "module": "ts:frontend/src/features/thread/MessageItem.tsx",
       "kind": "const",
       "path": "frontend/src/features/thread/MessageItem.tsx",
-      "line": 164,
-      "endLine": 179
+      "line": 170,
+      "endLine": 185
     },
     {
       "id": "ts:frontend/src/features/thread/PendingInputsBar.tsx:PendingInputsBarProps",
@@ -10213,7 +10238,7 @@
       "kind": "class",
       "path": "src/bookfriend/harness/agent/loop.py",
       "line": 213,
-      "endLine": 1709
+      "endLine": 1713
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent.__init__",
@@ -10583,7 +10608,7 @@
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
       "line": 1239,
-      "endLine": 1357
+      "endLine": 1361
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._apply_system_update",
@@ -10592,8 +10617,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1359,
-      "endLine": 1378
+      "line": 1363,
+      "endLine": 1382
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._admit_system",
@@ -10602,8 +10627,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1380,
-      "endLine": 1388
+      "line": 1384,
+      "endLine": 1392
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._plan",
@@ -10612,8 +10637,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1390,
-      "endLine": 1393
+      "line": 1394,
+      "endLine": 1397
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._current_cause",
@@ -10622,8 +10647,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1395,
-      "endLine": 1397
+      "line": 1399,
+      "endLine": 1401
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._return_claims",
@@ -10632,8 +10657,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1399,
-      "endLine": 1409
+      "line": 1403,
+      "endLine": 1413
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._checkpoint",
@@ -10642,8 +10667,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1411,
-      "endLine": 1412
+      "line": 1415,
+      "endLine": 1416
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._check_budget",
@@ -10652,8 +10677,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1414,
-      "endLine": 1418
+      "line": 1418,
+      "endLine": 1422
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._expire_time_budget",
@@ -10662,8 +10687,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1420,
-      "endLine": 1423
+      "line": 1424,
+      "endLine": 1427
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._next_revision",
@@ -10672,8 +10697,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1425,
-      "endLine": 1427
+      "line": 1429,
+      "endLine": 1431
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._log_request",
@@ -10682,8 +10707,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1429,
-      "endLine": 1487
+      "line": 1433,
+      "endLine": 1491
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._generate_options",
@@ -10692,8 +10717,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1489,
-      "endLine": 1520
+      "line": 1493,
+      "endLine": 1524
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._turn_deadline",
@@ -10702,8 +10727,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1522,
-      "endLine": 1528
+      "line": 1526,
+      "endLine": 1532
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._remaining_budget_s",
@@ -10712,8 +10737,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1530,
-      "endLine": 1531
+      "line": 1534,
+      "endLine": 1535
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._estimate_prompt_tokens",
@@ -10722,8 +10747,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1533,
-      "endLine": 1557
+      "line": 1537,
+      "endLine": 1561
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._estimate_usage",
@@ -10732,8 +10757,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1559,
-      "endLine": 1585
+      "line": 1563,
+      "endLine": 1589
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._execute_tools",
@@ -10742,8 +10767,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1587,
-      "endLine": 1676
+      "line": 1591,
+      "endLine": 1680
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._on_retry_scheduled",
@@ -10752,8 +10777,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1678,
-      "endLine": 1695
+      "line": 1682,
+      "endLine": 1699
     },
     {
       "id": "py:bookfriend.harness.agent.loop:Agent._on_retry_started",
@@ -10762,8 +10787,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1697,
-      "endLine": 1709
+      "line": 1701,
+      "endLine": 1713
     },
     {
       "id": "py:bookfriend.harness.agent.loop:_StepAudit",
@@ -10772,8 +10797,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "class",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1712,
-      "endLine": 1730
+      "line": 1716,
+      "endLine": 1734
     },
     {
       "id": "py:bookfriend.harness.agent.loop:_StepAudit.__init__",
@@ -10782,8 +10807,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1714,
-      "endLine": 1717
+      "line": 1718,
+      "endLine": 1721
     },
     {
       "id": "py:bookfriend.harness.agent.loop:_StepAudit.asked",
@@ -10792,8 +10817,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1719,
-      "endLine": 1725
+      "line": 1723,
+      "endLine": 1729
     },
     {
       "id": "py:bookfriend.harness.agent.loop:_StepAudit.decided",
@@ -10802,8 +10827,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "method",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1727,
-      "endLine": 1730
+      "line": 1731,
+      "endLine": 1734
     },
     {
       "id": "py:bookfriend.harness.agent.loop:_last_turn",
@@ -10812,8 +10837,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "function",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1733,
-      "endLine": 1738
+      "line": 1737,
+      "endLine": 1742
     },
     {
       "id": "py:bookfriend.harness.agent.loop:_cancel_reason",
@@ -10822,8 +10847,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "function",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1741,
-      "endLine": 1742
+      "line": 1745,
+      "endLine": 1746
     },
     {
       "id": "py:bookfriend.harness.agent.loop:_last_request_data",
@@ -10832,8 +10857,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "function",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1745,
-      "endLine": 1752
+      "line": 1749,
+      "endLine": 1756
     },
     {
       "id": "py:bookfriend.harness.agent.loop:_last_system_message",
@@ -10842,8 +10867,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "function",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1755,
-      "endLine": 1760
+      "line": 1759,
+      "endLine": 1764
     },
     {
       "id": "py:bookfriend.harness.agent.loop:_error_record",
@@ -10852,8 +10877,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "function",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1763,
-      "endLine": 1775
+      "line": 1767,
+      "endLine": 1779
     },
     {
       "id": "py:bookfriend.harness.agent.loop:_plain_json",
@@ -10862,8 +10887,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "function",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1778,
-      "endLine": 1783
+      "line": 1782,
+      "endLine": 1787
     },
     {
       "id": "py:bookfriend.harness.agent.loop:_presentation_record",
@@ -10872,8 +10897,8 @@
       "module": "py:bookfriend.harness.agent.loop",
       "kind": "function",
       "path": "src/bookfriend/harness/agent/loop.py",
-      "line": 1786,
-      "endLine": 1789
+      "line": 1790,
+      "endLine": 1793
     },
     {
       "id": "py:bookfriend.harness.agent.prompt:SystemUpdate",
@@ -14336,14 +14361,24 @@
       "endLine": 69
     },
     {
+      "id": "py:bookfriend.harness.llm.adapters.http_stream:_response_request_id",
+      "name": "_response_request_id",
+      "qualified": "_response_request_id",
+      "module": "py:bookfriend.harness.llm.adapters.http_stream",
+      "kind": "function",
+      "path": "src/bookfriend/harness/llm/adapters/http_stream.py",
+      "line": 17,
+      "endLine": 22
+    },
+    {
       "id": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
       "name": "stream_http",
       "qualified": "stream_http",
       "module": "py:bookfriend.harness.llm.adapters.http_stream",
       "kind": "function",
       "path": "src/bookfriend/harness/llm/adapters/http_stream.py",
-      "line": 13,
-      "endLine": 95
+      "line": 25,
+      "endLine": 117
     },
     {
       "id": "py:bookfriend.harness.llm.adapters.messages_replay:MessagesReplayBlock",
@@ -15043,7 +15078,7 @@
       "kind": "class",
       "path": "src/bookfriend/harness/llm/assembler.py",
       "line": 39,
-      "endLine": 191
+      "endLine": 197
     },
     {
       "id": "py:bookfriend.harness.llm.assembler:BlockAssembler.__init__",
@@ -15053,7 +15088,7 @@
       "kind": "method",
       "path": "src/bookfriend/harness/llm/assembler.py",
       "line": 41,
-      "endLine": 47
+      "endLine": 48
     },
     {
       "id": "py:bookfriend.harness.llm.assembler:BlockAssembler.push",
@@ -15062,8 +15097,8 @@
       "module": "py:bookfriend.harness.llm.assembler",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/assembler.py",
-      "line": 49,
-      "endLine": 109
+      "line": 50,
+      "endLine": 111
     },
     {
       "id": "py:bookfriend.harness.llm.assembler:BlockAssembler._ensure",
@@ -15072,8 +15107,8 @@
       "module": "py:bookfriend.harness.llm.assembler",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/assembler.py",
-      "line": 111,
-      "endLine": 117
+      "line": 113,
+      "endLine": 119
     },
     {
       "id": "py:bookfriend.harness.llm.assembler:BlockAssembler._assemble",
@@ -15082,8 +15117,8 @@
       "module": "py:bookfriend.harness.llm.assembler",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/assembler.py",
-      "line": 119,
-      "endLine": 135
+      "line": 121,
+      "endLine": 137
     },
     {
       "id": "py:bookfriend.harness.llm.assembler:BlockAssembler._assembled",
@@ -15092,8 +15127,8 @@
       "module": "py:bookfriend.harness.llm.assembler",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/assembler.py",
-      "line": 137,
-      "endLine": 161
+      "line": 139,
+      "endLine": 163
     },
     {
       "id": "py:bookfriend.harness.llm.assembler:BlockAssembler.blocks",
@@ -15102,8 +15137,8 @@
       "module": "py:bookfriend.harness.llm.assembler",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/assembler.py",
-      "line": 163,
-      "endLine": 164
+      "line": 165,
+      "endLine": 166
     },
     {
       "id": "py:bookfriend.harness.llm.assembler:BlockAssembler.interrupted_blocks",
@@ -15112,8 +15147,8 @@
       "module": "py:bookfriend.harness.llm.assembler",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/assembler.py",
-      "line": 166,
-      "endLine": 176
+      "line": 168,
+      "endLine": 178
     },
     {
       "id": "py:bookfriend.harness.llm.assembler:BlockAssembler.usage",
@@ -15122,8 +15157,8 @@
       "module": "py:bookfriend.harness.llm.assembler",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/assembler.py",
-      "line": 179,
-      "endLine": 180
+      "line": 181,
+      "endLine": 182
     },
     {
       "id": "py:bookfriend.harness.llm.assembler:BlockAssembler.finish",
@@ -15132,8 +15167,18 @@
       "module": "py:bookfriend.harness.llm.assembler",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/assembler.py",
-      "line": 183,
-      "endLine": 184
+      "line": 185,
+      "endLine": 186
+    },
+    {
+      "id": "py:bookfriend.harness.llm.assembler:BlockAssembler.request_id",
+      "name": "request_id",
+      "qualified": "BlockAssembler.request_id",
+      "module": "py:bookfriend.harness.llm.assembler",
+      "kind": "method",
+      "path": "src/bookfriend/harness/llm/assembler.py",
+      "line": 189,
+      "endLine": 190
     },
     {
       "id": "py:bookfriend.harness.llm.assembler:BlockAssembler.replay_state",
@@ -15142,8 +15187,8 @@
       "module": "py:bookfriend.harness.llm.assembler",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/assembler.py",
-      "line": 187,
-      "endLine": 188
+      "line": 193,
+      "endLine": 194
     },
     {
       "id": "py:bookfriend.harness.llm.assembler:BlockAssembler.message",
@@ -15152,8 +15197,8 @@
       "module": "py:bookfriend.harness.llm.assembler",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/assembler.py",
-      "line": 190,
-      "endLine": 191
+      "line": 196,
+      "endLine": 197
     },
     {
       "id": "py:bookfriend.harness.llm.attempt_plan:route_positions",
@@ -15243,7 +15288,7 @@
       "kind": "class",
       "path": "src/bookfriend/harness/llm/attempts.py",
       "line": 43,
-      "endLine": 49
+      "endLine": 50
     },
     {
       "id": "py:bookfriend.harness.llm.attempts:FailureOutcome",
@@ -15252,8 +15297,8 @@
       "module": "py:bookfriend.harness.llm.attempts",
       "kind": "class",
       "path": "src/bookfriend/harness/llm/attempts.py",
-      "line": 53,
-      "endLine": 57
+      "line": 54,
+      "endLine": 58
     },
     {
       "id": "py:bookfriend.harness.llm.attempts:AbortedOutcome",
@@ -15262,8 +15307,8 @@
       "module": "py:bookfriend.harness.llm.attempts",
       "kind": "class",
       "path": "src/bookfriend/harness/llm/attempts.py",
-      "line": 61,
-      "endLine": 67
+      "line": 62,
+      "endLine": 68
     },
     {
       "id": "py:bookfriend.harness.llm.attempts:AttemptEnd",
@@ -15272,8 +15317,8 @@
       "module": "py:bookfriend.harness.llm.attempts",
       "kind": "class",
       "path": "src/bookfriend/harness/llm/attempts.py",
-      "line": 74,
-      "endLine": 78
+      "line": 75,
+      "endLine": 79
     },
     {
       "id": "py:bookfriend.harness.llm.attempts:AttemptRun",
@@ -15282,8 +15327,8 @@
       "module": "py:bookfriend.harness.llm.attempts",
       "kind": "class",
       "path": "src/bookfriend/harness/llm/attempts.py",
-      "line": 82,
-      "endLine": 85
+      "line": 83,
+      "endLine": 86
     },
     {
       "id": "py:bookfriend.harness.llm.attempts:_now_ms",
@@ -15292,8 +15337,8 @@
       "module": "py:bookfriend.harness.llm.attempts",
       "kind": "function",
       "path": "src/bookfriend/harness/llm/attempts.py",
-      "line": 93,
-      "endLine": 94
+      "line": 94,
+      "endLine": 95
     },
     {
       "id": "py:bookfriend.harness.llm.attempts:AttemptAccumulator",
@@ -15302,8 +15347,8 @@
       "module": "py:bookfriend.harness.llm.attempts",
       "kind": "class",
       "path": "src/bookfriend/harness/llm/attempts.py",
-      "line": 97,
-      "endLine": 209
+      "line": 98,
+      "endLine": 211
     },
     {
       "id": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.__init__",
@@ -15312,8 +15357,8 @@
       "module": "py:bookfriend.harness.llm.attempts",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/attempts.py",
-      "line": 99,
-      "endLine": 120
+      "line": 100,
+      "endLine": 121
     },
     {
       "id": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.ended",
@@ -15322,8 +15367,8 @@
       "module": "py:bookfriend.harness.llm.attempts",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/attempts.py",
-      "line": 123,
-      "endLine": 124
+      "line": 124,
+      "endLine": 125
     },
     {
       "id": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.index",
@@ -15332,8 +15377,8 @@
       "module": "py:bookfriend.harness.llm.attempts",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/attempts.py",
-      "line": 127,
-      "endLine": 128
+      "line": 128,
+      "endLine": 129
     },
     {
       "id": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.push",
@@ -15342,8 +15387,8 @@
       "module": "py:bookfriend.harness.llm.attempts",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/attempts.py",
-      "line": 130,
-      "endLine": 142
+      "line": 131,
+      "endLine": 143
     },
     {
       "id": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.finish",
@@ -15352,8 +15397,8 @@
       "module": "py:bookfriend.harness.llm.attempts",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/attempts.py",
-      "line": 144,
-      "endLine": 180
+      "line": 145,
+      "endLine": 182
     },
     {
       "id": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.finish_failure",
@@ -15362,8 +15407,8 @@
       "module": "py:bookfriend.harness.llm.attempts",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/attempts.py",
-      "line": 182,
-      "endLine": 190
+      "line": 184,
+      "endLine": 192
     },
     {
       "id": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.finish_aborted",
@@ -15372,8 +15417,8 @@
       "module": "py:bookfriend.harness.llm.attempts",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/attempts.py",
-      "line": 192,
-      "endLine": 202
+      "line": 194,
+      "endLine": 204
     },
     {
       "id": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.end",
@@ -15382,8 +15427,8 @@
       "module": "py:bookfriend.harness.llm.attempts",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/attempts.py",
-      "line": 204,
-      "endLine": 209
+      "line": 206,
+      "endLine": 211
     },
     {
       "id": "py:bookfriend.harness.llm.attempts:new_attempt_id",
@@ -15392,8 +15437,8 @@
       "module": "py:bookfriend.harness.llm.attempts",
       "kind": "function",
       "path": "src/bookfriend/harness/llm/attempts.py",
-      "line": 212,
-      "endLine": 213
+      "line": 214,
+      "endLine": 215
     },
     {
       "id": "py:bookfriend.harness.llm.budget:AttemptTimeouts",
@@ -17933,7 +17978,7 @@
       "kind": "class",
       "path": "src/bookfriend/harness/llm/types.py",
       "line": 744,
-      "endLine": 764
+      "endLine": 774
     },
     {
       "id": "py:bookfriend.harness.llm.types:FinishChunk.__post_init__",
@@ -17942,8 +17987,8 @@
       "module": "py:bookfriend.harness.llm.types",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/types.py",
-      "line": 749,
-      "endLine": 755
+      "line": 753,
+      "endLine": 763
     },
     {
       "id": "py:bookfriend.harness.llm.types:FinishChunk.to_record",
@@ -17952,8 +17997,8 @@
       "module": "py:bookfriend.harness.llm.types",
       "kind": "method",
       "path": "src/bookfriend/harness/llm/types.py",
-      "line": 757,
-      "endLine": 764
+      "line": 765,
+      "endLine": 774
     },
     {
       "id": "py:bookfriend.harness.llm.types:chunk_to_record",
@@ -17962,8 +18007,8 @@
       "module": "py:bookfriend.harness.llm.types",
       "kind": "function",
       "path": "src/bookfriend/harness/llm/types.py",
-      "line": 778,
-      "endLine": 779
+      "line": 788,
+      "endLine": 789
     },
     {
       "id": "py:bookfriend.harness.llm.types:chunk_from_record",
@@ -17972,8 +18017,8 @@
       "module": "py:bookfriend.harness.llm.types",
       "kind": "function",
       "path": "src/bookfriend/harness/llm/types.py",
-      "line": 782,
-      "endLine": 823
+      "line": 792,
+      "endLine": 834
     },
     {
       "id": "py:bookfriend.harness.llm.usage:_detail",
@@ -18793,7 +18838,7 @@
       "kind": "function",
       "path": "src/bookfriend/harness/session/events.py",
       "line": 858,
-      "endLine": 887
+      "endLine": 895
     },
     {
       "id": "py:bookfriend.harness.session.events:message_text",
@@ -18802,8 +18847,8 @@
       "module": "py:bookfriend.harness.session.events",
       "kind": "function",
       "path": "src/bookfriend/harness/session/events.py",
-      "line": 890,
-      "endLine": 903
+      "line": 898,
+      "endLine": 911
     },
     {
       "id": "py:bookfriend.harness.session.events:stream_text",
@@ -18812,8 +18857,8 @@
       "module": "py:bookfriend.harness.session.events",
       "kind": "function",
       "path": "src/bookfriend/harness/session/events.py",
-      "line": 906,
-      "endLine": 915
+      "line": 914,
+      "endLine": 923
     },
     {
       "id": "py:bookfriend.harness.session.events:text_message",
@@ -18822,8 +18867,8 @@
       "module": "py:bookfriend.harness.session.events",
       "kind": "function",
       "path": "src/bookfriend/harness/session/events.py",
-      "line": 918,
-      "endLine": 925
+      "line": 926,
+      "endLine": 933
     },
     {
       "id": "py:bookfriend.harness.session.jsonl:_validate_session_id",
@@ -19293,7 +19338,7 @@
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
       "line": 30,
-      "endLine": 57
+      "endLine": 60
     },
     {
       "id": "py:bookfriend.harness.session.payloads:assistant_attempt_data",
@@ -19302,8 +19347,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 60,
-      "endLine": 86
+      "line": 63,
+      "endLine": 89
     },
     {
       "id": "py:bookfriend.harness.session.payloads:tool_side_effects_data",
@@ -19312,8 +19357,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 89,
-      "endLine": 103
+      "line": 92,
+      "endLine": 106
     },
     {
       "id": "py:bookfriend.harness.session.payloads:tool_call_data",
@@ -19322,8 +19367,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 106,
-      "endLine": 124
+      "line": 109,
+      "endLine": 127
     },
     {
       "id": "py:bookfriend.harness.session.payloads:tool_result_data",
@@ -19332,8 +19377,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 127,
-      "endLine": 158
+      "line": 130,
+      "endLine": 161
     },
     {
       "id": "py:bookfriend.harness.session.payloads:compaction_start_data",
@@ -19342,8 +19387,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 161,
-      "endLine": 165
+      "line": 164,
+      "endLine": 168
     },
     {
       "id": "py:bookfriend.harness.session.payloads:compaction_end_data",
@@ -19352,8 +19397,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 168,
-      "endLine": 177
+      "line": 171,
+      "endLine": 180
     },
     {
       "id": "py:bookfriend.harness.session.payloads:compaction_summary_data",
@@ -19362,8 +19407,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 180,
-      "endLine": 219
+      "line": 183,
+      "endLine": 222
     },
     {
       "id": "py:bookfriend.harness.session.payloads:compaction_prune_data",
@@ -19372,8 +19417,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 222,
-      "endLine": 232
+      "line": 225,
+      "endLine": 235
     },
     {
       "id": "py:bookfriend.harness.session.payloads:compaction_checkpoint_data",
@@ -19382,8 +19427,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 235,
-      "endLine": 246
+      "line": 238,
+      "endLine": 249
     },
     {
       "id": "py:bookfriend.harness.session.payloads:turn_start_data",
@@ -19392,8 +19437,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 249,
-      "endLine": 250
+      "line": 252,
+      "endLine": 253
     },
     {
       "id": "py:bookfriend.harness.session.payloads:turn_end_data",
@@ -19402,8 +19447,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 253,
-      "endLine": 254
+      "line": 256,
+      "endLine": 257
     },
     {
       "id": "py:bookfriend.harness.session.payloads:step_data",
@@ -19412,8 +19457,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 257,
-      "endLine": 258
+      "line": 260,
+      "endLine": 261
     },
     {
       "id": "py:bookfriend.harness.session.payloads:system_message_data",
@@ -19422,8 +19467,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 261,
-      "endLine": 266
+      "line": 264,
+      "endLine": 269
     },
     {
       "id": "py:bookfriend.harness.session.payloads:system_admission_data",
@@ -19432,8 +19477,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 269,
-      "endLine": 311
+      "line": 272,
+      "endLine": 314
     },
     {
       "id": "py:bookfriend.harness.session.payloads:request_header_data",
@@ -19442,8 +19487,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 314,
-      "endLine": 318
+      "line": 317,
+      "endLine": 321
     },
     {
       "id": "py:bookfriend.harness.session.payloads:request_context_data",
@@ -19452,8 +19497,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 321,
-      "endLine": 332
+      "line": 324,
+      "endLine": 335
     },
     {
       "id": "py:bookfriend.harness.session.payloads:llm_retry_data",
@@ -19462,8 +19507,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 335,
-      "endLine": 360
+      "line": 338,
+      "endLine": 363
     },
     {
       "id": "py:bookfriend.harness.session.payloads:llm_retry_started_data",
@@ -19472,8 +19517,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 363,
-      "endLine": 374
+      "line": 366,
+      "endLine": 377
     },
     {
       "id": "py:bookfriend.harness.session.payloads:llm_fallback_data",
@@ -19482,8 +19527,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 377,
-      "endLine": 397
+      "line": 380,
+      "endLine": 400
     },
     {
       "id": "py:bookfriend.harness.session.payloads:approval_asked_data",
@@ -19492,8 +19537,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 400,
-      "endLine": 413
+      "line": 403,
+      "endLine": 416
     },
     {
       "id": "py:bookfriend.harness.session.payloads:approval_decided_data",
@@ -19502,8 +19547,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 416,
-      "endLine": 420
+      "line": 419,
+      "endLine": 423
     },
     {
       "id": "py:bookfriend.harness.session.payloads:inbox_spliced_data",
@@ -19512,8 +19557,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 423,
-      "endLine": 443
+      "line": 426,
+      "endLine": 446
     },
     {
       "id": "py:bookfriend.harness.session.payloads:session_end_seed_data",
@@ -19522,8 +19567,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 446,
-      "endLine": 447
+      "line": 449,
+      "endLine": 450
     },
     {
       "id": "py:bookfriend.harness.session.payloads:subagent_run_data",
@@ -19532,8 +19577,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 450,
-      "endLine": 474
+      "line": 453,
+      "endLine": 477
     },
     {
       "id": "py:bookfriend.harness.session.payloads:subagent_descriptor_data",
@@ -19542,8 +19587,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 477,
-      "endLine": 504
+      "line": 480,
+      "endLine": 507
     },
     {
       "id": "py:bookfriend.harness.session.payloads:subagent_catalog_data",
@@ -19552,8 +19597,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 507,
-      "endLine": 523
+      "line": 510,
+      "endLine": 526
     },
     {
       "id": "py:bookfriend.harness.session.payloads:job_registered_data",
@@ -19562,8 +19607,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 526,
-      "endLine": 547
+      "line": 529,
+      "endLine": 550
     },
     {
       "id": "py:bookfriend.harness.session.payloads:job_settled_data",
@@ -19572,8 +19617,8 @@
       "module": "py:bookfriend.harness.session.payloads",
       "kind": "function",
       "path": "src/bookfriend/harness/session/payloads.py",
-      "line": 550,
-      "endLine": 578
+      "line": 553,
+      "endLine": 581
     },
     {
       "id": "py:bookfriend.harness.session.persistence:SessionLease",
@@ -36718,7 +36763,7 @@
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._admit_system",
       "to": "py:bookfriend.harness.session.payloads:system_message_data",
-      "line": 1386,
+      "line": 1390,
       "source": "python-ast"
     },
     {
@@ -36802,7 +36847,7 @@
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._check_budget",
       "to": "py:bookfriend.harness.agent.loop:Agent._expire_time_budget",
-      "line": 1417,
+      "line": 1421,
       "source": "python-ast"
     },
     {
@@ -36898,115 +36943,115 @@
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._current_cause",
       "to": "py:bookfriend.harness.agent.types:AgentCancelCause",
-      "line": 1397,
+      "line": 1401,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._estimate_prompt_tokens",
       "to": "py:bookfriend.harness.agent.tool_step:ToolStep.tool_schemas",
-      "line": 1539,
+      "line": 1543,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._estimate_prompt_tokens",
       "to": "py:bookfriend.harness.meter.estimate:estimate_messages",
-      "line": 1556,
+      "line": 1560,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._estimate_prompt_tokens",
       "to": "py:bookfriend.harness.meter.estimate:estimate_tools",
-      "line": 1556,
+      "line": 1560,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._estimate_usage",
       "to": "py:bookfriend.harness.meter.estimate:estimate_block",
-      "line": 1574,
+      "line": 1578,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._estimate_usage",
       "to": "py:bookfriend.harness.meter.estimate:estimate_block",
-      "line": 1576,
+      "line": 1580,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._estimate_usage",
       "to": "py:bookfriend.harness.llm.types:TokenUsage",
-      "line": 1579,
+      "line": 1583,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._execute_tools",
       "to": "py:bookfriend.harness.agent.tool_step:ToolStep.frozen_registry",
-      "line": 1596,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.harness.agent.loop:Agent._execute_tools",
-      "to": "py:bookfriend.harness.agent.loop:_StepAudit",
       "line": 1600,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._execute_tools",
+      "to": "py:bookfriend.harness.agent.loop:_StepAudit",
+      "line": 1604,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.harness.agent.loop:Agent._execute_tools",
       "to": "py:bookfriend.harness.agent.tool_step:ToolStep.definition",
-      "line": 1609,
+      "line": 1613,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._execute_tools",
       "to": "py:bookfriend.harness.session.payloads:tool_side_effects_data",
-      "line": 1612,
+      "line": 1616,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._execute_tools",
       "to": "py:bookfriend.harness.session.payloads:tool_call_data",
-      "line": 1621,
+      "line": 1625,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._execute_tools",
       "to": "py:bookfriend.harness.agent.loop:_plain_json",
-      "line": 1643,
+      "line": 1647,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._execute_tools",
       "to": "py:bookfriend.harness.session.payloads:tool_result_data",
-      "line": 1644,
+      "line": 1648,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._execute_tools",
       "to": "py:bookfriend.harness.agent.loop:_presentation_record",
-      "line": 1654,
+      "line": 1658,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._execute_tools",
       "to": "py:bookfriend.harness.agent.loop:_presentation_record",
-      "line": 1655,
+      "line": 1659,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._execute_tools",
       "to": "py:bookfriend.harness.agent.inbox:AgentInbox.append",
-      "line": 1675,
+      "line": 1679,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._expire_time_budget",
       "to": "py:bookfriend.harness.agent.types:AgentCancelCause",
-      "line": 1422,
+      "line": 1426,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._expire_time_budget",
       "to": "py:bookfriend.harness.llm.cancel:CancelToken.cancel",
-      "line": 1423,
+      "line": 1427,
       "source": "python-ast"
     },
     {
@@ -37048,13 +37093,13 @@
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._generate_options",
       "to": "py:bookfriend.harness.agent.errors:AgentError",
-      "line": 1503,
+      "line": 1507,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._generate_options",
       "to": "py:bookfriend.harness.llm.types:GenerateOptions",
-      "line": 1506,
+      "line": 1510,
       "source": "python-ast"
     },
     {
@@ -37096,31 +37141,31 @@
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._log_request",
       "to": "py:bookfriend.harness.agent.tool_step:ToolStep.tool_schemas",
-      "line": 1453,
+      "line": 1457,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._log_request",
       "to": "py:bookfriend.harness.session.payloads:request_header_data",
-      "line": 1464,
+      "line": 1468,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._log_request",
       "to": "py:bookfriend.harness.session.payloads:request_header_data",
-      "line": 1470,
+      "line": 1474,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._log_request",
       "to": "py:bookfriend.harness.session.payloads:request_header_data",
-      "line": 1475,
+      "line": 1479,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._log_request",
       "to": "py:bookfriend.harness.session.payloads:request_context_data",
-      "line": 1479,
+      "line": 1483,
       "source": "python-ast"
     },
     {
@@ -37132,13 +37177,13 @@
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._on_retry_scheduled",
       "to": "py:bookfriend.harness.session.payloads:llm_retry_data",
-      "line": 1682,
+      "line": 1686,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._on_retry_started",
       "to": "py:bookfriend.harness.session.payloads:llm_retry_started_data",
-      "line": 1701,
+      "line": 1705,
       "source": "python-ast"
     },
     {
@@ -37174,13 +37219,13 @@
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._plan",
       "to": "py:bookfriend.harness.llm.fallback:Route",
-      "line": 1393,
+      "line": 1397,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._plan",
       "to": "py:bookfriend.harness.llm.fallback:RoutePlan",
-      "line": 1393,
+      "line": 1397,
       "source": "python-ast"
     },
     {
@@ -37282,13 +37327,13 @@
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._remaining_budget_s",
       "to": "py:bookfriend.harness.agent.loop:Agent._turn_deadline",
-      "line": 1531,
+      "line": 1535,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._remaining_budget_s",
       "to": "py:bookfriend.harness.llm.attempt_plan:remaining_budget_s",
-      "line": 1531,
+      "line": 1535,
       "source": "python-ast"
     },
     {
@@ -37300,13 +37345,13 @@
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._return_claims",
       "to": "py:bookfriend.harness.agent.inbox:AgentInbox.return_claims",
-      "line": 1401,
+      "line": 1405,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._return_claims",
       "to": "py:bookfriend.harness.callbacks:run_callback",
-      "line": 1404,
+      "line": 1408,
       "source": "python-ast"
     },
     {
@@ -37360,49 +37405,49 @@
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._settle_attempt",
       "to": "py:bookfriend.harness.agent.stream:AssistantStreamAttempt.settle",
-      "line": 1277,
+      "line": 1278,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._settle_attempt",
       "to": "py:bookfriend.harness.session.payloads:assistant_attempt_data",
-      "line": 1281,
+      "line": 1282,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._settle_attempt",
       "to": "py:bookfriend.harness.agent.errors:AgentError",
-      "line": 1300,
+      "line": 1301,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._settle_attempt",
       "to": "py:bookfriend.harness.llm.types:ModelMessageSource",
-      "line": 1309,
+      "line": 1310,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._settle_attempt",
       "to": "py:bookfriend.harness.agent.stream:AssistantStreamAttempt.settle",
-      "line": 1315,
+      "line": 1316,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._settle_attempt",
       "to": "py:bookfriend.harness.session.payloads:assistant_message_data",
-      "line": 1319,
+      "line": 1320,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._settle_attempt",
       "to": "py:bookfriend.harness.agent.stream:AssistantStreamAttempt.settle",
-      "line": 1336,
+      "line": 1340,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:Agent._settle_attempt",
       "to": "py:bookfriend.harness.session.payloads:assistant_attempt_data",
-      "line": 1340,
+      "line": 1344,
       "source": "python-ast"
     },
     {
@@ -38020,31 +38065,31 @@
     {
       "from": "py:bookfriend.harness.agent.loop:_StepAudit.asked",
       "to": "py:bookfriend.harness.session.payloads:approval_asked_data",
-      "line": 1723,
+      "line": 1727,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:_StepAudit.decided",
       "to": "py:bookfriend.harness.session.payloads:approval_decided_data",
-      "line": 1729,
+      "line": 1733,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:_error_record",
       "to": "py:bookfriend.harness.llm.errors:normalize_failure",
-      "line": 1770,
+      "line": 1774,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:_error_record",
       "to": "py:bookfriend.harness.llm.errors:normalize_failure",
-      "line": 1771,
+      "line": 1775,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.agent.loop:_presentation_record",
       "to": "py:bookfriend.harness.agent.loop:_plain_json",
-      "line": 1789,
+      "line": 1793,
       "source": "python-ast"
     },
     {
@@ -41248,103 +41293,109 @@
     {
       "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
       "to": "py:bookfriend.harness.llm.cancel:CancelToken",
-      "line": 28,
+      "line": 40,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
       "to": "py:bookfriend.harness.llm.cancel:IdleWatchdog",
-      "line": 30,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
-      "to": "py:bookfriend.harness.llm.cancel:CancelToken.combine",
-      "line": 31,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
-      "to": "py:bookfriend.harness.llm.transport:HttpRequest",
-      "line": 34,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
-      "to": "py:bookfriend.harness.llm.transport:HttpTransport.open",
       "line": 42,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
+      "to": "py:bookfriend.harness.llm.cancel:CancelToken.combine",
+      "line": 43,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
+      "to": "py:bookfriend.harness.llm.transport:HttpRequest",
+      "line": 46,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
+      "to": "py:bookfriend.harness.llm.transport:HttpTransport.open",
+      "line": 54,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
       "to": "py:bookfriend.harness.llm.adapters.common:http_failure",
-      "line": 44,
+      "line": 56,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
       "to": "py:bookfriend.harness.llm.adapters.common:read_body",
-      "line": 47,
+      "line": 59,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
+      "to": "py:bookfriend.harness.llm.adapters.http_stream:_response_request_id",
+      "line": 63,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
       "to": "py:bookfriend.harness.llm.sse:parse_event_stream",
-      "line": 49,
+      "line": 64,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
       "to": "py:bookfriend.harness.llm.errors:LlmError.create",
-      "line": 55,
+      "line": 77,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
       "to": "py:bookfriend.harness.llm.errors:LlmError.create",
-      "line": 60,
+      "line": 82,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
       "to": "py:bookfriend.harness.llm.errors:LlmError.create",
-      "line": 67,
+      "line": 89,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
       "to": "py:bookfriend.harness.llm.errors:LlmError.create",
-      "line": 72,
+      "line": 94,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
       "to": "py:bookfriend.harness.llm.adapters.common:transport_failure",
-      "line": 76,
+      "line": 98,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
       "to": "py:bookfriend.harness.llm.errors:LlmError.create",
-      "line": 79,
+      "line": 101,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
       "to": "py:bookfriend.harness.llm.errors:LlmError.create",
-      "line": 84,
+      "line": 106,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
       "to": "py:bookfriend.harness.llm.errors:LlmError.create",
-      "line": 88,
+      "line": 110,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.adapters.http_stream:stream_http",
       "to": "py:bookfriend.harness.llm.cancel:IdleWatchdog.close",
-      "line": 95,
+      "line": 117,
       "source": "python-ast"
     },
     {
@@ -42940,133 +42991,133 @@
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler._assemble",
       "to": "py:bookfriend.harness.llm.types:TextBlock",
-      "line": 123,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.harness.llm.assembler:BlockAssembler._assemble",
-      "to": "py:bookfriend.harness.llm.types:ReasoningBlock",
       "line": 125,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler._assemble",
-      "to": "py:bookfriend.harness.llm.types:ToolCallBlock",
+      "to": "py:bookfriend.harness.llm.types:ReasoningBlock",
       "line": 127,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler._assemble",
+      "to": "py:bookfriend.harness.llm.types:ToolCallBlock",
+      "line": 129,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.harness.llm.assembler:BlockAssembler._assemble",
       "to": "py:bookfriend.harness.llm.errors:LlmError.create",
-      "line": 132,
+      "line": 134,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler._assembled",
       "to": "py:bookfriend.harness.llm.assembler:BlockAssembler._assemble",
-      "line": 138,
+      "line": 140,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler._assembled",
       "to": "py:bookfriend.harness.llm.types:ReplayEnvelope",
-      "line": 156,
+      "line": 158,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler._ensure",
       "to": "py:bookfriend.harness.llm.assembler:_PartialBlock",
-      "line": 114,
+      "line": 116,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler.blocks",
       "to": "py:bookfriend.harness.llm.assembler:BlockAssembler._assembled",
-      "line": 164,
+      "line": 166,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler.finish",
       "to": "py:bookfriend.harness.llm.types:Stop",
-      "line": 184,
+      "line": 186,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler.interrupted_blocks",
       "to": "py:bookfriend.harness.llm.assembler:BlockAssembler._assemble",
-      "line": 173,
+      "line": 175,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler.message",
       "to": "py:bookfriend.harness.llm.assembler:BlockAssembler.blocks",
-      "line": 191,
+      "line": 197,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler.message",
       "to": "py:bookfriend.harness.llm.types:AssistantMessage",
-      "line": 191,
+      "line": 197,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler.push",
       "to": "py:bookfriend.harness.llm.errors:LlmError.create",
-      "line": 51,
+      "line": 52,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler.push",
       "to": "py:bookfriend.harness.llm.assembler:BlockAssembler._ensure",
-      "line": 64,
+      "line": 66,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler.push",
       "to": "py:bookfriend.harness.llm.assembler:BlockAssembler._ensure",
-      "line": 67,
+      "line": 69,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler.push",
       "to": "py:bookfriend.harness.llm.errors:LlmError.create",
-      "line": 71,
+      "line": 73,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler.push",
       "to": "py:bookfriend.harness.llm.assembler:BlockAssembler._ensure",
-      "line": 78,
+      "line": 80,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler.push",
       "to": "py:bookfriend.harness.llm.errors:LlmError.create",
-      "line": 82,
+      "line": 84,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler.push",
       "to": "py:bookfriend.harness.llm.assembler:BlockAssembler._ensure",
-      "line": 89,
+      "line": 91,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler.push",
       "to": "py:bookfriend.harness.llm.errors:LlmError.create",
-      "line": 93,
+      "line": 95,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler.push",
       "to": "py:bookfriend.harness.llm.assembler:BlockAssembler._ensure",
-      "line": 104,
+      "line": 106,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.assembler:BlockAssembler.replay_state",
       "to": "py:bookfriend.harness.llm.assembler:BlockAssembler._assembled",
-      "line": 188,
+      "line": 194,
       "source": "python-ast"
     },
     {
@@ -43096,109 +43147,109 @@
     {
       "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.__init__",
       "to": "py:bookfriend.harness.llm.stream:AssistantStreamAccumulator",
-      "line": 116,
+      "line": 117,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.__init__",
       "to": "py:bookfriend.harness.llm.assembler:BlockAssembler",
-      "line": 117,
+      "line": 118,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.end",
       "to": "py:bookfriend.harness.llm.attempts:AttemptEnd",
-      "line": 205,
+      "line": 207,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.finish",
       "to": "py:bookfriend.harness.llm.stream:AssistantStreamAccumulator.snapshot",
-      "line": 150,
+      "line": 151,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.finish",
       "to": "py:bookfriend.harness.llm.attempts:AbortedOutcome",
-      "line": 152,
+      "line": 153,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.finish",
       "to": "py:bookfriend.harness.llm.assembler:BlockAssembler.interrupted_blocks",
-      "line": 154,
+      "line": 155,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.finish",
       "to": "py:bookfriend.harness.llm.attempts:FailureOutcome",
-      "line": 160,
+      "line": 161,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.finish",
       "to": "py:bookfriend.harness.llm.attempts:SuccessOutcome",
-      "line": 166,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.finish",
-      "to": "py:bookfriend.harness.llm.assembler:BlockAssembler.message",
       "line": 167,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.finish",
-      "to": "py:bookfriend.harness.llm.types:ModelMessageSource",
+      "to": "py:bookfriend.harness.llm.assembler:BlockAssembler.message",
       "line": 168,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.finish",
+      "to": "py:bookfriend.harness.llm.types:ModelMessageSource",
+      "line": 169,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.finish_aborted",
       "to": "py:bookfriend.harness.llm.attempts:AbortedOutcome",
-      "line": 196,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.finish_aborted",
-      "to": "py:bookfriend.harness.llm.assembler:BlockAssembler.interrupted_blocks",
       "line": 198,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.finish_aborted",
-      "to": "py:bookfriend.harness.llm.stream:AssistantStreamAccumulator.snapshot",
+      "to": "py:bookfriend.harness.llm.assembler:BlockAssembler.interrupted_blocks",
       "line": 200,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.finish_aborted",
+      "to": "py:bookfriend.harness.llm.stream:AssistantStreamAccumulator.snapshot",
+      "line": 202,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.finish_failure",
       "to": "py:bookfriend.harness.llm.attempts:FailureOutcome",
-      "line": 186,
+      "line": 188,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.finish_failure",
       "to": "py:bookfriend.harness.llm.stream:AssistantStreamAccumulator.snapshot",
-      "line": 189,
+      "line": 191,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.push",
       "to": "py:bookfriend.harness.llm.stream:AssistantStreamAccumulator.push",
-      "line": 133,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.push",
-      "to": "py:bookfriend.harness.llm.assembler:BlockAssembler.push",
       "line": 134,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.push",
-      "to": "py:bookfriend.harness.llm.attempts:AttemptChunk",
+      "to": "py:bookfriend.harness.llm.assembler:BlockAssembler.push",
       "line": 135,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.harness.llm.attempts:AttemptAccumulator.push",
+      "to": "py:bookfriend.harness.llm.attempts:AttemptChunk",
+      "line": 136,
       "source": "python-ast"
     },
     {
@@ -44470,7 +44521,7 @@
     {
       "from": "py:bookfriend.harness.llm.types:FinishChunk.to_record",
       "to": "py:bookfriend.harness.llm.types:finish_to_record",
-      "line": 760,
+      "line": 768,
       "source": "python-ast"
     },
     {
@@ -44908,61 +44959,61 @@
     {
       "from": "py:bookfriend.harness.llm.types:chunk_from_record",
       "to": "py:bookfriend.harness.llm.types:BlockStart",
-      "line": 785,
+      "line": 795,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.types:chunk_from_record",
       "to": "py:bookfriend.harness.llm.types:TextDelta",
-      "line": 787,
+      "line": 797,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.types:chunk_from_record",
       "to": "py:bookfriend.harness.llm.types:ReasoningDelta",
-      "line": 789,
+      "line": 799,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.types:chunk_from_record",
       "to": "py:bookfriend.harness.llm.types:ToolCallDelta",
-      "line": 791,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.harness.llm.types:chunk_from_record",
-      "to": "py:bookfriend.harness.llm.types:BlockEnd",
-      "line": 798,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.harness.llm.types:chunk_from_record",
-      "to": "py:bookfriend.harness.llm.types:UsageChunk",
       "line": 801,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.types:chunk_from_record",
+      "to": "py:bookfriend.harness.llm.types:BlockEnd",
+      "line": 808,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.harness.llm.types:chunk_from_record",
+      "to": "py:bookfriend.harness.llm.types:UsageChunk",
+      "line": 811,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.harness.llm.types:chunk_from_record",
       "to": "py:bookfriend.harness.llm.types:TokenUsage",
-      "line": 802,
+      "line": 812,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.types:chunk_from_record",
       "to": "py:bookfriend.harness.llm.types:ReplayEnvelope",
-      "line": 815,
+      "line": 825,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.types:chunk_from_record",
       "to": "py:bookfriend.harness.llm.types:FinishChunk",
-      "line": 819,
+      "line": 829,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.llm.types:chunk_from_record",
       "to": "py:bookfriend.harness.llm.types:finish_from_record",
-      "line": 820,
+      "line": 830,
       "source": "python-ast"
     },
     {
@@ -47476,19 +47527,19 @@
     {
       "from": "py:bookfriend.harness.session.payloads:assistant_attempt_data",
       "to": "py:bookfriend.harness.session.payloads:_append_usage",
-      "line": 79,
+      "line": 82,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.session.payloads:assistant_message_data",
       "to": "py:bookfriend.harness.session.payloads:_append_usage",
-      "line": 50,
+      "line": 53,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.harness.session.payloads:compaction_summary_data",
       "to": "py:bookfriend.harness.session.payloads:_append_usage",
-      "line": 209,
+      "line": 212,
       "source": "python-ast"
     },
     {
@@ -67628,6 +67679,30 @@
       "source": "typescript-lexical"
     },
     {
+      "from": "ts:frontend/src/features/cloud/MessageCost.tsx:MessageCost",
+      "to": "ts:frontend/src/api/types.ts:CloudUsageDetail",
+      "line": 16,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/MessageCost.tsx:MessageCost",
+      "to": "ts:frontend/src/api/client.ts:toApiError",
+      "line": 32,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/MessageCost.tsx:MessageCost",
+      "to": "ts:frontend/src/features/cloud/CloudPanel.tsx:formatMicros",
+      "line": 62,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/MessageCost.tsx:MessageCost",
+      "to": "ts:frontend/src/components/ui/CopyButton.tsx:CopyButton",
+      "line": 73,
+      "source": "typescript-lexical"
+    },
+    {
       "from": "ts:frontend/src/features/memoryAdmin/MemoryAdminApp.tsx:MemoryAdminApp",
       "to": "ts:frontend/src/hooks/useTheme.ts:useTheme",
       "line": 169,
@@ -71338,127 +71413,133 @@
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:AssistantMessageItem",
       "to": "ts:frontend/src/lib/messages.ts:messageText",
-      "line": 85,
-      "source": "typescript-lexical"
-    },
-    {
-      "from": "ts:frontend/src/features/thread/MessageItem.tsx:AssistantMessageItem",
-      "to": "ts:frontend/src/lib/citations.ts:stripCitationLinks",
       "line": 86,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:AssistantMessageItem",
-      "to": "ts:frontend/src/lib/messages.ts:reasoningText",
+      "to": "ts:frontend/src/lib/citations.ts:stripCitationLinks",
       "line": 87,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:AssistantMessageItem",
-      "to": "ts:frontend/src/lib/messages.ts:toolCallBlocks",
+      "to": "ts:frontend/src/lib/messages.ts:reasoningText",
       "line": 88,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:AssistantMessageItem",
-      "to": "ts:frontend/src/lib/messages.ts:contentBlocks",
+      "to": "ts:frontend/src/lib/messages.ts:toolCallBlocks",
       "line": 89,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:AssistantMessageItem",
+      "to": "ts:frontend/src/lib/messages.ts:contentBlocks",
+      "line": 90,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/thread/MessageItem.tsx:AssistantMessageItem",
       "to": "ts:frontend/src/components/markdown/ReasoningBlock.tsx:ReasoningBlock",
-      "line": 96,
+      "line": 101,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:AssistantMessageItem",
       "to": "ts:frontend/src/components/markdown/Markdown.tsx:Markdown",
-      "line": 102,
+      "line": 107,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:AssistantMessageItem",
       "to": "ts:frontend/src/components/tool/ToolCard.tsx:ToolCard",
-      "line": 112,
+      "line": 117,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:AssistantMessageItem",
       "to": "ts:frontend/src/components/tool/ToolCard.tsx:ToolChip",
-      "line": 119,
+      "line": 124,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:AssistantMessageItem",
       "to": "ts:frontend/src/lib/cn.ts:cn",
-      "line": 135,
+      "line": 140,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:AssistantMessageItem",
       "to": "ts:frontend/src/components/ui/CopyButton.tsx:CopyButton",
-      "line": 156,
+      "line": 161,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/thread/MessageItem.tsx:AssistantMessageItem",
+      "to": "ts:frontend/src/features/cloud/MessageCost.tsx:MessageCost",
+      "line": 162,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:MessageItem",
       "to": "ts:frontend/src/features/thread/MessageItem.tsx:MessageItem",
-      "line": 164,
-      "source": "typescript-lexical"
-    },
-    {
-      "from": "ts:frontend/src/features/thread/MessageItem.tsx:MessageItem",
-      "to": "ts:frontend/src/features/thread/MessageItem.tsx:UserMessageItem",
       "line": 170,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:MessageItem",
+      "to": "ts:frontend/src/features/thread/MessageItem.tsx:UserMessageItem",
+      "line": 176,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/thread/MessageItem.tsx:MessageItem",
       "to": "ts:frontend/src/features/thread/MessageItem.tsx:ToolMessageItem",
-      "line": 171,
+      "line": 177,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:MessageItem",
       "to": "ts:frontend/src/features/thread/MessageItem.tsx:AssistantMessageItem",
-      "line": 173,
+      "line": 179,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:ToolMessageItem",
       "to": "ts:frontend/src/lib/messages.ts:toolCallIdOf",
-      "line": 44,
-      "source": "typescript-lexical"
-    },
-    {
-      "from": "ts:frontend/src/features/thread/MessageItem.tsx:ToolMessageItem",
-      "to": "ts:frontend/src/lib/messages.ts:messageText",
       "line": 45,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:ToolMessageItem",
+      "to": "ts:frontend/src/lib/messages.ts:messageText",
+      "line": 46,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/thread/MessageItem.tsx:ToolMessageItem",
       "to": "ts:frontend/src/lib/cn.ts:cn",
-      "line": 49,
+      "line": 50,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:ToolMessageItem",
       "to": "ts:frontend/src/components/ui/CopyButton.tsx:CopyButton",
-      "line": 62,
+      "line": 63,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:UserMessageItem",
       "to": "ts:frontend/src/lib/messages.ts:messageText",
-      "line": 27,
+      "line": 28,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/thread/MessageItem.tsx:UserMessageItem",
       "to": "ts:frontend/src/components/ui/CopyButton.tsx:CopyButton",
-      "line": 37,
+      "line": 38,
       "source": "typescript-lexical"
     },
     {
@@ -73649,6 +73730,16 @@
       ]
     },
     {
+      "path": "frontend/tests/features/MessageCost.test.tsx",
+      "language": "typescript",
+      "kind": "unit",
+      "cases": [
+        "loads one reply's metered record on demand and caches it",
+        "surfaces the gateway message when the record is unavailable",
+        "appears on assistant replies stamped with a request id only"
+      ]
+    },
+    {
       "path": "frontend/tests/features/ModelSelect.test.tsx",
       "language": "typescript",
       "kind": "unit",
@@ -75277,6 +75368,14 @@
     {
       "test": "frontend/tests/features/MemoryAdminToolLabels.test.tsx",
       "module": "ts:frontend/src/features/thread/StreamingMessage.tsx"
+    },
+    {
+      "test": "frontend/tests/features/MessageCost.test.tsx",
+      "module": "ts:frontend/src/features/cloud/MessageCost.tsx"
+    },
+    {
+      "test": "frontend/tests/features/MessageCost.test.tsx",
+      "module": "ts:frontend/src/features/thread/MessageItem.tsx"
     },
     {
       "test": "frontend/tests/features/ModelSelect.test.tsx",

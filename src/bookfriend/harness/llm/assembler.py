@@ -44,6 +44,7 @@ class BlockAssembler:
         self._usage: TokenUsage | None = None
         self._finish: FinishReason | None = None
         self._replay_state: ReplayEnvelope | None = None
+        self._request_id: str | None = None
         self._terminated = False
 
     def push(self, chunk: StreamChunk) -> None:
@@ -55,6 +56,7 @@ class BlockAssembler:
         if isinstance(chunk, FinishChunk):
             self._finish = chunk.reason
             self._replay_state = chunk.replay_state
+            self._request_id = chunk.request_id
             self._terminated = True
             return
         if isinstance(chunk, UsageChunk):
@@ -182,6 +184,10 @@ class BlockAssembler:
     @property
     def finish(self) -> FinishReason:
         return self._finish or Stop()
+
+    @property
+    def request_id(self) -> str | None:
+        return self._request_id
 
     @property
     def replay_state(self) -> ReplayEnvelope | None:

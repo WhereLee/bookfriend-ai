@@ -79,6 +79,7 @@ BookFriend 本地客户端既可以只用自己的模型密钥（BYOK，`.env` �
   - **账号安全**区块（`capabilities.account`，仅设备码模式）：修改密码表单（当前密码/新密码/确认，前端校验 8–72 位与两次一致；成功后清空并提示「密码已修改，其他设备的登录已失效」；网关错误消息内联展示）；已登录设备列表（`clientName` 或「未知设备」、最近活动时间、「退出此设备」按钮，吊销后即时刷新列表；列表失败单独 `sessionsError` 提示不影响其余区块）；忘记密码说明（联系运营重置一次性临时密码）；
   - 服务令牌模式明确提示无法读取余额与账单；错误内联展示。
 - `CloudQuotaActions`：线程内 `QUOTA` 错误且云端已连接时展示下一步——按与网关 402 `error.actions` 相同的目录规则派生：可用额度包（`TOP_UP` 语义）、当前套餐之外的可订阅套餐（`UPGRADE` 语义）、本期重置时间（`WAIT_RESET` 语义）与「去云端网页充值 / 查看套餐」链接，不凭空制造购买选项。
+- **逐条回复费用对齐**：`X-BookFriend-Request-Id` 响应头被流式传输层捕获到终止块（`FinishChunk.requestId`）→ `SuccessOutcome.provider_request_id` → `assistant/message` 事件数据 `providerRequestId` → 会话投影的消息对象带 `providerRequestId`（只加在渲染消息上，不进发给上游的 message 记录、也不含金额）。前端助手消息底部有「费用」按钮：点击才按 `GET /api/cloud/usage/{requestId}` 拉一次该回复的实扣、输入/输出 tokens、是否估算与请求编号，并可「复制编号」；折叠后再次展开不重复请求；无该字段（BYOK 本地模型）则不显示任何费用入口。
 - 模型选择器对 `cloud: true` 的路由显示「云端」标记，搜索「云端」可过滤。
 - `errorGuidance` 支持上下文 `{cloudConnected}`：云端连接时 `AUTH`/`QUOTA`/`RATE_LIMIT`/`STREAM_CLOSED` 等给出云端可行动提示（重新连接、面板购买额度包/套餐或云端网页处理、查看当前套餐与余额、切换本地模型、重试），未连接时保持原有 BYOK 文案。
 
@@ -107,5 +108,6 @@ BookFriend 本地客户端既可以只用自己的模型密钥（BYOK，`.env` �
 19. 慢轮询：网关对 device token 返回 429 `slow_down` 时，客户端把 `login.intervalS` 增加 5 秒（本次测试 0.05 → 5.05）并继续等待，不将慢速提示当硬失败。
 20. 下期套餐变更：`POST /api/cloud/subscription/change-plan` 写入 `subscription.pendingChange` 且当前 `planCode` 与 `periodRemainingMicros` 不变；同一请求体原样转发网关（`{planCode}`）；已是当前套餐 / 有未完成续费订单（网关 409）保留中文消息映射 `400 INVALID_REQUEST`；非法/不存在的 `planCode` 拒绝；`DELETE` 后 `pendingChange` 为 `null`，重复撤销保留“没有待生效的套餐变更”；服务令牌模式两接口均 `409 CLOUD_NOT_CONFIGURED` 且不访问网关。
 21. 争议入口：明细中「复制请求编号」把 `requestId` 写入剪贴板并提示“已复制，可发给运营核对”；剪贴板不可用时报“无法自动复制，请手动选中上方的请求编号。”；`tests/features/CloudPanel.test.tsx` 覆盖，运营侧由网关 `GET /api/ops/requests?requestId=…` 按编号精确定位（他人/不存在返回空列表）。
+22. 逐条费用：网关响应的 `X-BookFriend-Request-Id` 被写入该条 `assistant/message` 的 `providerRequestId`（契约测试断言消息带编号且不含金额字段；云端桩每次聊天递增一个 `bfreq_stub_chat_NNN` 头）；前端 `MessageCost` 点击后请求一次 `/api/cloud/usage/{id}` 展示「实扣 ¥… · 输入/输出 tokens · 是否估算 · 请求编号」与复制按钮，折叠再展开不重复请求，404 展示网关中文消息；本地 BYOK 回复（无编号）不显示费用入口。单测 `tests/features/MessageCost.test.tsx`（3 例）。
 
-前端单测：`tests/features/CloudPanel.test.tsx`（含外链、通知与已读、下单轮询到账、提前续费下单、下期套餐变更与撤销、明细复制请求编号、单条费用明细、改密码与设备列表/吊销、设备码 SSE 推送替代轮询）、`tests/features/CloudQuotaActions.test.tsx`、`tests/api/cloud.test.ts`、`tests/lib/errorGuidance.test.ts`（云端文案）、`tests/features/ModelSelect.test.tsx`（云端标记与搜索）。
+前端单测：`tests/features/CloudPanel.test.tsx`（含外链、通知与已读、下单轮询到账、提前续费下单、下期套餐变更与撤销、明细复制请求编号、单条费用明细、改密码与设备列表/吊销、设备码 SSE 推送替代轮询）、`tests/features/MessageCost.test.tsx`（逐条回复费用）、`tests/features/CloudQuotaActions.test.tsx`、`tests/api/cloud.test.ts`、`tests/lib/errorGuidance.test.ts`（云端文案）、`tests/features/ModelSelect.test.tsx`（云端标记与搜索）。

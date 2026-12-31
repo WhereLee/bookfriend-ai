@@ -1269,6 +1269,7 @@ class Agent:
                         ),
                         usage_estimated=usage_estimated,
                         usage_estimate=usage_estimate,
+                        provider_request_id=outcome.provider_request_id,
                     ),
                 ).seq,
             )
@@ -1329,6 +1330,9 @@ class Agent:
                         ),
                         usage_estimated=usage_estimated,
                         interrupted=True,
+                        provider_request_id=getattr(
+                            outcome, "provider_request_id", None
+                        ),
                     ),
                 ).seq,
             )

@@ -6,6 +6,7 @@ import { Markdown } from "@/components/markdown/Markdown";
 import { ReasoningBlock } from "@/components/markdown/ReasoningBlock";
 import { ToolCard, ToolChip } from "@/components/tool/ToolCard";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { MessageCost } from "@/features/cloud/MessageCost";
 import { stripCitationLinks } from "@/lib/citations";
 import { cn } from "@/lib/cn";
 import {
@@ -89,6 +90,10 @@ function AssistantMessageItem({
   const blocks = contentBlocks(message);
   const model = typeof message.source?.model === "string" ? message.source.model : null;
   const provider = typeof message.source?.provider === "string" ? message.source.provider : null;
+  const requestId =
+    typeof message.providerRequestId === "string" && message.providerRequestId
+      ? message.providerRequestId
+      : null;
   const rendered: ReactNode[] = [];
 
   blocks.forEach((block, index) => {
@@ -151,9 +156,10 @@ function AssistantMessageItem({
           ) : null}
         </header>
         <div className="min-w-0 space-y-0.5">{rendered}</div>
-        {copyText ? (
-          <footer className="mt-1 flex items-center gap-1">
-            <CopyButton text={copyText} label="复制回复" className="min-h-7" />
+        {copyText || requestId ? (
+          <footer className="mt-1 flex flex-wrap items-center gap-1">
+            {copyText ? <CopyButton text={copyText} label="复制回复" className="min-h-7" /> : null}
+            {requestId ? <MessageCost requestId={requestId} /> : null}
           </footer>
         ) : null}
       </div>

@@ -39,6 +39,8 @@ export interface ChatMessage {
   isError?: boolean;
   interrupted?: boolean;
   anchorSeq?: number;
+  /** Gateway-side request id for this reply (cloud supply), for usage / dispute lookup. */
+  providerRequestId?: string;
 }
 
 export type ToolCardKind = "diff" | "terminal" | "read" | "search" | "web" | "generic";

@@ -744,6 +744,10 @@ class UsageChunk:
 class FinishChunk:
     reason: FinishReason
     replay_state: ReplayEnvelope | None = None
+    # Provider-side request identifier when the upstream exposes one through a response header
+    # (the BookFriend gateway sends ``X-BookFriend-Request-Id``); used to align one reply with its
+    # metered usage on the gateway.
+    request_id: str | None = None
     type: Literal["finish"] = "finish"
 
     def __post_init__(self) -> None:
@@ -753,6 +757,10 @@ class FinishChunk:
             self.replay_state, ReplayEnvelope
         ):
             raise TypeError("replayState must be ReplayEnvelope or None")
+        if self.request_id is not None and (
+            not isinstance(self.request_id, str) or not self.request_id
+        ):
+            raise TypeError("requestId must be a non-empty string or None")
 
     def to_record(self) -> dict[str, Any]:
         record: dict[str, Any] = {
@@ -761,6 +769,8 @@ class FinishChunk:
         }
         if self.replay_state is not None:
             record["replayState"] = self.replay_state.to_record()
+        if self.request_id is not None:
+            record["requestId"] = self.request_id
         return record
 
 
@@ -819,6 +829,7 @@ def chunk_from_record(record: Mapping[str, Any]) -> StreamChunk:
         return FinishChunk(
             reason=finish_from_record(record["reason"]),
             replay_state=replay_state,
+            request_id=record.get("requestId"),
         )
     raise TypeError(f"unsupported stream chunk: {kind!r}")
 

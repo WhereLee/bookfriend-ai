@@ -325,6 +325,15 @@ def test_device_login_connects_never_exposes_tokens_and_enables_cloud_chat(
             assert chats[0]["headers"]["authorization"] == f"Bearer {stub.last_access_token}"
             assert chats[0]["body"]["model"] == "cloud-flash"
             assert stub.chat_text not in client.get("/api/cloud/status").text
+            # The gateway's request id header rides the terminal chunk into the assistant message
+            # so each reply can be aligned with its single metered usage record.
+            assert stub.last_chat_request_id == "bfreq_stub_chat_001"
+            assistant_messages = [
+                message for message in view["messages"] if message.get("role") == "assistant"
+            ]
+            assert assistant_messages[-1]["providerRequestId"] == stub.last_chat_request_id
+            # The id alone is metadata: no token counts or prices leak into the message.
+            assert "costMicros" not in assistant_messages[-1]
     finally:
         stub.close()
 

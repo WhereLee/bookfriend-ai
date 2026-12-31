@@ -1,13 +1,25 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Callable, Iterator, Mapping
 
 from ..cancel import CancelToken, IdleWatchdog
 from ..errors import ABORTED, TIMEOUT, TRANSPORT, LlmError
 from ..sse import SseEvent, parse_event_stream
 from ..transport import HttpRequest, HttpResponse, HttpTransport, TransportError
-from ..types import GenerateOptions, StreamChunk
+from ..types import FinishChunk, GenerateOptions, StreamChunk
 from .common import http_failure, read_body, transport_failure
+
+# Response header carrying the gateway-side request id (one metered request per reply).
+REQUEST_ID_HEADER = "x-bookfriend-request-id"
+
+
+def _response_request_id(headers: Mapping[str, str]) -> str | None:
+    for key, value in headers.items():
+        if key.lower() == REQUEST_ID_HEADER:
+            cleaned = value.strip()
+            return cleaned or None
+    return None
 
 
 def stream_http(
@@ -46,10 +58,20 @@ def stream_http(
                 response.headers,
                 read_body(response),
             )
+        # Providers that meter per request may echo an id header; carry it on the terminal chunk
+        # so the reply can be aligned with exactly one condensed usage record.
+        request_id = _response_request_id(response.headers)
         events = parse_event_stream(
             response.iter_bytes(), on_activity=watchdog.pulse
         )
-        yield from translate(events, cancel)
+        for chunk in translate(events, cancel):
+            if (
+                request_id is not None
+                and isinstance(chunk, FinishChunk)
+                and chunk.request_id is None
+            ):
+                chunk = replace(chunk, request_id=request_id)
+            yield chunk
     except LlmError as error:
         if watchdog.timed_out:
             raise LlmError.create(

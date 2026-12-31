@@ -38,6 +38,7 @@ def assistant_message_data(
     usage_estimated: bool = False,
     usage_estimate: dict[str, Any] | None = None,
     interrupted: bool = False,
+    provider_request_id: str | None = None,
 ) -> dict[str, Any]:
     data: dict[str, Any] = {
         "turn": turn,
@@ -47,6 +48,8 @@ def assistant_message_data(
     }
     if interrupted:
         data["interrupted"] = True
+    if provider_request_id:
+        data["providerRequestId"] = provider_request_id
     _append_usage(
         data,
         usage=usage,

@@ -880,6 +880,14 @@ def derive_event_message(event: SessionEvent) -> dict[str, Any] | None:
         content = message.get("content")
         if not isinstance(content, list) or not content:
             return None
+        if event.type == "assistant/message":
+            request_id = event.data.get("providerRequestId")
+            if (
+                isinstance(request_id, str)
+                and request_id
+                and "providerRequestId" not in message
+            ):
+                return {**message, "providerRequestId": request_id}
         return message
     if event.type == "tool/result":
         message = event.data.get("message")

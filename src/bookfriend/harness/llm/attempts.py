@@ -46,6 +46,7 @@ class SuccessOutcome:
     finish: FinishReason
     stream: tuple[AssistantStreamRecord, ...]
     replay_state: ReplayEnvelope | None = None
+    provider_request_id: str | None = None
     kind: str = "success"
 
 
@@ -177,6 +178,7 @@ class AttemptAccumulator:
             finish=reason,
             stream=stream,
             replay_state=replay,
+            provider_request_id=self._assembler.request_id,
         )
 
     def finish_failure(self, failure: LlmFailure) -> FailureOutcome:

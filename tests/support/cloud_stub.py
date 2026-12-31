@@ -168,6 +168,8 @@ class CloudGatewayStub:
         ]
         self.chat_mode = "ok"
         self.chat_text = "这是来自云端的回复。"
+        self.chat_counter = 0
+        self.last_chat_request_id: str | None = None
         self.chat_prompt_tokens = 12
         self.chat_completion_tokens = 5
         self.user: dict[str, Any] = {
@@ -402,7 +404,15 @@ class CloudGatewayStub:
                     b"data: " + json.dumps(event, ensure_ascii=False).encode("utf-8") + b"\n\n"
                     for event in events
                 ) + b"data: [DONE]\n\n"
-                headers = {"Content-Type": "text/event-stream", "Connection": "close"}
+                with self._lock:
+                    self.chat_counter += 1
+                    request_id = f"bfreq_stub_chat_{self.chat_counter:03d}"
+                    self.last_chat_request_id = request_id
+                headers = {
+                    "Content-Type": "text/event-stream",
+                    "Connection": "close",
+                    "X-BookFriend-Request-Id": request_id,
+                }
                 return 200, headers, chunks
             return self._openai_error(404, "NOT_FOUND", "未知路径", "invalid_request_error")
         with self._lock:
