@@ -4,20 +4,20 @@
     "name": "project-knowledge",
     "version": 1
   },
-  "sourceFingerprint": "14e448f27bc59e5829ef9e2fdc6eff7694cf8b51833047ea6e50284cdd0f93c5",
+  "sourceFingerprint": "6d7e90215f996ba81b520f07b801daf108e380bc84518813c9f00b81108d5688",
   "inputs": {
-    "count": 391
+    "count": 392
   },
   "stats": {
     "pythonModules": 172,
     "frontendModules": 84,
     "modules": 256,
-    "symbols": 3297,
-    "calls": 6193,
-    "routes": 60,
+    "symbols": 3313,
+    "calls": 6259,
+    "routes": 65,
     "tools": 29,
-    "tests": 116,
-    "testCases": 941,
+    "tests": 117,
+    "testCases": 946,
     "contracts": 53,
     "decisions": 37,
     "benchmarkCases": 16
@@ -1373,7 +1373,7 @@
       "imports": [
         "py:bookfriend.local.errors"
       ],
-      "lineCount": 1849
+      "lineCount": 2108
     },
     {
       "id": "py:bookfriend.local.config",
@@ -1561,7 +1561,7 @@
         "py:bookfriend.local.features",
         "py:bookfriend.local.runtime"
       ],
-      "lineCount": 1286
+      "lineCount": 1346
     },
     {
       "id": "py:bookfriend.local.session_index",
@@ -2269,7 +2269,7 @@
         "ts:frontend/src/api/client.ts",
         "ts:frontend/src/api/types.ts"
       ],
-      "lineCount": 95
+      "lineCount": 146
     },
     {
       "id": "ts:frontend/src/api/novel.ts",
@@ -2288,7 +2288,7 @@
       "path": "frontend/src/api/types.ts",
       "name": "api/types",
       "imports": [],
-      "lineCount": 742
+      "lineCount": 767
     },
     {
       "id": "ts:frontend/src/components/ErrorBoundary.tsx",
@@ -2575,7 +2575,7 @@
         "ts:frontend/src/api/types.ts",
         "ts:frontend/src/components/ui/Button.tsx"
       ],
-      "lineCount": 359
+      "lineCount": 600
     },
     {
       "id": "ts:frontend/src/features/cloud/MessageCost.tsx",
@@ -3451,8 +3451,8 @@
       "module": "ts:frontend/src/api/cloud.ts",
       "kind": "const",
       "path": "frontend/src/api/cloud.ts",
-      "line": 11,
-      "endLine": 11
+      "line": 13,
+      "endLine": 13
     },
     {
       "id": "ts:frontend/src/api/cloud.ts:cloudApi",
@@ -3461,8 +3461,8 @@
       "module": "ts:frontend/src/api/cloud.ts",
       "kind": "const",
       "path": "frontend/src/api/cloud.ts",
-      "line": 13,
-      "endLine": 95
+      "line": 15,
+      "endLine": 146
     },
     {
       "id": "ts:frontend/src/api/novel.ts:NovelSessionSummary",
@@ -4272,7 +4272,17 @@
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
       "line": 437,
-      "endLine": 450
+      "endLine": 453
+    },
+    {
+      "id": "ts:frontend/src/api/types.ts:CloudTicketAttachment",
+      "name": "CloudTicketAttachment",
+      "qualified": "CloudTicketAttachment",
+      "module": "ts:frontend/src/api/types.ts",
+      "kind": "interface",
+      "path": "frontend/src/api/types.ts",
+      "line": 455,
+      "endLine": 462
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudTicketDetail",
@@ -4281,8 +4291,18 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 452,
-      "endLine": 455
+      "line": 464,
+      "endLine": 471
+    },
+    {
+      "id": "ts:frontend/src/api/types.ts:CloudKbHit",
+      "name": "CloudKbHit",
+      "qualified": "CloudKbHit",
+      "module": "ts:frontend/src/api/types.ts",
+      "kind": "interface",
+      "path": "frontend/src/api/types.ts",
+      "line": 473,
+      "endLine": 480
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudTicketPage",
@@ -4291,8 +4311,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 457,
-      "endLine": 460
+      "line": 482,
+      "endLine": 485
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudUsageItem",
@@ -4301,8 +4321,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 462,
-      "endLine": 474
+      "line": 487,
+      "endLine": 499
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudNoticeItem",
@@ -4311,8 +4331,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 476,
-      "endLine": 483
+      "line": 501,
+      "endLine": 508
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudNotices",
@@ -4321,8 +4341,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 485,
-      "endLine": 488
+      "line": 510,
+      "endLine": 513
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudProduct",
@@ -4331,8 +4351,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 490,
-      "endLine": 496
+      "line": 515,
+      "endLine": 521
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudOrder",
@@ -4341,8 +4361,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 498,
-      "endLine": 507
+      "line": 523,
+      "endLine": 532
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudUsageDetail",
@@ -4351,8 +4371,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 509,
-      "endLine": 515
+      "line": 534,
+      "endLine": 540
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudSessionItem",
@@ -4361,8 +4381,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 517,
-      "endLine": 523
+      "line": 542,
+      "endLine": 548
     },
     {
       "id": "ts:frontend/src/api/types.ts:CloudStatusPayload",
@@ -4371,8 +4391,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 525,
-      "endLine": 549
+      "line": 550,
+      "endLine": 574
     },
     {
       "id": "ts:frontend/src/api/types.ts:SessionListIssue",
@@ -4381,8 +4401,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 551,
-      "endLine": 555
+      "line": 576,
+      "endLine": 580
     },
     {
       "id": "ts:frontend/src/api/types.ts:SessionsPayload",
@@ -4391,8 +4411,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 557,
-      "endLine": 560
+      "line": 582,
+      "endLine": 585
     },
     {
       "id": "ts:frontend/src/api/types.ts:MemoryStatusPayload",
@@ -4401,8 +4421,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 562,
-      "endLine": 565
+      "line": 587,
+      "endLine": 590
     },
     {
       "id": "ts:frontend/src/api/types.ts:SessionMessagesPage",
@@ -4411,8 +4431,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 567,
-      "endLine": 578
+      "line": 592,
+      "endLine": 603
     },
     {
       "id": "ts:frontend/src/api/types.ts:SubagentDetail",
@@ -4421,8 +4441,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 580,
-      "endLine": 589
+      "line": 605,
+      "endLine": 614
     },
     {
       "id": "ts:frontend/src/api/types.ts:SendMessageResult",
@@ -4431,8 +4451,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 591,
-      "endLine": 595
+      "line": 616,
+      "endLine": 620
     },
     {
       "id": "ts:frontend/src/api/types.ts:CancelResult",
@@ -4441,8 +4461,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 597,
-      "endLine": 601
+      "line": 622,
+      "endLine": 626
     },
     {
       "id": "ts:frontend/src/api/types.ts:ResumeResult",
@@ -4451,8 +4471,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 603,
-      "endLine": 606
+      "line": 628,
+      "endLine": 631
     },
     {
       "id": "ts:frontend/src/api/types.ts:CompactResult",
@@ -4461,8 +4481,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 608,
-      "endLine": 612
+      "line": 633,
+      "endLine": 637
     },
     {
       "id": "ts:frontend/src/api/types.ts:ResolveApprovalResult",
@@ -4471,8 +4491,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 614,
-      "endLine": 619
+      "line": 639,
+      "endLine": 644
     },
     {
       "id": "ts:frontend/src/api/types.ts:KillJobResult",
@@ -4481,8 +4501,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 621,
-      "endLine": 626
+      "line": 646,
+      "endLine": 651
     },
     {
       "id": "ts:frontend/src/api/types.ts:ApprovalDecision",
@@ -4491,8 +4511,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "type",
       "path": "frontend/src/api/types.ts",
-      "line": 628,
-      "endLine": 628
+      "line": 653,
+      "endLine": 653
     },
     {
       "id": "ts:frontend/src/api/types.ts:ServerEventRecord",
@@ -4501,8 +4521,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 630,
-      "endLine": 636
+      "line": 655,
+      "endLine": 661
     },
     {
       "id": "ts:frontend/src/api/types.ts:StreamMeta",
@@ -4511,8 +4531,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 638,
-      "endLine": 640
+      "line": 663,
+      "endLine": 665
     },
     {
       "id": "ts:frontend/src/api/types.ts:SnapshotMessage",
@@ -4521,8 +4541,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 642,
-      "endLine": 644
+      "line": 667,
+      "endLine": 669
     },
     {
       "id": "ts:frontend/src/api/types.ts:LiveToolPhase",
@@ -4531,8 +4551,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "type",
       "path": "frontend/src/api/types.ts",
-      "line": 646,
-      "endLine": 646
+      "line": 671,
+      "endLine": 671
     },
     {
       "id": "ts:frontend/src/api/types.ts:LiveDelta",
@@ -4541,8 +4561,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 648,
-      "endLine": 660
+      "line": 673,
+      "endLine": 685
     },
     {
       "id": "ts:frontend/src/api/types.ts:LiveMessage",
@@ -4551,8 +4571,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 662,
-      "endLine": 666
+      "line": 687,
+      "endLine": 691
     },
     {
       "id": "ts:frontend/src/api/types.ts:EventMessage",
@@ -4561,8 +4581,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 668,
-      "endLine": 672
+      "line": 693,
+      "endLine": 697
     },
     {
       "id": "ts:frontend/src/api/types.ts:StatusMessage",
@@ -4571,8 +4591,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 674,
-      "endLine": 678
+      "line": 699,
+      "endLine": 703
     },
     {
       "id": "ts:frontend/src/api/types.ts:ApprovalMessage",
@@ -4581,8 +4601,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 680,
-      "endLine": 684
+      "line": 705,
+      "endLine": 709
     },
     {
       "id": "ts:frontend/src/api/types.ts:ApprovalResolvedMessage",
@@ -4591,8 +4611,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 686,
-      "endLine": 693
+      "line": 711,
+      "endLine": 718
     },
     {
       "id": "ts:frontend/src/api/types.ts:JobEventMessage",
@@ -4601,8 +4621,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 695,
-      "endLine": 700
+      "line": 720,
+      "endLine": 725
     },
     {
       "id": "ts:frontend/src/api/types.ts:SubagentEventMessage",
@@ -4611,8 +4631,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 702,
-      "endLine": 707
+      "line": 727,
+      "endLine": 732
     },
     {
       "id": "ts:frontend/src/api/types.ts:ErrorMessage",
@@ -4621,8 +4641,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 709,
-      "endLine": 716
+      "line": 734,
+      "endLine": 741
     },
     {
       "id": "ts:frontend/src/api/types.ts:ClosedMessage",
@@ -4631,8 +4651,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 718,
-      "endLine": 720
+      "line": 743,
+      "endLine": 745
     },
     {
       "id": "ts:frontend/src/api/types.ts:ServerStreamMessage",
@@ -4641,8 +4661,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "type",
       "path": "frontend/src/api/types.ts",
-      "line": 722,
-      "endLine": 732
+      "line": 747,
+      "endLine": 757
     },
     {
       "id": "ts:frontend/src/api/types.ts:ApiErrorEnvelope",
@@ -4651,8 +4671,8 @@
       "module": "ts:frontend/src/api/types.ts",
       "kind": "interface",
       "path": "frontend/src/api/types.ts",
-      "line": 734,
-      "endLine": 742
+      "line": 759,
+      "endLine": 767
     },
     {
       "id": "ts:frontend/src/components/ErrorBoundary.tsx:ErrorBoundaryState",
@@ -5941,8 +5961,8 @@
       "module": "ts:frontend/src/features/cloud/CloudTickets.tsx",
       "kind": "const",
       "path": "frontend/src/features/cloud/CloudTickets.tsx",
-      "line": 8,
-      "endLine": 13
+      "line": 13,
+      "endLine": 18
     },
     {
       "id": "ts:frontend/src/features/cloud/CloudTickets.tsx:CATEGORY_LABELS",
@@ -5951,8 +5971,8 @@
       "module": "ts:frontend/src/features/cloud/CloudTickets.tsx",
       "kind": "const",
       "path": "frontend/src/features/cloud/CloudTickets.tsx",
-      "line": 15,
-      "endLine": 20
+      "line": 20,
+      "endLine": 25
     },
     {
       "id": "ts:frontend/src/features/cloud/CloudTickets.tsx:RESOLUTION_LABELS",
@@ -5961,8 +5981,8 @@
       "module": "ts:frontend/src/features/cloud/CloudTickets.tsx",
       "kind": "const",
       "path": "frontend/src/features/cloud/CloudTickets.tsx",
-      "line": 22,
-      "endLine": 27
+      "line": 27,
+      "endLine": 32
     },
     {
       "id": "ts:frontend/src/features/cloud/CloudTickets.tsx:statusLabel",
@@ -5971,8 +5991,8 @@
       "module": "ts:frontend/src/features/cloud/CloudTickets.tsx",
       "kind": "function",
       "path": "frontend/src/features/cloud/CloudTickets.tsx",
-      "line": 29,
-      "endLine": 31
+      "line": 34,
+      "endLine": 36
     },
     {
       "id": "ts:frontend/src/features/cloud/CloudTickets.tsx:formatTicketTime",
@@ -5981,8 +6001,18 @@
       "module": "ts:frontend/src/features/cloud/CloudTickets.tsx",
       "kind": "function",
       "path": "frontend/src/features/cloud/CloudTickets.tsx",
-      "line": 33,
-      "endLine": 37
+      "line": 38,
+      "endLine": 42
+    },
+    {
+      "id": "ts:frontend/src/features/cloud/CloudTickets.tsx:formatBytes",
+      "name": "formatBytes",
+      "qualified": "formatBytes",
+      "module": "ts:frontend/src/features/cloud/CloudTickets.tsx",
+      "kind": "function",
+      "path": "frontend/src/features/cloud/CloudTickets.tsx",
+      "line": 44,
+      "endLine": 47
     },
     {
       "id": "ts:frontend/src/features/cloud/CloudTickets.tsx:inputClass",
@@ -5991,8 +6021,8 @@
       "module": "ts:frontend/src/features/cloud/CloudTickets.tsx",
       "kind": "const",
       "path": "frontend/src/features/cloud/CloudTickets.tsx",
-      "line": 39,
-      "endLine": 40
+      "line": 49,
+      "endLine": 50
     },
     {
       "id": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTicketsProps",
@@ -6001,8 +6031,8 @@
       "module": "ts:frontend/src/features/cloud/CloudTickets.tsx",
       "kind": "interface",
       "path": "frontend/src/features/cloud/CloudTickets.tsx",
-      "line": 42,
-      "endLine": 46
+      "line": 52,
+      "endLine": 56
     },
     {
       "id": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
@@ -6011,8 +6041,8 @@
       "module": "ts:frontend/src/features/cloud/CloudTickets.tsx",
       "kind": "function",
       "path": "frontend/src/features/cloud/CloudTickets.tsx",
-      "line": 53,
-      "endLine": 359
+      "line": 63,
+      "endLine": 600
     },
     {
       "id": "ts:frontend/src/features/cloud/MessageCost.tsx:MessageCost",
@@ -23931,8 +23961,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "class",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 42,
-      "endLine": 58
+      "line": 43,
+      "endLine": 59
     },
     {
       "id": "py:bookfriend.local.cloud:CloudModel.as_dict",
@@ -23941,8 +23971,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 50,
-      "endLine": 58
+      "line": 51,
+      "endLine": 59
     },
     {
       "id": "py:bookfriend.local.cloud:_models_fingerprint",
@@ -23951,8 +23981,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "function",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 61,
-      "endLine": 72
+      "line": 62,
+      "endLine": 73
     },
     {
       "id": "py:bookfriend.local.cloud:_positive_int",
@@ -23961,8 +23991,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "function",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 75,
-      "endLine": 76
+      "line": 76,
+      "endLine": 77
     },
     {
       "id": "py:bookfriend.local.cloud:_normalize_account",
@@ -23971,8 +24001,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "function",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 79,
-      "endLine": 89
+      "line": 80,
+      "endLine": 90
     },
     {
       "id": "py:bookfriend.local.cloud:_parse_models",
@@ -23981,8 +24011,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "function",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 92,
-      "endLine": 136
+      "line": 93,
+      "endLine": 137
     },
     {
       "id": "py:bookfriend.local.cloud:_normalize_usage",
@@ -23991,8 +24021,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "function",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 139,
-      "endLine": 162
+      "line": 140,
+      "endLine": 163
     },
     {
       "id": "py:bookfriend.local.cloud:_normalize_notices",
@@ -24001,8 +24031,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "function",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 165,
-      "endLine": 194
+      "line": 166,
+      "endLine": 195
     },
     {
       "id": "py:bookfriend.local.cloud:_normalize_products",
@@ -24011,8 +24041,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "function",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 197,
-      "endLine": 224
+      "line": 198,
+      "endLine": 225
     },
     {
       "id": "py:bookfriend.local.cloud:_normalize_sessions",
@@ -24021,8 +24051,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "function",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 227,
-      "endLine": 253
+      "line": 228,
+      "endLine": 254
     },
     {
       "id": "py:bookfriend.local.cloud:_normalize_order",
@@ -24031,8 +24061,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "function",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 256,
-      "endLine": 272
+      "line": 257,
+      "endLine": 273
     },
     {
       "id": "py:bookfriend.local.cloud:_atomic_write_json",
@@ -24041,8 +24071,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "function",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 275,
-      "endLine": 294
+      "line": 276,
+      "endLine": 295
     },
     {
       "id": "py:bookfriend.local.cloud:CloudAuthStore",
@@ -24051,8 +24081,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "class",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 297,
-      "endLine": 345
+      "line": 298,
+      "endLine": 346
     },
     {
       "id": "py:bookfriend.local.cloud:CloudAuthStore.__init__",
@@ -24061,8 +24091,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 300,
-      "endLine": 303
+      "line": 301,
+      "endLine": 304
     },
     {
       "id": "py:bookfriend.local.cloud:CloudAuthStore.load",
@@ -24071,8 +24101,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 305,
-      "endLine": 325
+      "line": 306,
+      "endLine": 326
     },
     {
       "id": "py:bookfriend.local.cloud:CloudAuthStore.save",
@@ -24081,8 +24111,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 327,
-      "endLine": 335
+      "line": 328,
+      "endLine": 336
     },
     {
       "id": "py:bookfriend.local.cloud:CloudAuthStore.clear",
@@ -24091,8 +24121,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 337,
-      "endLine": 345
+      "line": 338,
+      "endLine": 346
     },
     {
       "id": "py:bookfriend.local.cloud:_HttpFailure",
@@ -24101,8 +24131,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "class",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 348,
-      "endLine": 358
+      "line": 349,
+      "endLine": 359
     },
     {
       "id": "py:bookfriend.local.cloud:_HttpFailure.__init__",
@@ -24111,8 +24141,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 349,
-      "endLine": 358
+      "line": 350,
+      "endLine": 359
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient",
@@ -24121,8 +24151,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "class",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 361,
-      "endLine": 800
+      "line": 362,
+      "endLine": 968
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.__init__",
@@ -24131,8 +24161,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 364,
-      "endLine": 366
+      "line": 365,
+      "endLine": 367
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient._request",
@@ -24141,8 +24171,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 368,
-      "endLine": 443
+      "line": 369,
+      "endLine": 444
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.device_start",
@@ -24151,8 +24181,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 445,
-      "endLine": 461
+      "line": 446,
+      "endLine": 462
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.device_token",
@@ -24161,8 +24191,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 463,
-      "endLine": 506
+      "line": 464,
+      "endLine": 507
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.refresh",
@@ -24171,8 +24201,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 508,
-      "endLine": 529
+      "line": 509,
+      "endLine": 530
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.logout",
@@ -24181,8 +24211,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 531,
-      "endLine": 542
+      "line": 532,
+      "endLine": 543
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient._authorized_get",
@@ -24191,8 +24221,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 544,
-      "endLine": 547
+      "line": 545,
+      "endLine": 548
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient._authorized_send",
@@ -24201,8 +24231,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 549,
-      "endLine": 578
+      "line": 550,
+      "endLine": 579
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.models",
@@ -24211,8 +24241,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 580,
-      "endLine": 581
+      "line": 581,
+      "endLine": 582
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.me",
@@ -24221,8 +24251,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 583,
-      "endLine": 584
+      "line": 584,
+      "endLine": 585
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.wallet",
@@ -24231,8 +24261,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 586,
-      "endLine": 587
+      "line": 587,
+      "endLine": 588
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.subscription",
@@ -24241,8 +24271,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 589,
-      "endLine": 590
+      "line": 590,
+      "endLine": 591
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.usage_requests",
@@ -24251,8 +24281,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 592,
-      "endLine": 595
+      "line": 593,
+      "endLine": 596
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.usage_request",
@@ -24261,8 +24291,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 597,
-      "endLine": 600
+      "line": 598,
+      "endLine": 601
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.notifications",
@@ -24271,8 +24301,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 602,
-      "endLine": 605
+      "line": 603,
+      "endLine": 606
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.mark_notification_read",
@@ -24281,8 +24311,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 607,
-      "endLine": 611
+      "line": 608,
+      "endLine": 612
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.mark_all_notifications_read",
@@ -24291,8 +24321,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 613,
-      "endLine": 616
+      "line": 614,
+      "endLine": 617
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.products",
@@ -24301,8 +24331,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 618,
-      "endLine": 619
+      "line": 619,
+      "endLine": 620
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.create_order",
@@ -24311,8 +24341,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 621,
-      "endLine": 630
+      "line": 622,
+      "endLine": 631
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.order",
@@ -24321,8 +24351,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 632,
-      "endLine": 635
+      "line": 633,
+      "endLine": 636
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.change_password",
@@ -24331,8 +24361,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 637,
-      "endLine": 673
+      "line": 638,
+      "endLine": 674
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.sessions",
@@ -24341,8 +24371,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 675,
-      "endLine": 676
+      "line": 676,
+      "endLine": 677
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.revoke_session",
@@ -24351,8 +24381,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 678,
-      "endLine": 681
+      "line": 679,
+      "endLine": 682
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.renew_subscription",
@@ -24361,8 +24391,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 684,
-      "endLine": 707
+      "line": 685,
+      "endLine": 708
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.change_plan",
@@ -24371,8 +24401,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 709,
-      "endLine": 735
+      "line": 710,
+      "endLine": 736
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.cancel_plan_change",
@@ -24381,8 +24411,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 737,
-      "endLine": 760
+      "line": 738,
+      "endLine": 761
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.tickets",
@@ -24391,8 +24421,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 763,
-      "endLine": 764
+      "line": 764,
+      "endLine": 765
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.ticket",
@@ -24401,8 +24431,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 766,
-      "endLine": 769
+      "line": 767,
+      "endLine": 770
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient._ticket_mutation",
@@ -24411,8 +24441,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 771,
-      "endLine": 792
+      "line": 772,
+      "endLine": 793
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.create_ticket",
@@ -24421,8 +24451,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 794,
-      "endLine": 795
+      "line": 795,
+      "endLine": 796
     },
     {
       "id": "py:bookfriend.local.cloud:CloudClient.reply_ticket",
@@ -24431,8 +24461,68 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 797,
-      "endLine": 800
+      "line": 798,
+      "endLine": 801
+    },
+    {
+      "id": "py:bookfriend.local.cloud:CloudClient.rate_ticket",
+      "name": "rate_ticket",
+      "qualified": "CloudClient.rate_ticket",
+      "module": "py:bookfriend.local.cloud",
+      "kind": "method",
+      "path": "src/bookfriend/local/cloud.py",
+      "line": 803,
+      "endLine": 808
+    },
+    {
+      "id": "py:bookfriend.local.cloud:CloudClient.kb_search",
+      "name": "kb_search",
+      "qualified": "CloudClient.kb_search",
+      "module": "py:bookfriend.local.cloud",
+      "kind": "method",
+      "path": "src/bookfriend/local/cloud.py",
+      "line": 810,
+      "endLine": 813
+    },
+    {
+      "id": "py:bookfriend.local.cloud:CloudClient.kb_feedback",
+      "name": "kb_feedback",
+      "qualified": "CloudClient.kb_feedback",
+      "module": "py:bookfriend.local.cloud",
+      "kind": "method",
+      "path": "src/bookfriend/local/cloud.py",
+      "line": 815,
+      "endLine": 820
+    },
+    {
+      "id": "py:bookfriend.local.cloud:CloudClient._raw_http",
+      "name": "_raw_http",
+      "qualified": "CloudClient._raw_http",
+      "module": "py:bookfriend.local.cloud",
+      "kind": "method",
+      "path": "src/bookfriend/local/cloud.py",
+      "line": 822,
+      "endLine": 891
+    },
+    {
+      "id": "py:bookfriend.local.cloud:CloudClient.upload_ticket_attachment",
+      "name": "upload_ticket_attachment",
+      "qualified": "CloudClient.upload_ticket_attachment",
+      "module": "py:bookfriend.local.cloud",
+      "kind": "method",
+      "path": "src/bookfriend/local/cloud.py",
+      "line": 893,
+      "endLine": 943
+    },
+    {
+      "id": "py:bookfriend.local.cloud:CloudClient.ticket_attachment",
+      "name": "ticket_attachment",
+      "qualified": "CloudClient.ticket_attachment",
+      "module": "py:bookfriend.local.cloud",
+      "kind": "method",
+      "path": "src/bookfriend/local/cloud.py",
+      "line": 945,
+      "endLine": 968
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService",
@@ -24441,8 +24531,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "class",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 803,
-      "endLine": 1837
+      "line": 971,
+      "endLine": 2096
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.__init__",
@@ -24451,8 +24541,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 806,
-      "endLine": 852
+      "line": 974,
+      "endLine": 1020
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.configured",
@@ -24461,8 +24551,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 857,
-      "endLine": 858
+      "line": 1025,
+      "endLine": 1026
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.connected",
@@ -24471,8 +24561,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 861,
-      "endLine": 863
+      "line": 1029,
+      "endLine": 1031
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.mode",
@@ -24481,8 +24571,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 865,
-      "endLine": 870
+      "line": 1033,
+      "endLine": 1038
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._auth_payload_valid",
@@ -24491,8 +24581,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 872,
-      "endLine": 882
+      "line": 1040,
+      "endLine": 1050
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._auth_valid_locked",
@@ -24501,8 +24591,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 884,
-      "endLine": 885
+      "line": 1052,
+      "endLine": 1053
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._require_configured",
@@ -24511,8 +24601,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 887,
-      "endLine": 892
+      "line": 1055,
+      "endLine": 1060
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.set_on_change",
@@ -24521,8 +24611,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 894,
-      "endLine": 895
+      "line": 1062,
+      "endLine": 1063
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._fire_change",
@@ -24531,8 +24621,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 897,
-      "endLine": 904
+      "line": 1065,
+      "endLine": 1072
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._load_models_cache",
@@ -24541,8 +24631,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 908,
-      "endLine": 954
+      "line": 1076,
+      "endLine": 1122
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._save_models_cache",
@@ -24551,8 +24641,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 956,
-      "endLine": 964
+      "line": 1124,
+      "endLine": 1132
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._clear_models_cache",
@@ -24561,8 +24651,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 966,
-      "endLine": 970
+      "line": 1134,
+      "endLine": 1138
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.chat_models",
@@ -24571,8 +24661,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 974,
-      "endLine": 978
+      "line": 1142,
+      "endLine": 1146
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.status",
@@ -24581,8 +24671,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 982,
-      "endLine": 984
+      "line": 1150,
+      "endLine": 1152
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._status_locked",
@@ -24591,8 +24681,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 986,
-      "endLine": 1035
+      "line": 1154,
+      "endLine": 1203
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._record_error",
@@ -24601,8 +24691,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1037,
-      "endLine": 1039
+      "line": 1205,
+      "endLine": 1207
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._refresh_margin",
@@ -24611,8 +24701,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1043,
-      "endLine": 1048
+      "line": 1211,
+      "endLine": 1216
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._needs_refresh",
@@ -24621,8 +24711,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1050,
-      "endLine": 1054
+      "line": 1218,
+      "endLine": 1222
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.ensure_access_token",
@@ -24631,8 +24721,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1056,
-      "endLine": 1083
+      "line": 1224,
+      "endLine": 1251
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._refresh_tokens_locked",
@@ -24641,8 +24731,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1085,
-      "endLine": 1106
+      "line": 1253,
+      "endLine": 1274
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._apply_tokens",
@@ -24651,8 +24741,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1108,
-      "endLine": 1154
+      "line": 1276,
+      "endLine": 1322
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._drop_credentials",
@@ -24661,8 +24751,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1156,
-      "endLine": 1173
+      "line": 1324,
+      "endLine": 1341
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._authorized",
@@ -24671,8 +24761,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1175,
-      "endLine": 1190
+      "line": 1343,
+      "endLine": 1358
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.start_device_login",
@@ -24681,8 +24771,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1194,
-      "endLine": 1256
+      "line": 1362,
+      "endLine": 1424
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._login_loop",
@@ -24691,8 +24781,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1258,
-      "endLine": 1301
+      "line": 1426,
+      "endLine": 1469
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.poll_login_once",
@@ -24701,8 +24791,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1303,
-      "endLine": 1320
+      "line": 1471,
+      "endLine": 1488
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._poll_device_once",
@@ -24711,8 +24801,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1322,
-      "endLine": 1341
+      "line": 1490,
+      "endLine": 1509
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._expire_login",
@@ -24721,8 +24811,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1343,
-      "endLine": 1350
+      "line": 1511,
+      "endLine": 1518
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._complete_device_login",
@@ -24731,8 +24821,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1352,
-      "endLine": 1388
+      "line": 1520,
+      "endLine": 1556
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.save_service_token",
@@ -24741,8 +24831,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1392,
-      "endLine": 1428
+      "line": 1560,
+      "endLine": 1596
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.refresh",
@@ -24751,8 +24841,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1432,
-      "endLine": 1520
+      "line": 1600,
+      "endLine": 1688
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
@@ -24761,8 +24851,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1524,
-      "endLine": 1539
+      "line": 1692,
+      "endLine": 1707
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService._refresh_notices",
@@ -24771,8 +24861,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1541,
-      "endLine": 1557
+      "line": 1709,
+      "endLine": 1725
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.mark_notice_read",
@@ -24781,8 +24871,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1559,
-      "endLine": 1569
+      "line": 1727,
+      "endLine": 1737
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.mark_all_notices_read",
@@ -24791,8 +24881,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1571,
-      "endLine": 1575
+      "line": 1739,
+      "endLine": 1743
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.create_order",
@@ -24801,8 +24891,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1577,
-      "endLine": 1593
+      "line": 1745,
+      "endLine": 1761
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.order_status",
@@ -24811,8 +24901,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1595,
-      "endLine": 1609
+      "line": 1763,
+      "endLine": 1777
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.usage_detail",
@@ -24821,8 +24911,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1611,
-      "endLine": 1623
+      "line": 1779,
+      "endLine": 1791
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.change_password",
@@ -24831,8 +24921,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1625,
-      "endLine": 1678
+      "line": 1793,
+      "endLine": 1846
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.list_sessions",
@@ -24841,8 +24931,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1680,
-      "endLine": 1686
+      "line": 1848,
+      "endLine": 1854
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.revoke_session",
@@ -24851,8 +24941,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1688,
-      "endLine": 1696
+      "line": 1856,
+      "endLine": 1864
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.renew_subscription",
@@ -24861,8 +24951,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1699,
-      "endLine": 1707
+      "line": 1867,
+      "endLine": 1875
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.change_plan",
@@ -24871,8 +24961,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1709,
-      "endLine": 1717
+      "line": 1877,
+      "endLine": 1885
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.cancel_plan_change",
@@ -24881,8 +24971,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1719,
-      "endLine": 1722
+      "line": 1887,
+      "endLine": 1890
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.tickets",
@@ -24891,8 +24981,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1724,
-      "endLine": 1731
+      "line": 1892,
+      "endLine": 1899
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.ticket_detail",
@@ -24901,8 +24991,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1733,
-      "endLine": 1739
+      "line": 1901,
+      "endLine": 1907
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.create_ticket",
@@ -24911,8 +25001,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1741,
-      "endLine": 1771
+      "line": 1909,
+      "endLine": 1939
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.reply_ticket",
@@ -24921,8 +25011,58 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1773,
-      "endLine": 1783
+      "line": 1941,
+      "endLine": 1951
+    },
+    {
+      "id": "py:bookfriend.local.cloud:CloudService.rate_ticket",
+      "name": "rate_ticket",
+      "qualified": "CloudService.rate_ticket",
+      "module": "py:bookfriend.local.cloud",
+      "kind": "method",
+      "path": "src/bookfriend/local/cloud.py",
+      "line": 1953,
+      "endLine": 1970
+    },
+    {
+      "id": "py:bookfriend.local.cloud:CloudService.kb_search",
+      "name": "kb_search",
+      "qualified": "CloudService.kb_search",
+      "module": "py:bookfriend.local.cloud",
+      "kind": "method",
+      "path": "src/bookfriend/local/cloud.py",
+      "line": 1972,
+      "endLine": 1984
+    },
+    {
+      "id": "py:bookfriend.local.cloud:CloudService.kb_feedback",
+      "name": "kb_feedback",
+      "qualified": "CloudService.kb_feedback",
+      "module": "py:bookfriend.local.cloud",
+      "kind": "method",
+      "path": "src/bookfriend/local/cloud.py",
+      "line": 1986,
+      "endLine": 1999
+    },
+    {
+      "id": "py:bookfriend.local.cloud:CloudService.upload_ticket_attachment",
+      "name": "upload_ticket_attachment",
+      "qualified": "CloudService.upload_ticket_attachment",
+      "module": "py:bookfriend.local.cloud",
+      "kind": "method",
+      "path": "src/bookfriend/local/cloud.py",
+      "line": 2001,
+      "endLine": 2027
+    },
+    {
+      "id": "py:bookfriend.local.cloud:CloudService.ticket_attachment",
+      "name": "ticket_attachment",
+      "qualified": "CloudService.ticket_attachment",
+      "module": "py:bookfriend.local.cloud",
+      "kind": "method",
+      "path": "src/bookfriend/local/cloud.py",
+      "line": 2029,
+      "endLine": 2042
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.disconnect",
@@ -24931,8 +25071,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1785,
-      "endLine": 1814
+      "line": 2044,
+      "endLine": 2073
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.start_background_refresh",
@@ -24941,8 +25081,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1818,
-      "endLine": 1830
+      "line": 2077,
+      "endLine": 2089
     },
     {
       "id": "py:bookfriend.local.cloud:CloudService.close",
@@ -24951,8 +25091,8 @@
       "module": "py:bookfriend.local.cloud",
       "kind": "method",
       "path": "src/bookfriend/local/cloud.py",
-      "line": 1832,
-      "endLine": 1837
+      "line": 2091,
+      "endLine": 2096
     },
     {
       "id": "py:bookfriend.local.config:_dotenv_value",
@@ -27285,14 +27425,34 @@
       "endLine": 115
     },
     {
+      "id": "py:bookfriend.local.server:CloudSatisfactionRequest",
+      "name": "CloudSatisfactionRequest",
+      "qualified": "CloudSatisfactionRequest",
+      "module": "py:bookfriend.local.server",
+      "kind": "class",
+      "path": "src/bookfriend/local/server.py",
+      "line": 118,
+      "endLine": 120
+    },
+    {
+      "id": "py:bookfriend.local.server:CloudKbFeedbackRequest",
+      "name": "CloudKbFeedbackRequest",
+      "qualified": "CloudKbFeedbackRequest",
+      "module": "py:bookfriend.local.server",
+      "kind": "class",
+      "path": "src/bookfriend/local/server.py",
+      "line": 123,
+      "endLine": 124
+    },
+    {
       "id": "py:bookfriend.local.server:_sse",
       "name": "_sse",
       "qualified": "_sse",
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 118,
-      "endLine": 122
+      "line": 127,
+      "endLine": 131
     },
     {
       "id": "py:bookfriend.local.server:_json_error",
@@ -27301,8 +27461,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 125,
-      "endLine": 129
+      "line": 134,
+      "endLine": 138
     },
     {
       "id": "py:bookfriend.local.server:_json_values_differ",
@@ -27311,8 +27471,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 132,
-      "endLine": 148
+      "line": 141,
+      "endLine": 157
     },
     {
       "id": "py:bookfriend.local.server:request_shutdown",
@@ -27321,8 +27481,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 151,
-      "endLine": 161
+      "line": 160,
+      "endLine": 170
     },
     {
       "id": "py:bookfriend.local.server:LocalServer",
@@ -27331,8 +27491,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "class",
       "path": "src/bookfriend/local/server.py",
-      "line": 164,
-      "endLine": 170
+      "line": 173,
+      "endLine": 179
     },
     {
       "id": "py:bookfriend.local.server:LocalServer.shutdown",
@@ -27341,8 +27501,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "method",
       "path": "src/bookfriend/local/server.py",
-      "line": 165,
-      "endLine": 170
+      "line": 174,
+      "endLine": 179
     },
     {
       "id": "py:bookfriend.local.server:_install_shutdown_signals",
@@ -27351,8 +27511,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 173,
-      "endLine": 206
+      "line": 182,
+      "endLine": 215
     },
     {
       "id": "py:bookfriend.local.server:_header",
@@ -27361,8 +27521,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 209,
-      "endLine": 217
+      "line": 218,
+      "endLine": 226
     },
     {
       "id": "py:bookfriend.local.server:_hostname",
@@ -27371,8 +27531,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 220,
-      "endLine": 231
+      "line": 229,
+      "endLine": 240
     },
     {
       "id": "py:bookfriend.local.server:_port",
@@ -27381,8 +27541,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 234,
-      "endLine": 246
+      "line": 243,
+      "endLine": 255
     },
     {
       "id": "py:bookfriend.local.server:_valid_host_header",
@@ -27391,8 +27551,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 249,
-      "endLine": 275
+      "line": 258,
+      "endLine": 284
     },
     {
       "id": "py:bookfriend.local.server:_is_cross_site_document_navigation",
@@ -27401,8 +27561,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 278,
-      "endLine": 287
+      "line": 287,
+      "endLine": 296
     },
     {
       "id": "py:bookfriend.local.server:_SecurityMiddleware",
@@ -27411,8 +27571,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "class",
       "path": "src/bookfriend/local/server.py",
-      "line": 290,
-      "endLine": 427
+      "line": 299,
+      "endLine": 436
     },
     {
       "id": "py:bookfriend.local.server:_SecurityMiddleware.__init__",
@@ -27421,8 +27581,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "method",
       "path": "src/bookfriend/local/server.py",
-      "line": 291,
-      "endLine": 301
+      "line": 300,
+      "endLine": 310
     },
     {
       "id": "py:bookfriend.local.server:_SecurityMiddleware._reject",
@@ -27431,8 +27591,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "method",
       "path": "src/bookfriend/local/server.py",
-      "line": 303,
-      "endLine": 324
+      "line": 312,
+      "endLine": 333
     },
     {
       "id": "py:bookfriend.local.server:_SecurityMiddleware.__call__",
@@ -27441,8 +27601,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "method",
       "path": "src/bookfriend/local/server.py",
-      "line": 326,
-      "endLine": 427
+      "line": 335,
+      "endLine": 436
     },
     {
       "id": "py:bookfriend.local.server:_route_keys",
@@ -27451,8 +27611,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 430,
-      "endLine": 442
+      "line": 439,
+      "endLine": 451
     },
     {
       "id": "py:bookfriend.local.server:_prepare_features",
@@ -27461,8 +27621,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 445,
-      "endLine": 539
+      "line": 454,
+      "endLine": 548
     },
     {
       "id": "py:bookfriend.local.server:_path_under_prefix",
@@ -27471,8 +27631,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 542,
-      "endLine": 543
+      "line": 551,
+      "endLine": 552
     },
     {
       "id": "py:bookfriend.local.server:_resolve_runtime",
@@ -27481,8 +27641,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 546,
-      "endLine": 576
+      "line": 555,
+      "endLine": 585
     },
     {
       "id": "py:bookfriend.local.server:_attach_lifecycles",
@@ -27491,8 +27651,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 579,
-      "endLine": 599
+      "line": 588,
+      "endLine": 608
     },
     {
       "id": "py:bookfriend.local.server:_install_exception_handlers",
@@ -27501,8 +27661,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 602,
-      "endLine": 670
+      "line": 611,
+      "endLine": 679
     },
     {
       "id": "py:bookfriend.local.server:_build_health_payload",
@@ -27511,8 +27671,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 673,
-      "endLine": 727
+      "line": 682,
+      "endLine": 736
     },
     {
       "id": "py:bookfriend.local.server:_dormant_cloud_status",
@@ -27521,8 +27681,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 730,
-      "endLine": 755
+      "line": 739,
+      "endLine": 764
     },
     {
       "id": "py:bookfriend.local.server:_cloud_not_configured",
@@ -27531,8 +27691,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 758,
-      "endLine": 762
+      "line": 767,
+      "endLine": 771
     },
     {
       "id": "py:bookfriend.local.server:_register_cloud_routes",
@@ -27541,8 +27701,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 765,
-      "endLine": 966
+      "line": 774,
+      "endLine": 1026
     },
     {
       "id": "py:bookfriend.local.server:_register_meta_routes",
@@ -27551,8 +27711,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 969,
-      "endLine": 979
+      "line": 1029,
+      "endLine": 1039
     },
     {
       "id": "py:bookfriend.local.server:_register_session_routes",
@@ -27561,8 +27721,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 982,
-      "endLine": 1049
+      "line": 1042,
+      "endLine": 1109
     },
     {
       "id": "py:bookfriend.local.server:_register_orchestration_routes",
@@ -27571,8 +27731,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 1052,
-      "endLine": 1079
+      "line": 1112,
+      "endLine": 1139
     },
     {
       "id": "py:bookfriend.local.server:_register_event_routes",
@@ -27581,8 +27741,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 1082,
-      "endLine": 1169
+      "line": 1142,
+      "endLine": 1229
     },
     {
       "id": "py:bookfriend.local.server:_register_static_routes",
@@ -27591,8 +27751,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 1172,
-      "endLine": 1193
+      "line": 1232,
+      "endLine": 1253
     },
     {
       "id": "py:bookfriend.local.server:_include_feature_routers",
@@ -27601,8 +27761,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 1196,
-      "endLine": 1224
+      "line": 1256,
+      "endLine": 1284
     },
     {
       "id": "py:bookfriend.local.server:create_app",
@@ -27611,8 +27771,8 @@
       "module": "py:bookfriend.local.server",
       "kind": "function",
       "path": "src/bookfriend/local/server.py",
-      "line": 1227,
-      "endLine": 1281
+      "line": 1287,
+      "endLine": 1341
     },
     {
       "id": "py:bookfriend.local.session_index:SessionIndexEntry",
@@ -51407,1423 +51567,1645 @@
     {
       "from": "py:bookfriend.local.cloud:CloudAuthStore.clear",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 342,
+      "line": 343,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudAuthStore.save",
       "to": "py:bookfriend.local.cloud:_atomic_write_json",
-      "line": 330,
+      "line": 331,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudAuthStore.save",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 332,
+      "line": 333,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient._authorized_get",
       "to": "py:bookfriend.local.cloud:CloudClient._authorized_send",
-      "line": 547,
+      "line": 548,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient._authorized_send",
       "to": "py:bookfriend.local.cloud:CloudClient._request",
-      "line": 560,
+      "line": 561,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient._authorized_send",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 571,
+      "line": 572,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient._authorized_send",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 575,
+      "line": 576,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudClient._raw_http",
+      "to": "py:bookfriend.local.cloud:_HttpFailure",
+      "line": 877,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudClient._raw_http",
+      "to": "py:bookfriend.local.errors:CloudError",
+      "line": 888,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient._request",
       "to": "py:bookfriend.local.cloud:_HttpFailure",
-      "line": 420,
+      "line": 421,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient._request",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 431,
+      "line": 432,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient._request",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 440,
+      "line": 441,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient._ticket_mutation",
       "to": "py:bookfriend.local.cloud:CloudClient._request",
-      "line": 773,
+      "line": 774,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient._ticket_mutation",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 776,
+      "line": 777,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient._ticket_mutation",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 780,
+      "line": 781,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient._ticket_mutation",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 784,
+      "line": 785,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient._ticket_mutation",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 789,
+      "line": 790,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.cancel_plan_change",
       "to": "py:bookfriend.local.cloud:CloudClient._request",
-      "line": 739,
+      "line": 740,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.cancel_plan_change",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 744,
+      "line": 745,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.cancel_plan_change",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 748,
+      "line": 749,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.cancel_plan_change",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 752,
+      "line": 753,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.cancel_plan_change",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 757,
+      "line": 758,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.change_password",
       "to": "py:bookfriend.local.cloud:CloudClient._request",
-      "line": 641,
+      "line": 642,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.change_password",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 655,
+      "line": 656,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.change_password",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 659,
+      "line": 660,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.change_password",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 664,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.local.cloud:CloudClient.change_password",
-      "to": "py:bookfriend.local.errors:CloudError",
       "line": 665,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.change_password",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 670,
+      "line": 666,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudClient.change_password",
+      "to": "py:bookfriend.local.errors:CloudError",
+      "line": 671,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.change_plan",
       "to": "py:bookfriend.local.cloud:CloudClient._request",
-      "line": 711,
+      "line": 712,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.change_plan",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 719,
+      "line": 720,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.change_plan",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 723,
+      "line": 724,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.change_plan",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 727,
+      "line": 728,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.change_plan",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 732,
+      "line": 733,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.create_order",
       "to": "py:bookfriend.local.cloud:CloudClient._authorized_send",
-      "line": 624,
+      "line": 625,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.create_ticket",
       "to": "py:bookfriend.local.cloud:CloudClient._ticket_mutation",
-      "line": 795,
+      "line": 796,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.device_start",
       "to": "py:bookfriend.local.cloud:CloudClient._request",
-      "line": 447,
+      "line": 448,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.device_start",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 453,
+      "line": 454,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.device_start",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 458,
+      "line": 459,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.device_token",
       "to": "py:bookfriend.local.cloud:CloudClient._request",
-      "line": 465,
+      "line": 466,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.device_token",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 476,
+      "line": 477,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.device_token",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 482,
+      "line": 483,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.device_token",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 489,
+      "line": 490,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.device_token",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 494,
+      "line": 495,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.device_token",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 498,
+      "line": 499,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.device_token",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 503,
+      "line": 504,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudClient.kb_feedback",
+      "to": "py:bookfriend.local.cloud:CloudClient._ticket_mutation",
+      "line": 816,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudClient.kb_search",
+      "to": "py:bookfriend.local.cloud:CloudClient._authorized_get",
+      "line": 811,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.logout",
       "to": "py:bookfriend.local.cloud:CloudClient._request",
-      "line": 533,
+      "line": 534,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.logout",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 539,
+      "line": 540,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.mark_all_notifications_read",
       "to": "py:bookfriend.local.cloud:CloudClient._authorized_send",
-      "line": 614,
+      "line": 615,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.mark_notification_read",
       "to": "py:bookfriend.local.cloud:CloudClient._authorized_send",
-      "line": 608,
+      "line": 609,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.me",
       "to": "py:bookfriend.local.cloud:CloudClient._authorized_get",
-      "line": 584,
+      "line": 585,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.models",
       "to": "py:bookfriend.local.cloud:CloudClient._authorized_get",
-      "line": 581,
+      "line": 582,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.notifications",
       "to": "py:bookfriend.local.cloud:CloudClient._authorized_get",
-      "line": 603,
+      "line": 604,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.order",
       "to": "py:bookfriend.local.cloud:CloudClient._authorized_get",
-      "line": 633,
+      "line": 634,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.products",
       "to": "py:bookfriend.local.cloud:CloudClient._authorized_get",
-      "line": 619,
+      "line": 620,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudClient.rate_ticket",
+      "to": "py:bookfriend.local.cloud:CloudClient._ticket_mutation",
+      "line": 806,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.refresh",
       "to": "py:bookfriend.local.cloud:CloudClient._request",
-      "line": 510,
+      "line": 511,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.refresh",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 517,
+      "line": 518,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.refresh",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 521,
+      "line": 522,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.refresh",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 526,
+      "line": 527,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.renew_subscription",
       "to": "py:bookfriend.local.cloud:CloudClient._request",
-      "line": 686,
+      "line": 687,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.renew_subscription",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 691,
+      "line": 692,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.renew_subscription",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 695,
+      "line": 696,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.renew_subscription",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 699,
+      "line": 700,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.renew_subscription",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 704,
+      "line": 705,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.reply_ticket",
       "to": "py:bookfriend.local.cloud:CloudClient._ticket_mutation",
-      "line": 798,
+      "line": 799,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.revoke_session",
       "to": "py:bookfriend.local.cloud:CloudClient._authorized_send",
-      "line": 679,
+      "line": 680,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.sessions",
       "to": "py:bookfriend.local.cloud:CloudClient._authorized_get",
-      "line": 676,
+      "line": 677,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.subscription",
       "to": "py:bookfriend.local.cloud:CloudClient._authorized_get",
-      "line": 590,
+      "line": 591,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.ticket",
       "to": "py:bookfriend.local.cloud:CloudClient._authorized_get",
-      "line": 767,
+      "line": 768,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudClient.ticket_attachment",
+      "to": "py:bookfriend.local.cloud:CloudClient._raw_http",
+      "line": 949,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudClient.ticket_attachment",
+      "to": "py:bookfriend.local.errors:LocalValidationError",
+      "line": 957,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudClient.ticket_attachment",
+      "to": "py:bookfriend.local.errors:CloudError",
+      "line": 959,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudClient.ticket_attachment",
+      "to": "py:bookfriend.local.errors:CloudError",
+      "line": 963,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.tickets",
       "to": "py:bookfriend.local.cloud:CloudClient._authorized_get",
-      "line": 764,
+      "line": 765,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudClient.upload_ticket_attachment",
+      "to": "py:bookfriend.local.cloud:CloudClient._raw_http",
+      "line": 912,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudClient.upload_ticket_attachment",
+      "to": "py:bookfriend.local.errors:LocalValidationError",
+      "line": 924,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudClient.upload_ticket_attachment",
+      "to": "py:bookfriend.local.errors:CloudError",
+      "line": 928,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudClient.upload_ticket_attachment",
+      "to": "py:bookfriend.local.errors:CloudError",
+      "line": 932,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudClient.upload_ticket_attachment",
+      "to": "py:bookfriend.local.errors:CloudError",
+      "line": 941,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.usage_request",
       "to": "py:bookfriend.local.cloud:CloudClient._authorized_get",
-      "line": 598,
+      "line": 599,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.usage_requests",
       "to": "py:bookfriend.local.cloud:CloudClient._authorized_get",
-      "line": 593,
+      "line": 594,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudClient.wallet",
       "to": "py:bookfriend.local.cloud:CloudClient._authorized_get",
-      "line": 587,
+      "line": 588,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.__init__",
       "to": "py:bookfriend.local.cloud:CloudClient",
-      "line": 820,
+      "line": 988,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.__init__",
       "to": "py:bookfriend.local.cloud:CloudAuthStore",
-      "line": 821,
+      "line": 989,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.__init__",
       "to": "py:bookfriend.local.cloud:CloudAuthStore.load",
-      "line": 843,
+      "line": 1011,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.__init__",
       "to": "py:bookfriend.local.cloud:CloudService._auth_payload_valid",
-      "line": 846,
+      "line": 1014,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.__init__",
       "to": "py:bookfriend.local.cloud:CloudService._load_models_cache",
-      "line": 848,
+      "line": 1016,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._apply_tokens",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1123,
+      "line": 1291,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._apply_tokens",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1132,
+      "line": 1300,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._apply_tokens",
       "to": "py:bookfriend.local.cloud:_normalize_account",
-      "line": 1136,
+      "line": 1304,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._apply_tokens",
       "to": "py:bookfriend.local.cloud:CloudAuthStore.save",
-      "line": 1151,
+      "line": 1319,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._auth_valid_locked",
       "to": "py:bookfriend.local.cloud:CloudService._auth_payload_valid",
-      "line": 885,
+      "line": 1053,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._authorized",
       "to": "py:bookfriend.local.cloud:CloudService.ensure_access_token",
-      "line": 1176,
+      "line": 1344,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._authorized",
       "to": "py:bookfriend.local.cloud:CloudService._refresh_tokens_locked",
-      "line": 1189,
+      "line": 1357,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._complete_device_login",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1365,
+      "line": 1533,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._complete_device_login",
       "to": "py:bookfriend.local.cloud:_normalize_account",
-      "line": 1375,
+      "line": 1543,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._complete_device_login",
       "to": "py:bookfriend.local.cloud:CloudAuthStore.save",
-      "line": 1377,
+      "line": 1545,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._complete_device_login",
       "to": "py:bookfriend.local.cloud:CloudService.refresh",
-      "line": 1383,
+      "line": 1551,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._complete_device_login",
       "to": "py:bookfriend.local.cloud:CloudService._fire_change",
-      "line": 1388,
+      "line": 1556,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._drop_credentials",
       "to": "py:bookfriend.local.cloud:CloudAuthStore.clear",
-      "line": 1170,
+      "line": 1338,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._drop_credentials",
       "to": "py:bookfriend.local.cloud:CloudService._clear_models_cache",
-      "line": 1173,
+      "line": 1341,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._load_models_cache",
       "to": "py:bookfriend.local.cloud:_positive_int",
-      "line": 934,
+      "line": 1102,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._load_models_cache",
       "to": "py:bookfriend.local.cloud:_positive_int",
-      "line": 935,
+      "line": 1103,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._load_models_cache",
       "to": "py:bookfriend.local.cloud:CloudModel",
-      "line": 940,
+      "line": 1108,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._login_loop",
       "to": "py:bookfriend.local.cloud:CloudService._expire_login",
-      "line": 1270,
+      "line": 1438,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._login_loop",
       "to": "py:bookfriend.local.cloud:CloudService._poll_device_once",
-      "line": 1281,
+      "line": 1449,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._login_loop",
       "to": "py:bookfriend.local.cloud:CloudService._expire_login",
-      "line": 1284,
+      "line": 1452,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._needs_refresh",
       "to": "py:bookfriend.local.cloud:CloudService._refresh_margin",
-      "line": 1054,
+      "line": 1222,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._poll_device_once",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1331,
+      "line": 1499,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._poll_device_once",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1336,
+      "line": 1504,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._poll_device_once",
       "to": "py:bookfriend.local.cloud:CloudService._complete_device_login",
-      "line": 1341,
+      "line": 1509,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._refresh_notices",
       "to": "py:bookfriend.local.cloud:_normalize_notices",
-      "line": 1543,
+      "line": 1711,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._refresh_notices",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1544,
+      "line": 1712,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._refresh_tokens_locked",
       "to": "py:bookfriend.local.cloud:CloudService._auth_valid_locked",
-      "line": 1089,
+      "line": 1257,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._refresh_tokens_locked",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1094,
+      "line": 1262,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._refresh_tokens_locked",
       "to": "py:bookfriend.local.cloud:CloudService._drop_credentials",
-      "line": 1103,
+      "line": 1271,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._refresh_tokens_locked",
       "to": "py:bookfriend.local.cloud:CloudService._fire_change",
-      "line": 1104,
+      "line": 1272,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._refresh_tokens_locked",
       "to": "py:bookfriend.local.cloud:CloudService._apply_tokens",
-      "line": 1106,
+      "line": 1274,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._require_configured",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 889,
+      "line": 1057,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
       "to": "py:bookfriend.local.cloud:CloudService._require_configured",
-      "line": 1525,
+      "line": 1693,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
       "to": "py:bookfriend.local.cloud:CloudService._auth_valid_locked",
-      "line": 1528,
+      "line": 1696,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1529,
+      "line": 1697,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1535,
+      "line": 1703,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._save_models_cache",
       "to": "py:bookfriend.local.cloud:_atomic_write_json",
-      "line": 962,
+      "line": 1130,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService._status_locked",
       "to": "py:bookfriend.local.cloud:CloudService._auth_valid_locked",
-      "line": 987,
+      "line": 1155,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.cancel_plan_change",
       "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
-      "line": 1720,
+      "line": 1888,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.cancel_plan_change",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1721,
+      "line": 1889,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.cancel_plan_change",
       "to": "py:bookfriend.local.cloud:CloudService.refresh",
-      "line": 1722,
+      "line": 1890,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.change_password",
       "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
-      "line": 1628,
+      "line": 1796,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.change_password",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 1632,
+      "line": 1800,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.change_password",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 1636,
+      "line": 1804,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.change_password",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1637,
+      "line": 1805,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.change_password",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1654,
+      "line": 1822,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.change_password",
       "to": "py:bookfriend.local.cloud:CloudService._auth_valid_locked",
-      "line": 1659,
+      "line": 1827,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.change_password",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1660,
+      "line": 1828,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.change_password",
       "to": "py:bookfriend.local.cloud:CloudAuthStore.save",
-      "line": 1675,
+      "line": 1843,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.change_password",
       "to": "py:bookfriend.local.cloud:CloudService.status",
-      "line": 1678,
+      "line": 1846,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.change_plan",
       "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
-      "line": 1710,
+      "line": 1878,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.change_plan",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 1713,
+      "line": 1881,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.change_plan",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1714,
+      "line": 1882,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.change_plan",
       "to": "py:bookfriend.local.cloud:CloudService.refresh",
-      "line": 1717,
+      "line": 1885,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.chat_models",
       "to": "py:bookfriend.local.cloud:CloudService._auth_valid_locked",
-      "line": 976,
+      "line": 1144,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.connected",
       "to": "py:bookfriend.local.cloud:CloudService._auth_valid_locked",
-      "line": 863,
+      "line": 1031,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.create_order",
       "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
-      "line": 1578,
+      "line": 1746,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.create_order",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 1581,
+      "line": 1749,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.create_order",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1583,
+      "line": 1751,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.create_order",
       "to": "py:bookfriend.local.cloud:_normalize_order",
-      "line": 1588,
+      "line": 1756,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.create_order",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1590,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.local.cloud:CloudService.create_ticket",
-      "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
-      "line": 1749,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.local.cloud:CloudService.create_ticket",
-      "to": "py:bookfriend.local.errors:LocalValidationError",
       "line": 1758,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.create_ticket",
-      "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 1762,
+      "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
+      "line": 1917,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.create_ticket",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 1767,
+      "line": 1926,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.create_ticket",
+      "to": "py:bookfriend.local.errors:LocalValidationError",
+      "line": 1930,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.create_ticket",
+      "to": "py:bookfriend.local.errors:LocalValidationError",
+      "line": 1935,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.create_ticket",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1769,
+      "line": 1937,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.disconnect",
       "to": "py:bookfriend.local.cloud:CloudService._require_configured",
-      "line": 1786,
+      "line": 2045,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.disconnect",
       "to": "py:bookfriend.local.cloud:CloudAuthStore.clear",
-      "line": 1811,
+      "line": 2070,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.disconnect",
       "to": "py:bookfriend.local.cloud:CloudService._clear_models_cache",
-      "line": 1812,
+      "line": 2071,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.disconnect",
       "to": "py:bookfriend.local.cloud:CloudService._fire_change",
-      "line": 1813,
+      "line": 2072,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.disconnect",
       "to": "py:bookfriend.local.cloud:CloudService.status",
-      "line": 1814,
+      "line": 2073,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.ensure_access_token",
       "to": "py:bookfriend.local.cloud:CloudService._require_configured",
-      "line": 1057,
+      "line": 1225,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.ensure_access_token",
       "to": "py:bookfriend.local.cloud:CloudService._auth_valid_locked",
-      "line": 1060,
+      "line": 1228,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.ensure_access_token",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1061,
+      "line": 1229,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.ensure_access_token",
       "to": "py:bookfriend.local.cloud:CloudService._needs_refresh",
-      "line": 1068,
+      "line": 1236,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.ensure_access_token",
       "to": "py:bookfriend.local.cloud:CloudService._auth_valid_locked",
-      "line": 1073,
+      "line": 1241,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.ensure_access_token",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1074,
+      "line": 1242,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.ensure_access_token",
       "to": "py:bookfriend.local.cloud:CloudService._needs_refresh",
-      "line": 1081,
+      "line": 1249,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.ensure_access_token",
       "to": "py:bookfriend.local.cloud:CloudService._refresh_tokens_locked",
-      "line": 1083,
+      "line": 1251,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.kb_feedback",
+      "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
+      "line": 1987,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.kb_feedback",
+      "to": "py:bookfriend.local.errors:LocalValidationError",
+      "line": 1989,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.kb_feedback",
+      "to": "py:bookfriend.local.errors:LocalValidationError",
+      "line": 1991,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.kb_feedback",
+      "to": "py:bookfriend.local.cloud:CloudService._authorized",
+      "line": 1992,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.kb_feedback",
+      "to": "py:bookfriend.local.errors:CloudError",
+      "line": 1996,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.kb_search",
+      "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
+      "line": 1973,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.kb_search",
+      "to": "py:bookfriend.local.errors:LocalValidationError",
+      "line": 1976,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.kb_search",
+      "to": "py:bookfriend.local.cloud:CloudService._authorized",
+      "line": 1977,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.kb_search",
+      "to": "py:bookfriend.local.errors:CloudError",
+      "line": 1981,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.list_sessions",
       "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
-      "line": 1681,
+      "line": 1849,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.list_sessions",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1682,
+      "line": 1850,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.list_sessions",
       "to": "py:bookfriend.local.cloud:_normalize_sessions",
-      "line": 1683,
+      "line": 1851,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.list_sessions",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1685,
+      "line": 1853,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.mark_all_notices_read",
       "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
-      "line": 1572,
+      "line": 1740,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.mark_all_notices_read",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1573,
+      "line": 1741,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.mark_all_notices_read",
       "to": "py:bookfriend.local.cloud:CloudService._refresh_notices",
-      "line": 1574,
+      "line": 1742,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.mark_all_notices_read",
       "to": "py:bookfriend.local.cloud:CloudService.status",
-      "line": 1575,
+      "line": 1743,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.mark_notice_read",
       "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
-      "line": 1560,
+      "line": 1728,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.mark_notice_read",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 1562,
+      "line": 1730,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.mark_notice_read",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1563,
+      "line": 1731,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.mark_notice_read",
       "to": "py:bookfriend.local.cloud:CloudService._refresh_notices",
-      "line": 1568,
+      "line": 1736,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.mark_notice_read",
       "to": "py:bookfriend.local.cloud:CloudService.status",
-      "line": 1569,
+      "line": 1737,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.mode",
       "to": "py:bookfriend.local.cloud:CloudService._auth_valid_locked",
-      "line": 867,
+      "line": 1035,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.order_status",
       "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
-      "line": 1596,
+      "line": 1764,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.order_status",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 1599,
+      "line": 1767,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.order_status",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1600,
+      "line": 1768,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.order_status",
       "to": "py:bookfriend.local.cloud:_normalize_order",
-      "line": 1603,
+      "line": 1771,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.order_status",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1605,
+      "line": 1773,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.poll_login_once",
       "to": "py:bookfriend.local.cloud:CloudService._require_configured",
-      "line": 1304,
+      "line": 1472,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.poll_login_once",
       "to": "py:bookfriend.local.cloud:CloudService._auth_valid_locked",
-      "line": 1306,
+      "line": 1474,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.poll_login_once",
       "to": "py:bookfriend.local.cloud:CloudService._status_locked",
-      "line": 1307,
+      "line": 1475,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.poll_login_once",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1310,
+      "line": 1478,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.poll_login_once",
       "to": "py:bookfriend.local.cloud:CloudService._poll_device_once",
-      "line": 1315,
+      "line": 1483,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.poll_login_once",
       "to": "py:bookfriend.local.cloud:CloudService._expire_login",
-      "line": 1318,
+      "line": 1486,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.poll_login_once",
       "to": "py:bookfriend.local.cloud:CloudService.status",
-      "line": 1320,
+      "line": 1488,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.rate_ticket",
+      "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
+      "line": 1956,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.rate_ticket",
+      "to": "py:bookfriend.local.errors:LocalValidationError",
+      "line": 1959,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.rate_ticket",
+      "to": "py:bookfriend.local.errors:LocalValidationError",
+      "line": 1961,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.rate_ticket",
+      "to": "py:bookfriend.local.errors:LocalValidationError",
+      "line": 1966,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.rate_ticket",
+      "to": "py:bookfriend.local.cloud:CloudService._authorized",
+      "line": 1968,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:CloudService._require_configured",
-      "line": 1433,
+      "line": 1601,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:CloudService._auth_valid_locked",
-      "line": 1435,
+      "line": 1603,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1436,
+      "line": 1604,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:_parse_models",
-      "line": 1443,
+      "line": 1611,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1444,
+      "line": 1612,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:CloudService._record_error",
-      "line": 1447,
+      "line": 1615,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1459,
+      "line": 1627,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1460,
+      "line": 1628,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1463,
+      "line": 1631,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:CloudService._record_error",
-      "line": 1469,
+      "line": 1637,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:_normalize_usage",
-      "line": 1477,
+      "line": 1645,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:_normalize_notices",
-      "line": 1481,
+      "line": 1649,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1482,
+      "line": 1650,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:_normalize_products",
-      "line": 1492,
+      "line": 1660,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1493,
+      "line": 1661,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:_models_fingerprint",
-      "line": 1499,
+      "line": 1667,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:CloudService._status_locked",
-      "line": 1516,
+      "line": 1684,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:CloudService._save_models_cache",
-      "line": 1517,
+      "line": 1685,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.refresh",
       "to": "py:bookfriend.local.cloud:CloudService._fire_change",
-      "line": 1519,
+      "line": 1687,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.renew_subscription",
       "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
-      "line": 1700,
+      "line": 1868,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.renew_subscription",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1701,
+      "line": 1869,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.renew_subscription",
       "to": "py:bookfriend.local.cloud:_normalize_order",
-      "line": 1702,
+      "line": 1870,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.renew_subscription",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1704,
+      "line": 1872,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.reply_ticket",
       "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
-      "line": 1774,
+      "line": 1942,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.reply_ticket",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 1777,
+      "line": 1945,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.reply_ticket",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 1780,
+      "line": 1948,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.reply_ticket",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1781,
+      "line": 1949,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.revoke_session",
       "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
-      "line": 1689,
+      "line": 1857,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.revoke_session",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 1692,
+      "line": 1860,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.revoke_session",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1693,
+      "line": 1861,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.revoke_session",
       "to": "py:bookfriend.local.cloud:CloudService.list_sessions",
-      "line": 1696,
+      "line": 1864,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.save_service_token",
       "to": "py:bookfriend.local.cloud:CloudService._require_configured",
-      "line": 1393,
+      "line": 1561,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.save_service_token",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 1396,
+      "line": 1564,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.save_service_token",
       "to": "py:bookfriend.local.cloud:_parse_models",
-      "line": 1398,
+      "line": 1566,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.save_service_token",
       "to": "py:bookfriend.local.cloud:CloudAuthStore.save",
-      "line": 1408,
+      "line": 1576,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.save_service_token",
       "to": "py:bookfriend.local.cloud:CloudService._status_locked",
-      "line": 1425,
+      "line": 1593,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.save_service_token",
       "to": "py:bookfriend.local.cloud:CloudService._save_models_cache",
-      "line": 1426,
+      "line": 1594,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.save_service_token",
       "to": "py:bookfriend.local.cloud:CloudService._fire_change",
-      "line": 1427,
+      "line": 1595,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.start_background_refresh",
       "to": "py:bookfriend.local.cloud:CloudService.refresh",
-      "line": 1824,
+      "line": 2083,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.start_device_login",
       "to": "py:bookfriend.local.cloud:CloudService._require_configured",
-      "line": 1197,
+      "line": 1365,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.start_device_login",
       "to": "py:bookfriend.local.cloud:CloudService._auth_valid_locked",
-      "line": 1199,
+      "line": 1367,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.start_device_login",
       "to": "py:bookfriend.local.cloud:CloudService._status_locked",
-      "line": 1200,
+      "line": 1368,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.start_device_login",
       "to": "py:bookfriend.local.cloud:CloudService._status_locked",
-      "line": 1208,
+      "line": 1376,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.start_device_login",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1232,
+      "line": 1400,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.start_device_login",
       "to": "py:bookfriend.local.cloud:CloudService._status_locked",
-      "line": 1256,
+      "line": 1424,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.status",
       "to": "py:bookfriend.local.cloud:CloudService._status_locked",
-      "line": 984,
+      "line": 1152,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.ticket_attachment",
+      "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
+      "line": 2032,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.ticket_attachment",
+      "to": "py:bookfriend.local.errors:LocalValidationError",
+      "line": 2035,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.ticket_attachment",
+      "to": "py:bookfriend.local.errors:LocalValidationError",
+      "line": 2037,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.ticket_attachment",
+      "to": "py:bookfriend.local.cloud:CloudService._authorized",
+      "line": 2038,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.ticket_detail",
       "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
-      "line": 1734,
+      "line": 1902,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.ticket_detail",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 1737,
+      "line": 1905,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.ticket_detail",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1738,
+      "line": 1906,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.tickets",
       "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
-      "line": 1725,
+      "line": 1893,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.tickets",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1726,
+      "line": 1894,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.tickets",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 1728,
+      "line": 1896,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.upload_ticket_attachment",
+      "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
+      "line": 2008,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.upload_ticket_attachment",
+      "to": "py:bookfriend.local.errors:LocalValidationError",
+      "line": 2011,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.upload_ticket_attachment",
+      "to": "py:bookfriend.local.errors:LocalValidationError",
+      "line": 2014,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.upload_ticket_attachment",
+      "to": "py:bookfriend.local.errors:LocalValidationError",
+      "line": 2017,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.upload_ticket_attachment",
+      "to": "py:bookfriend.local.cloud:CloudService._authorized",
+      "line": 2018,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:CloudService.upload_ticket_attachment",
+      "to": "py:bookfriend.local.errors:CloudError",
+      "line": 2024,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.usage_detail",
       "to": "py:bookfriend.local.cloud:CloudService._require_reader_mode",
-      "line": 1612,
+      "line": 1780,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.usage_detail",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 1615,
+      "line": 1783,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:CloudService.usage_detail",
       "to": "py:bookfriend.local.cloud:CloudService._authorized",
-      "line": 1616,
+      "line": 1784,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.cloud:_parse_models",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 95,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.local.cloud:_parse_models",
-      "to": "py:bookfriend.local.cloud:_positive_int",
-      "line": 110,
+      "line": 96,
       "source": "python-ast"
     },
     {
@@ -52834,8 +53216,14 @@
     },
     {
       "from": "py:bookfriend.local.cloud:_parse_models",
+      "to": "py:bookfriend.local.cloud:_positive_int",
+      "line": 112,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.cloud:_parse_models",
       "to": "py:bookfriend.local.cloud:CloudModel",
-      "line": 127,
+      "line": 128,
       "source": "python-ast"
     },
     {
@@ -55271,637 +55659,667 @@
     {
       "from": "py:bookfriend.local.server:LocalServer.shutdown",
       "to": "py:bookfriend.local.server:request_shutdown",
-      "line": 166,
+      "line": 175,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_SecurityMiddleware.__call__",
       "to": "py:bookfriend.local.server:_header",
-      "line": 335,
+      "line": 344,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_SecurityMiddleware.__call__",
       "to": "py:bookfriend.local.server:_valid_host_header",
-      "line": 338,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.local.server:_SecurityMiddleware.__call__",
-      "to": "py:bookfriend.local.server:_hostname",
-      "line": 339,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.local.server:_SecurityMiddleware.__call__",
-      "to": "py:bookfriend.local.server:_SecurityMiddleware._reject",
-      "line": 341,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.local.server:_SecurityMiddleware.__call__",
-      "to": "py:bookfriend.local.server:_header",
       "line": 347,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_SecurityMiddleware.__call__",
-      "to": "py:bookfriend.local.server:_is_cross_site_document_navigation",
-      "line": 351,
+      "to": "py:bookfriend.local.server:_hostname",
+      "line": 348,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_SecurityMiddleware.__call__",
       "to": "py:bookfriend.local.server:_SecurityMiddleware._reject",
-      "line": 353,
+      "line": 350,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_SecurityMiddleware.__call__",
       "to": "py:bookfriend.local.server:_header",
-      "line": 359,
+      "line": 356,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.server:_SecurityMiddleware.__call__",
+      "to": "py:bookfriend.local.server:_is_cross_site_document_navigation",
+      "line": 360,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_SecurityMiddleware.__call__",
       "to": "py:bookfriend.local.server:_SecurityMiddleware._reject",
-      "line": 376,
+      "line": 362,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.server:_SecurityMiddleware.__call__",
+      "to": "py:bookfriend.local.server:_header",
+      "line": 368,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.server:_SecurityMiddleware.__call__",
+      "to": "py:bookfriend.local.server:_SecurityMiddleware._reject",
+      "line": 385,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_SecurityMiddleware.__call__",
       "to": "py:bookfriend.local.server:_port",
-      "line": 382,
+      "line": 391,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_SecurityMiddleware.__call__",
       "to": "py:bookfriend.local.server:_port",
-      "line": 383,
+      "line": 392,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_SecurityMiddleware.__call__",
       "to": "py:bookfriend.local.server:_SecurityMiddleware._reject",
-      "line": 388,
+      "line": 397,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_SecurityMiddleware.__call__",
       "to": "py:bookfriend.local.server:_SecurityMiddleware._reject",
-      "line": 405,
+      "line": 414,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_SecurityMiddleware._reject",
       "to": "py:bookfriend.local.errors:http_error_envelope",
-      "line": 310,
+      "line": 319,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_SecurityMiddleware._reject",
       "to": "py:bookfriend.local.errors:error_spec",
-      "line": 316,
+      "line": 325,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_attach_lifecycles",
       "to": "py:bookfriend.local.runtime:LocalRuntime.close",
-      "line": 597,
+      "line": 606,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_build_health_payload",
       "to": "py:bookfriend.local.runtime_routing:RuntimeRoutingMixin.instructions_info",
-      "line": 713,
+      "line": 722,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_build_health_payload",
       "to": "py:bookfriend.local.runtime_routing:RuntimeRoutingMixin.circuit_metrics",
-      "line": 714,
+      "line": 723,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_build_health_payload",
       "to": "py:bookfriend.local.runtime_views:RuntimeViewsMixin.orchestration_info",
-      "line": 719,
+      "line": 728,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_cloud_not_configured",
       "to": "py:bookfriend.local.errors:CloudError",
-      "line": 759,
+      "line": 768,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_include_feature_routers",
       "to": "py:bookfriend.local.server:_route_keys",
-      "line": 1214,
+      "line": 1274,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_include_feature_routers",
       "to": "py:bookfriend.local.runtime:LocalRuntime.close",
-      "line": 1217,
+      "line": 1277,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_install_exception_handlers",
       "to": "py:bookfriend.local.server:_json_error",
-      "line": 605,
+      "line": 614,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_install_exception_handlers",
       "to": "py:bookfriend.local.server:_json_error",
-      "line": 616,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.local.server:_install_exception_handlers",
-      "to": "py:bookfriend.local.server:_path_under_prefix",
       "line": 625,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_install_exception_handlers",
-      "to": "py:bookfriend.local.server:_json_error",
-      "line": 646,
+      "to": "py:bookfriend.local.server:_path_under_prefix",
+      "line": 634,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_install_exception_handlers",
       "to": "py:bookfriend.local.server:_json_error",
-      "line": 652,
+      "line": 655,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_install_exception_handlers",
       "to": "py:bookfriend.local.server:_json_error",
-      "line": 658,
+      "line": 661,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_install_exception_handlers",
       "to": "py:bookfriend.local.server:_json_error",
-      "line": 664,
+      "line": 667,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_install_exception_handlers",
       "to": "py:bookfriend.local.server:_json_error",
-      "line": 670,
+      "line": 673,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.server:_install_exception_handlers",
+      "to": "py:bookfriend.local.server:_json_error",
+      "line": 679,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_is_cross_site_document_navigation",
       "to": "py:bookfriend.local.server:_header",
-      "line": 285,
+      "line": 294,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_is_cross_site_document_navigation",
       "to": "py:bookfriend.local.server:_header",
-      "line": 286,
+      "line": 295,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_json_error",
       "to": "py:bookfriend.local.errors:error_spec",
-      "line": 127,
+      "line": 136,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_json_error",
       "to": "py:bookfriend.local.errors:http_error_envelope",
-      "line": 128,
+      "line": 137,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_prepare_features",
       "to": "py:bookfriend.local.server:_route_keys",
-      "line": 491,
+      "line": 500,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_dormant_cloud_status",
-      "line": 772,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.local.server:_register_cloud_routes",
-      "to": "py:bookfriend.local.server:_cloud_not_configured",
       "line": 781,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 791,
+      "line": 790,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 798,
+      "line": 800,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 834,
+      "line": 807,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 841,
+      "line": 843,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 848,
+      "line": 850,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 855,
+      "line": 857,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 862,
+      "line": 864,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 869,
+      "line": 871,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 876,
+      "line": 878,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 883,
+      "line": 885,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 890,
+      "line": 892,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 897,
+      "line": 899,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 904,
+      "line": 906,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 911,
+      "line": 913,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 918,
+      "line": 920,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 925,
+      "line": 927,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 932,
+      "line": 934,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 945,
+      "line": 941,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.server:_register_cloud_routes",
+      "to": "py:bookfriend.local.server:_cloud_not_configured",
+      "line": 954,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.errors:LocalError",
-      "line": 948,
+      "line": 957,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 955,
+      "line": 964,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.server:_cloud_not_configured",
-      "line": 962,
+      "line": 973,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.server:_register_cloud_routes",
+      "to": "py:bookfriend.local.server:_cloud_not_configured",
+      "line": 986,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.server:_register_cloud_routes",
+      "to": "py:bookfriend.local.server:_cloud_not_configured",
+      "line": 1001,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.server:_register_cloud_routes",
+      "to": "py:bookfriend.local.server:_cloud_not_configured",
+      "line": 1008,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.server:_register_cloud_routes",
+      "to": "py:bookfriend.local.server:_cloud_not_configured",
+      "line": 1015,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.local.server:_register_cloud_routes",
+      "to": "py:bookfriend.local.server:_cloud_not_configured",
+      "line": 1022,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_cloud_routes",
       "to": "py:bookfriend.local.errors:LocalError",
-      "line": 965,
+      "line": 1025,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_event_routes",
       "to": "py:bookfriend.local.runtime:LocalRuntime.subscribe",
-      "line": 1090,
+      "line": 1150,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_event_routes",
       "to": "py:bookfriend.local.runtime:LocalRuntime.get_session",
-      "line": 1102,
+      "line": 1162,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_event_routes",
       "to": "py:bookfriend.local.server:_sse",
-      "line": 1112,
+      "line": 1172,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_event_routes",
       "to": "py:bookfriend.local.server:_sse",
-      "line": 1116,
+      "line": 1176,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_event_routes",
       "to": "py:bookfriend.local.server:_sse",
-      "line": 1119,
+      "line": 1179,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_event_routes",
       "to": "py:bookfriend.local.errors:sse_error_payload",
-      "line": 1120,
+      "line": 1180,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_event_routes",
       "to": "py:bookfriend.local.server:_sse",
-      "line": 1154,
+      "line": 1214,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_meta_routes",
       "to": "py:bookfriend.local.server:_build_health_payload",
-      "line": 974,
+      "line": 1034,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_meta_routes",
       "to": "py:bookfriend.local.runtime_routing:RuntimeRoutingMixin.select_model",
-      "line": 978,
+      "line": 1038,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_meta_routes",
       "to": "py:bookfriend.local.server:_build_health_payload",
-      "line": 979,
+      "line": 1039,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_orchestration_routes",
       "to": "py:bookfriend.local.runtime:LocalRuntime.require_session_access",
-      "line": 1055,
+      "line": 1115,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_orchestration_routes",
       "to": "py:bookfriend.local.runtime_views:RuntimeViewsMixin.subagents_info",
-      "line": 1056,
+      "line": 1116,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_orchestration_routes",
       "to": "py:bookfriend.local.runtime_views:RuntimeViewsMixin.get_subagent",
-      "line": 1060,
+      "line": 1120,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_orchestration_routes",
       "to": "py:bookfriend.local.runtime:LocalRuntime.require_session_access",
-      "line": 1064,
+      "line": 1124,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_orchestration_routes",
       "to": "py:bookfriend.local.runtime_views:RuntimeViewsMixin.jobs_info",
-      "line": 1065,
+      "line": 1125,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_orchestration_routes",
       "to": "py:bookfriend.local.runtime_views:RuntimeViewsMixin.kill_job",
-      "line": 1074,
+      "line": 1134,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_orchestration_routes",
       "to": "py:bookfriend.local.runtime:LocalRuntime.delete_session",
-      "line": 1078,
+      "line": 1138,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_session_routes",
       "to": "py:bookfriend.local.runtime_index:RuntimeIndexMixin.list_sessions_report",
-      "line": 985,
+      "line": 1045,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_session_routes",
       "to": "py:bookfriend.local.server:_json_values_differ",
-      "line": 996,
+      "line": 1056,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_session_routes",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 997,
+      "line": 1057,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_session_routes",
       "to": "py:bookfriend.local.runtime:LocalRuntime.create_session",
-      "line": 1001,
+      "line": 1061,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_session_routes",
       "to": "py:bookfriend.local.runtime:LocalRuntime.get_session",
-      "line": 1005,
+      "line": 1065,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_session_routes",
       "to": "py:bookfriend.local.runtime_index:RuntimeIndexMixin.rename_session",
-      "line": 1009,
+      "line": 1069,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_session_routes",
       "to": "py:bookfriend.local.runtime_views:RuntimeViewsMixin.get_session_messages",
-      "line": 1017,
+      "line": 1077,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_session_routes",
       "to": "py:bookfriend.local.errors:LocalValidationError",
-      "line": 1024,
+      "line": 1084,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_session_routes",
       "to": "py:bookfriend.local.runtime:LocalRuntime.submit",
-      "line": 1025,
+      "line": 1085,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_session_routes",
       "to": "py:bookfriend.local.runtime:LocalRuntime.cancel",
-      "line": 1029,
+      "line": 1089,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_session_routes",
       "to": "py:bookfriend.local.runtime:LocalRuntime.resume",
-      "line": 1033,
+      "line": 1093,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_session_routes",
       "to": "py:bookfriend.local.runtime:LocalRuntime.retry",
-      "line": 1037,
+      "line": 1097,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_session_routes",
       "to": "py:bookfriend.local.runtime:LocalRuntime.compact",
-      "line": 1041,
+      "line": 1101,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_register_session_routes",
       "to": "py:bookfriend.local.runtime:LocalRuntime.resolve_approval",
-      "line": 1049,
+      "line": 1109,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_resolve_runtime",
       "to": "py:bookfriend.local.config:LocalSettings.from_env",
-      "line": 570,
+      "line": 579,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:_resolve_runtime",
       "to": "py:bookfriend.local.runtime:LocalRuntime",
-      "line": 571,
+      "line": 580,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:create_app",
       "to": "py:bookfriend.local.server:_prepare_features",
-      "line": 1233,
+      "line": 1293,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:create_app",
       "to": "py:bookfriend.local.server:_resolve_runtime",
-      "line": 1235,
+      "line": 1295,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:create_app",
       "to": "py:bookfriend.local.server:_attach_lifecycles",
-      "line": 1238,
+      "line": 1298,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:create_app",
       "to": "py:bookfriend.local.server:_install_shutdown_signals",
-      "line": 1245,
+      "line": 1305,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:create_app",
       "to": "py:bookfriend.local.runtime:LocalRuntime.close",
-      "line": 1256,
+      "line": 1316,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:create_app",
       "to": "py:bookfriend.local.server:_install_exception_handlers",
-      "line": 1273,
+      "line": 1333,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:create_app",
       "to": "py:bookfriend.local.server:_register_meta_routes",
-      "line": 1274,
+      "line": 1334,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:create_app",
       "to": "py:bookfriend.local.server:_register_cloud_routes",
-      "line": 1275,
+      "line": 1335,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:create_app",
       "to": "py:bookfriend.local.server:_register_session_routes",
-      "line": 1276,
+      "line": 1336,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:create_app",
       "to": "py:bookfriend.local.server:_register_orchestration_routes",
-      "line": 1277,
+      "line": 1337,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:create_app",
       "to": "py:bookfriend.local.server:_register_event_routes",
-      "line": 1278,
+      "line": 1338,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:create_app",
       "to": "py:bookfriend.local.server:_register_static_routes",
-      "line": 1279,
+      "line": 1339,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.local.server:create_app",
       "to": "py:bookfriend.local.server:_include_feature_routers",
-      "line": 1280,
+      "line": 1340,
       "source": "python-ast"
     },
     {
@@ -66629,31 +67047,25 @@
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 14,
+      "line": 16,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 17,
+      "line": 19,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 22,
+      "line": 24,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 25,
-      "source": "typescript-lexical"
-    },
-    {
-      "from": "ts:frontend/src/api/cloud.ts:cloudApi",
-      "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 30,
+      "line": 27,
       "source": "typescript-lexical"
     },
     {
@@ -66665,91 +67077,127 @@
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 35,
+      "line": 34,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 38,
+      "line": 37,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 41,
+      "line": 40,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 44,
+      "line": 43,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 47,
+      "line": 46,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 50,
+      "line": 49,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 55,
+      "line": 52,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 58,
+      "line": 57,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 61,
+      "line": 60,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 67,
+      "line": 63,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 71,
+      "line": 69,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 79,
+      "line": 73,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 82,
+      "line": 81,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 85,
+      "line": 84,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/api/cloud.ts:cloudApi",
       "to": "ts:frontend/src/api/client.ts:apiRequest",
-      "line": 91,
+      "line": 87,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/api/cloud.ts:cloudApi",
+      "to": "ts:frontend/src/api/client.ts:apiRequest",
+      "line": 93,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/api/cloud.ts:cloudApi",
+      "to": "ts:frontend/src/api/client.ts:apiRequest",
+      "line": 102,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/api/cloud.ts:cloudApi",
+      "to": "ts:frontend/src/api/client.ts:apiRequest",
+      "line": 105,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/api/cloud.ts:cloudApi",
+      "to": "ts:frontend/src/api/client.ts:apiRequest",
+      "line": 113,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/api/cloud.ts:cloudApi",
+      "to": "ts:frontend/src/api/client.ts:ApiError",
+      "line": 132,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/api/cloud.ts:cloudApi",
+      "to": "ts:frontend/src/api/client.ts:apiRequest",
+      "line": 142,
       "source": "typescript-lexical"
     },
     {
@@ -68141,115 +68589,223 @@
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/api/types.ts:CloudTicketDetail",
-      "line": 57,
+      "line": 67,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/api/client.ts:toApiError",
-      "line": 76,
+      "line": 90,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/api/client.ts:toApiError",
-      "line": 108,
+      "line": 134,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/api/client.ts:toApiError",
-      "line": 122,
+      "line": 148,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/api/client.ts:toApiError",
-      "line": 141,
-      "source": "typescript-lexical"
-    },
-    {
-      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
-      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 157,
-      "source": "typescript-lexical"
-    },
-    {
-      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
-      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
       "line": 167,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
-      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 230,
+      "to": "ts:frontend/src/api/client.ts:toApiError",
+      "line": 184,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/api/client.ts:toApiError",
+      "line": 198,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/api/client.ts:toApiError",
+      "line": 210,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/api/client.ts:toApiError",
+      "line": 224,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/api/client.ts:toApiError",
+      "line": 244,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 232,
+      "line": 258,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 233,
+      "line": 268,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 245,
+      "line": 331,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 339,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 366,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 374,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 375,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 383,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 392,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 394,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 395,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 407,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/features/cloud/CloudTickets.tsx:statusLabel",
-      "line": 257,
+      "line": 419,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 259,
+      "line": 421,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 271,
+      "line": 433,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 466,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 473,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 474,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 481,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/features/cloud/CloudTickets.tsx:formatBytes",
+      "line": 495,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 497,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 504,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/features/cloud/CloudTickets.tsx:formatTicketTime",
-      "line": 292,
+      "line": 533,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 309,
+      "line": 550,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 316,
+      "line": 557,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/features/cloud/CloudTickets.tsx:formatTicketTime",
-      "line": 341,
+      "line": 582,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/features/cloud/CloudTickets.tsx:statusLabel",
-      "line": 341,
+      "line": 582,
       "source": "typescript-lexical"
     },
     {
@@ -73431,301 +73987,336 @@
       "path": "/api/cloud/status",
       "handler": "cloud_status",
       "file": "src/bookfriend/local/server.py",
-      "line": 768
+      "line": 777
     },
     {
       "method": "POST",
       "path": "/api/cloud/connect/start",
       "handler": "cloud_connect_start",
       "file": "src/bookfriend/local/server.py",
-      "line": 775
+      "line": 784
     },
     {
       "method": "POST",
       "path": "/api/cloud/connect/poll",
       "handler": "cloud_connect_poll",
       "file": "src/bookfriend/local/server.py",
-      "line": 787
+      "line": 796
     },
     {
       "method": "GET",
       "path": "/api/cloud/connect/events",
       "handler": "cloud_connect_events",
       "file": "src/bookfriend/local/server.py",
-      "line": 794
+      "line": 803
     },
     {
       "method": "POST",
       "path": "/api/cloud/token",
       "handler": "cloud_token",
       "file": "src/bookfriend/local/server.py",
-      "line": 830
+      "line": 839
     },
     {
       "method": "POST",
       "path": "/api/cloud/disconnect",
       "handler": "cloud_disconnect",
       "file": "src/bookfriend/local/server.py",
-      "line": 837
+      "line": 846
     },
     {
       "method": "POST",
       "path": "/api/cloud/refresh",
       "handler": "cloud_refresh",
       "file": "src/bookfriend/local/server.py",
-      "line": 844
+      "line": 853
     },
     {
       "method": "POST",
       "path": "/api/cloud/notices/{notice_id}/read",
       "handler": "cloud_notice_read",
       "file": "src/bookfriend/local/server.py",
-      "line": 851
+      "line": 860
     },
     {
       "method": "POST",
       "path": "/api/cloud/notices/read-all",
       "handler": "cloud_notices_read_all",
       "file": "src/bookfriend/local/server.py",
-      "line": 858
+      "line": 867
     },
     {
       "method": "POST",
       "path": "/api/cloud/orders",
       "handler": "cloud_create_order",
       "file": "src/bookfriend/local/server.py",
-      "line": 865
+      "line": 874
     },
     {
       "method": "GET",
       "path": "/api/cloud/orders/{order_no}",
       "handler": "cloud_order_status",
       "file": "src/bookfriend/local/server.py",
-      "line": 872
+      "line": 881
     },
     {
       "method": "POST",
       "path": "/api/cloud/password",
       "handler": "cloud_change_password",
       "file": "src/bookfriend/local/server.py",
-      "line": 879
+      "line": 888
     },
     {
       "method": "GET",
       "path": "/api/cloud/sessions",
       "handler": "cloud_sessions",
       "file": "src/bookfriend/local/server.py",
-      "line": 886
+      "line": 895
     },
     {
       "method": "DELETE",
       "path": "/api/cloud/sessions/{family_id}",
       "handler": "cloud_revoke_session",
       "file": "src/bookfriend/local/server.py",
-      "line": 893
+      "line": 902
     },
     {
       "method": "POST",
       "path": "/api/cloud/subscription/renew",
       "handler": "cloud_renew_subscription",
       "file": "src/bookfriend/local/server.py",
-      "line": 900
+      "line": 909
     },
     {
       "method": "POST",
       "path": "/api/cloud/subscription/change-plan",
       "handler": "cloud_change_plan",
       "file": "src/bookfriend/local/server.py",
-      "line": 907
+      "line": 916
     },
     {
       "method": "DELETE",
       "path": "/api/cloud/subscription/change-plan",
       "handler": "cloud_cancel_plan_change",
       "file": "src/bookfriend/local/server.py",
-      "line": 914
+      "line": 923
     },
     {
       "method": "GET",
       "path": "/api/cloud/tickets",
       "handler": "cloud_tickets",
       "file": "src/bookfriend/local/server.py",
-      "line": 921
+      "line": 930
     },
     {
       "method": "POST",
       "path": "/api/cloud/tickets",
       "handler": "cloud_create_ticket",
       "file": "src/bookfriend/local/server.py",
-      "line": 928
+      "line": 937
     },
     {
       "method": "GET",
       "path": "/api/cloud/tickets/{ticket_no}",
       "handler": "cloud_ticket_detail",
       "file": "src/bookfriend/local/server.py",
-      "line": 941
+      "line": 950
     },
     {
       "method": "POST",
       "path": "/api/cloud/tickets/{ticket_no}/messages",
       "handler": "cloud_reply_ticket",
       "file": "src/bookfriend/local/server.py",
-      "line": 951
+      "line": 960
+    },
+    {
+      "method": "POST",
+      "path": "/api/cloud/tickets/{ticket_no}/attachments",
+      "handler": "cloud_upload_ticket_attachment",
+      "file": "src/bookfriend/local/server.py",
+      "line": 967
+    },
+    {
+      "method": "GET",
+      "path": "/api/cloud/tickets/{ticket_no}/attachments/{attachment_id}",
+      "handler": "cloud_ticket_attachment",
+      "file": "src/bookfriend/local/server.py",
+      "line": 982
+    },
+    {
+      "method": "POST",
+      "path": "/api/cloud/tickets/{ticket_no}/satisfaction",
+      "handler": "cloud_rate_ticket",
+      "file": "src/bookfriend/local/server.py",
+      "line": 997
+    },
+    {
+      "method": "GET",
+      "path": "/api/cloud/kb",
+      "handler": "cloud_kb_search",
+      "file": "src/bookfriend/local/server.py",
+      "line": 1004
+    },
+    {
+      "method": "POST",
+      "path": "/api/cloud/kb/{article_id}/feedback",
+      "handler": "cloud_kb_feedback",
+      "file": "src/bookfriend/local/server.py",
+      "line": 1011
     },
     {
       "method": "GET",
       "path": "/api/cloud/usage/{request_id}",
       "handler": "cloud_usage_detail",
       "file": "src/bookfriend/local/server.py",
-      "line": 958
+      "line": 1018
     },
     {
       "method": "GET",
       "path": "/api/health",
       "handler": "health",
       "file": "src/bookfriend/local/server.py",
-      "line": 972
+      "line": 1032
     },
     {
       "method": "PUT",
       "path": "/api/model",
       "handler": "select_model",
       "file": "src/bookfriend/local/server.py",
-      "line": 976
+      "line": 1036
     },
     {
       "method": "GET",
       "path": "/api/sessions",
       "handler": "list_sessions",
       "file": "src/bookfriend/local/server.py",
-      "line": 983
+      "line": 1043
     },
     {
       "method": "POST",
       "path": "/api/sessions",
       "handler": "create_session",
       "file": "src/bookfriend/local/server.py",
-      "line": 987
+      "line": 1047
     },
     {
       "method": "GET",
       "path": "/api/sessions/{session_id}",
       "handler": "get_session",
       "file": "src/bookfriend/local/server.py",
-      "line": 1003
+      "line": 1063
     },
     {
       "method": "PATCH",
       "path": "/api/sessions/{session_id}",
       "handler": "rename_session",
       "file": "src/bookfriend/local/server.py",
-      "line": 1007
+      "line": 1067
     },
     {
       "method": "GET",
       "path": "/api/sessions/{session_id}/messages",
       "handler": "get_session_messages",
       "file": "src/bookfriend/local/server.py",
-      "line": 1011
+      "line": 1071
     },
     {
       "method": "POST",
       "path": "/api/sessions/{session_id}/messages",
       "handler": "send_message",
       "file": "src/bookfriend/local/server.py",
-      "line": 1021
+      "line": 1081
     },
     {
       "method": "POST",
       "path": "/api/sessions/{session_id}/cancel",
       "handler": "cancel",
       "file": "src/bookfriend/local/server.py",
-      "line": 1027
+      "line": 1087
     },
     {
       "method": "POST",
       "path": "/api/sessions/{session_id}/resume",
       "handler": "resume",
       "file": "src/bookfriend/local/server.py",
-      "line": 1031
+      "line": 1091
     },
     {
       "method": "POST",
       "path": "/api/sessions/{session_id}/retry",
       "handler": "retry",
       "file": "src/bookfriend/local/server.py",
-      "line": 1035
+      "line": 1095
     },
     {
       "method": "POST",
       "path": "/api/sessions/{session_id}/compact",
       "handler": "compact",
       "file": "src/bookfriend/local/server.py",
-      "line": 1039
+      "line": 1099
     },
     {
       "method": "POST",
       "path": "/api/sessions/{session_id}/approvals/{approval_id}",
       "handler": "resolve_approval",
       "file": "src/bookfriend/local/server.py",
-      "line": 1043
+      "line": 1103
     },
     {
       "method": "GET",
       "path": "/api/sessions/{session_id}/subagents",
       "handler": "list_subagents",
       "file": "src/bookfriend/local/server.py",
-      "line": 1053
+      "line": 1113
     },
     {
       "method": "GET",
       "path": "/api/sessions/{session_id}/subagents/{child_id}",
       "handler": "get_subagent",
       "file": "src/bookfriend/local/server.py",
-      "line": 1058
+      "line": 1118
     },
     {
       "method": "GET",
       "path": "/api/sessions/{session_id}/jobs",
       "handler": "list_jobs",
       "file": "src/bookfriend/local/server.py",
-      "line": 1062
+      "line": 1122
     },
     {
       "method": "POST",
       "path": "/api/sessions/{session_id}/jobs/{job_id}/kill",
       "handler": "kill_job",
       "file": "src/bookfriend/local/server.py",
-      "line": 1067
+      "line": 1127
     },
     {
       "method": "DELETE",
       "path": "/api/sessions/{session_id}",
       "handler": "delete_session",
       "file": "src/bookfriend/local/server.py",
-      "line": 1076
+      "line": 1136
     },
     {
       "method": "GET",
       "path": "/api/sessions/{session_id}/events",
       "handler": "session_events",
       "file": "src/bookfriend/local/server.py",
-      "line": 1088
+      "line": 1148
     },
     {
       "method": "GET",
       "path": "/",
       "handler": "index",
       "file": "src/bookfriend/local/server.py",
-      "line": 1175
+      "line": 1235
     },
     {
       "method": "GET",
       "path": "/",
       "handler": "index",
       "file": "src/bookfriend/local/server.py",
-      "line": 1188
+      "line": 1248
     },
     {
       "method": "POST",
@@ -74058,6 +74649,14 @@
   ],
   "tests": [
     {
+      "path": "frontend/e2e/cloud.spec.ts",
+      "language": "typescript",
+      "kind": "e2e",
+      "cases": [
+        "device code login (SSE push), ticket thread and evidence attachment"
+      ]
+    },
+    {
       "path": "frontend/e2e/fixture_server.py",
       "language": "python",
       "kind": "e2e",
@@ -74255,7 +74854,9 @@
       "cases": [
         "opens the create form from a reply's request id and posts the thread",
         "lists tickets and shows a closed ticket as read-only",
-        "keeps the gateway error message when creation is refused"
+        "keeps the gateway error message when creation is refused",
+        "uploads an evidence attachment and downloads it through the local proxy",
+        "rates a resolved ticket and searches the knowledge base before creating"
       ]
     },
     {
@@ -75432,6 +76033,8 @@
         "test_change_password_renews_local_tokens_and_maps_validation_errors",
         "test_sessions_list_and_revoke_for_device_mode_only",
         "test_advance_renewal_order_flows_through_order_polling_and_conflicts",
+        "test_ticket_attachments_upload_download_and_guards",
+        "test_kb_self_service_and_ticket_satisfaction",
         "test_connect_events_streams_terminal_connected_status_as_sse",
         "test_connect_events_pushes_pending_then_connected_without_panel_polling",
         "test_slow_down_response_increases_polling_interval",

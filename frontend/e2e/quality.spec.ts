@@ -34,6 +34,10 @@ const BANNED_COPY = [
 ];
 
 test.describe("质量门禁：主题、长标题、移动端与 axe", () => {
+  // 12 axe passes on one page are heavy; a loaded Windows CI/desktop can exceed the default 45s timeout.
+  test.setTimeout(120_000);
+  // 12 axe passes on one page are heavy; a loaded Windows CI/desktop can exceed the default 45s timeout.
+  test.setTimeout(120_000);
   test("书架/欢迎/对话/审批/Inspector/移动端 12 次 axe 稳态；浅深主题、长标题与界面基调", async ({
     page,
     request,

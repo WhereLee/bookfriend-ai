@@ -115,6 +115,15 @@ class CloudTicketMessageRequest(BaseModel):
     body: str
 
 
+class CloudSatisfactionRequest(BaseModel):
+    satisfied: bool
+    note: str | None = None
+
+
+class CloudKbFeedbackRequest(BaseModel):
+    helpful: bool
+
+
 def _sse(payload: dict) -> str:
     data = json.dumps(payload, ensure_ascii=False)
     event_id = payload.get("seq")
@@ -984,6 +993,27 @@ def _register_cloud_routes(
                 "Cache-Control": "no-store",
             },
         )
+
+    @app.post("/api/cloud/tickets/{ticket_no}/satisfaction")
+    def cloud_rate_ticket(ticket_no: str, body: CloudSatisfactionRequest) -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.rate_ticket(ticket_no, body.satisfied, body.note)
+
+    @app.get("/api/cloud/kb")
+    def cloud_kb_search(q: str = "") -> list:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.kb_search(q)
+
+    @app.post("/api/cloud/kb/{article_id}/feedback")
+    def cloud_kb_feedback(article_id: int, body: CloudKbFeedbackRequest) -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.kb_feedback(article_id, body.helpful)
 
     @app.get("/api/cloud/usage/{request_id}")
     def cloud_usage_detail(request_id: str) -> dict:

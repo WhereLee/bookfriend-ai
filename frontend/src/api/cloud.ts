@@ -1,5 +1,6 @@
 import { ApiError, apiRequest } from "./client";
 import type {
+  CloudKbHit,
   CloudOrder,
   CloudSessionItem,
   CloudStatusPayload,
@@ -87,6 +88,24 @@ export const cloudApi = {
       method: "POST",
       body: { body },
     }),
+
+  rateTicket: (ticketNo: string, satisfied: boolean, note?: string) =>
+    apiRequest<CloudTicketDetail>(
+      `/api/cloud/tickets/${encodeURIComponent(ticketNo)}/satisfaction`,
+      {
+        method: "POST",
+        body: { satisfied, ...(note?.trim() ? { note: note.trim() } : {}) },
+      },
+    ),
+
+  kbSearch: (query: string) =>
+    apiRequest<CloudKbHit[]>(`/api/cloud/kb?q=${encodeURIComponent(query)}`),
+
+  kbFeedback: (articleId: number, helpful: boolean) =>
+    apiRequest<{ id: number; helpfulCount: number; unhelpfulCount: number }>(
+      `/api/cloud/kb/${articleId}/feedback`,
+      { method: "POST", body: { helpful } },
+    ),
 
   uploadTicketAttachment: (ticketNo: string, file: File) => {
     const form = new FormData();

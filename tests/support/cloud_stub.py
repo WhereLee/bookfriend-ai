@@ -141,6 +141,18 @@ class CloudGatewayStub:
         self.tickets: dict[str, dict[str, Any]] = {}
         self.ticket_attachments: dict[str, list[dict[str, Any]]] = {}
         self.attachment_counter = 0
+        self.kb_articles: list[dict[str, Any]] = [
+            {
+                "id": 1,
+                "slug": "dup-charge",
+                "title": "为什么会出现重复扣费",
+                "bodyMd": "一次回答只会结算一次：预冻结不是实扣，结算后会释放多余冻结并退回未用部分。",
+                "tags": ["扣费", "退款"],
+                "status": "PUBLISHED",
+                "helpfulCount": 0,
+                "unhelpfulCount": 0,
+            }
+        ]
         self.plan_catalog: dict[str, dict[str, Any]] = {
             "reader-pro-plus": {
                 "name": "书友旗舰版",
@@ -282,7 +294,14 @@ class CloudGatewayStub:
                 "user": dict(self.user),
             }
 
-    def _handle(self, method: str, path: str, headers: dict[str, str], raw: bytes) -> tuple[int, dict[str, str], bytes]:
+    def _handle(
+        self,
+        method: str,
+        path: str,
+        headers: dict[str, str],
+        raw: bytes,
+        query: str = "",
+    ) -> tuple[int, dict[str, str], bytes]:
         try:
             body = json.loads(raw.decode("utf-8")) if raw else None
         except (json.JSONDecodeError, UnicodeDecodeError):
@@ -413,6 +432,31 @@ class CloudGatewayStub:
                     self.chat_counter += 1
                     request_id = f"bfreq_stub_chat_{self.chat_counter:03d}"
                     self.last_chat_request_id = request_id
+                    model_name = (
+                        str(body.get("model"))
+                        if isinstance(body, dict) and body.get("model")
+                        else "cloud-flash"
+                    )
+                    self.usage_items.insert(
+                        0,
+                        {
+                            "id": 200 + self.chat_counter,
+                            "requestId": request_id,
+                            "model": model_name,
+                            "stream": True,
+                            "status": "COMPLETED",
+                            "settleStatus": "SETTLED",
+                            "promptTokens": 120,
+                            "completionTokens": 30,
+                            "costMicros": 45_000,
+                            "usageSource": "REPORTED",
+                            "errorCode": None,
+                            "ttftMs": 120,
+                            "totalMs": 800,
+                            "createdAt": "2026-12-31T08:00:00Z",
+                            "finishedAt": "2026-12-31T08:00:01Z",
+                        },
+                    )
                 headers = {
                     "Content-Type": "text/event-stream",
                     "Connection": "close",
@@ -454,12 +498,17 @@ class CloudGatewayStub:
                     "resolution": None,
                     "resolutionNote": None,
                     "assignedOpsId": None,
+                    "staffName": None,
+                    "priority": "P2",
                     "userId": None,
                     "userEmail": None,
                     "createdAt": "2026-12-31T08:00:00Z",
                     "updatedAt": "2026-12-31T08:00:00Z",
                     "resolvedAt": None,
                     "closedAt": None,
+                    "satisfaction": None,
+                    "satisfactionNote": None,
+                    "ratedAt": None,
                     "attachments": [],
                     "messages": [
                         {
@@ -788,6 +837,96 @@ class CloudGatewayStub:
                 return self._json(
                     200, {k: v for k, v in order.items() if k != "idempotencyKey"}
                 )
+        if method == "GET" and path == "/api/kb/articles":
+            from urllib.parse import parse_qs
+
+            query_text = (parse_qs(query).get("q") or [""])[0].strip().lower()
+            if not query_text:
+                return self._json(200, [])
+            tokens = [part for part in query_text.split() if part]
+            with self._lock:
+                hits = []
+                for article in self.kb_articles:
+                    if article["status"] != "PUBLISHED":
+                        continue
+                    title = article["title"].lower()
+                    tags = " ".join(article["tags"]).lower()
+                    body = article["bodyMd"].lower()
+                    score = 0
+                    for token in tokens:
+                        if token in title:
+                            score += 5
+                        if token in tags:
+                            score += 3
+                        if token in body:
+                            score += 1
+                    if score == 0:
+                        grams = {query_text[i : i + 2] for i in range(len(query_text) - 1)}
+                        score = sum(1 for gram in grams if gram in title)
+                    if score > 0:
+                        hits.append(
+                            {
+                                "id": article["id"],
+                                "slug": article["slug"],
+                                "title": article["title"],
+                                "bodyMd": article["bodyMd"],
+                                "tags": list(article["tags"]),
+                                "score": score,
+                            }
+                        )
+                hits.sort(key=lambda item: (-item["score"], item["id"]))
+                return self._json(200, hits[:3])
+        if (
+            method == "POST"
+            and path.startswith("/api/kb/articles/")
+            and path.endswith("/feedback")
+        ):
+            article_id = path.split("/")[4]
+            body_map = body if isinstance(body, dict) else {}
+            with self._lock:
+                article = next(
+                    (
+                        item
+                        for item in self.kb_articles
+                        if str(item["id"]) == article_id
+                        and item["status"] == "PUBLISHED"
+                    ),
+                    None,
+                )
+                if article is None:
+                    return self._api_error(404, "NOT_FOUND", "文章不存在")
+                if body_map.get("helpful") is True:
+                    article["helpfulCount"] += 1
+                else:
+                    article["unhelpfulCount"] += 1
+                return self._json(
+                    200,
+                    {
+                        "id": article["id"],
+                        "helpfulCount": article["helpfulCount"],
+                        "unhelpfulCount": article["unhelpfulCount"],
+                    },
+                )
+        if (
+            method == "POST"
+            and path.startswith("/api/me/tickets/")
+            and path.endswith("/satisfaction")
+        ):
+            ticket_no = path.split("/")[4]
+            body_map = body if isinstance(body, dict) else {}
+            with self._lock:
+                ticket = self.tickets.get(ticket_no)
+                if ticket is None:
+                    return self._api_error(404, "NOT_FOUND", "工单不存在")
+                if ticket["status"] not in {"RESOLVED", "CLOSED"}:
+                    return self._api_error(409, "CONFLICT", "工单解决后才能评价")
+                if ticket.get("satisfaction") is not None:
+                    return self._api_error(409, "CONFLICT", "工单已评价过")
+                ticket["satisfaction"] = 1 if body_map.get("satisfied") is True else 0
+                ticket["satisfactionNote"] = body_map.get("note")
+                ticket["ratedAt"] = "2026-12-31T09:30:00Z"
+                ticket["updatedAt"] = "2026-12-31T09:30:00Z"
+                return self._json(200, dict(ticket))
         return self._api_error(404, "NOT_FOUND", "未知路径")
 
     @staticmethod
@@ -867,9 +1006,9 @@ class CloudGatewayStub:
                 length = int(self.headers.get("Content-Length", "0") or "0")
                 raw = self.rfile.read(length) if length else b""
                 headers = {key.lower(): value for key, value in self.headers.items()}
-                path = self.path.split("?", 1)[0]
+                path, _, query = self.path.partition("?")
                 status, response_headers, data = stub._handle(
-                    self.command, path, headers, raw
+                    self.command, path, headers, raw, query
                 )
                 try:
                     self.send_response(status)

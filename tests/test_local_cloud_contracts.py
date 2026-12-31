@@ -1254,6 +1254,100 @@ def test_ticket_attachments_upload_download_and_guards(tmp_path: Path) -> None:
         stub.close()
 
 
+def test_kb_self_service_and_ticket_satisfaction(tmp_path: Path) -> None:
+    stub = CloudGatewayStub()
+    try:
+        with _cloud_only(tmp_path, stub) as (_runtime, client):
+            _connect_with_device(client, stub)
+
+            too_short = client.get("/api/cloud/kb", params={"q": "a"})
+            assert too_short.status_code == 400
+            hits = client.get("/api/cloud/kb", params={"q": "重复扣费"})
+            assert hits.status_code == 200, hits.text
+            data = hits.json()
+            assert len(data) == 1
+            assert data[0]["slug"] == "dup-charge"
+            assert data[0]["score"] > 0
+            missing = client.get("/api/cloud/kb", params={"q": "完全不存在的问题词"})
+            assert missing.status_code == 200
+            assert missing.json() == []
+
+            helpful = client.post("/api/cloud/kb/1/feedback", json={"helpful": True})
+            assert helpful.status_code == 200, helpful.text
+            assert helpful.json()["helpfulCount"] == 1
+            unhelpful = client.post("/api/cloud/kb/1/feedback", json={"helpful": False})
+            assert unhelpful.json()["helpfulCount"] == 1
+            assert unhelpful.json()["unhelpfulCount"] == 1
+            missing_article = client.post(
+                "/api/cloud/kb/99/feedback", json={"helpful": True}
+            )
+            assert missing_article.status_code == 400
+            assert "文章不存在" in missing_article.json()["error"]["message"]
+
+            created = client.post(
+                "/api/cloud/tickets",
+                json={
+                    "category": "OTHER",
+                    "subject": "满意度评价用例",
+                    "description": "解决之后再给这条工单一个评价。",
+                },
+            )
+            ticket_no = created.json()["ticketNo"]
+            early = client.post(
+                f"/api/cloud/tickets/{ticket_no}/satisfaction",
+                json={"satisfied": True},
+            )
+            assert early.status_code == 400
+            assert "解决后" in early.json()["error"]["message"]
+
+            stub.tickets[ticket_no]["status"] = "RESOLVED"
+            rated = client.post(
+                f"/api/cloud/tickets/{ticket_no}/satisfaction",
+                json={"satisfied": True, "note": "解释清楚"},
+            )
+            assert rated.status_code == 200, rated.text
+            assert rated.json()["satisfaction"] == 1
+            assert rated.json()["satisfactionNote"] == "解释清楚"
+            again = client.post(
+                f"/api/cloud/tickets/{ticket_no}/satisfaction",
+                json={"satisfied": False},
+            )
+            assert again.status_code == 400
+            assert "已评价" in again.json()["error"]["message"]
+            bad_ticket = client.post(
+                "/api/cloud/tickets/not-a-ticket/satisfaction",
+                json={"satisfied": True},
+            )
+            assert bad_ticket.status_code == 400
+
+        token_stub = CloudGatewayStub()
+        try:
+            with _cloud_only(tmp_path / "token", token_stub) as (_runtime, client):
+                _connect_with_token(client)
+                assert (
+                    client.get("/api/cloud/kb", params={"q": "扣费 退款"}).status_code
+                    == 409
+                )
+                assert (
+                    client.post(
+                        "/api/cloud/kb/1/feedback", json={"helpful": True}
+                    ).status_code
+                    == 409
+                )
+                assert (
+                    client.post(
+                        "/api/cloud/tickets/btk_any001/satisfaction",
+                        json={"satisfied": True},
+                    ).status_code
+                    == 409
+                )
+                assert token_stub.requests_to("/api/kb/articles") == []
+        finally:
+            token_stub.close()
+    finally:
+        stub.close()
+
+
 def test_connect_events_streams_terminal_connected_status_as_sse(
     tmp_path: Path,
 ) -> None:

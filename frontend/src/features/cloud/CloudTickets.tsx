@@ -2,7 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 
 import { cloudApi } from "@/api/cloud";
 import { toApiError } from "@/api/client";
-import type { CloudTicketAttachment, CloudTicketDetail, CloudTicketSummary } from "@/api/types";
+import type {
+  CloudKbHit,
+  CloudTicketAttachment,
+  CloudTicketDetail,
+  CloudTicketSummary,
+} from "@/api/types";
 import { Button } from "@/components/ui/Button";
 
 const STATUS_LABELS: Readonly<Record<string, string>> = {
@@ -68,6 +73,10 @@ export function CloudTickets({ draftRequestId, onDraftConsumed }: CloudTicketsPr
   const [requestId, setRequestId] = useState("");
   const [orderNo, setOrderNo] = useState("");
   const [replyBody, setReplyBody] = useState("");
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [kbHits, setKbHits] = useState<CloudKbHit[] | null>(null);
+  const [kbNote, setKbNote] = useState<string | null>(null);
+  const [ratingNote, setRatingNote] = useState("");
 
   const applyList = useCallback((items: CloudTicketSummary[]) => {
     setTickets(items);
@@ -101,12 +110,24 @@ export function CloudTickets({ draftRequestId, onDraftConsumed }: CloudTicketsPr
         requestId: (requestId.trim() || draftRequestId || "").trim() || undefined,
         orderNo: orderNo.trim() || undefined,
       });
-      setDetail(created);
+      let view = created;
+      if (pendingFile) {
+        try {
+          await cloudApi.uploadTicketAttachment(created.ticketNo, pendingFile);
+          view = await cloudApi.ticketDetail(created.ticketNo);
+        } catch (uploadError) {
+          setError(`工单已创建，但证据附件未上传成功：${toApiError(uploadError).message}`);
+        }
+        setPendingFile(null);
+      }
+      setDetail(view);
       setMode("detail");
       setSubject("");
       setDescription("");
       setRequestId("");
       setOrderNo("");
+      setKbHits(null);
+      setKbNote(null);
       onDraftConsumed?.();
       reloadList();
     } catch (caught) {
@@ -142,6 +163,49 @@ export function CloudTickets({ draftRequestId, onDraftConsumed }: CloudTicketsPr
       setDetail(await cloudApi.replyTicket(detail.ticketNo, replyBody.trim()));
       setReplyBody("");
       reloadList();
+    } catch (caught) {
+      setError(toApiError(caught).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleKbSearch() {
+    setError(null);
+    setKbNote(null);
+    const query = `${subject} ${description}`.trim();
+    if (query.length < 2) {
+      setError("请先填写标题或问题描述，再检索知识库。");
+      return;
+    }
+    try {
+      setKbHits(await cloudApi.kbSearch(query.slice(0, 100)));
+    } catch (caught) {
+      setError(toApiError(caught).message);
+    }
+  }
+
+  async function handleKbFeedback(hit: CloudKbHit, helpful: boolean) {
+    setError(null);
+    try {
+      const updated = await cloudApi.kbFeedback(hit.id, helpful);
+      setKbNote(
+        helpful
+          ? `已记录：《${hit.title}》有帮助（有帮助 ${updated.helpfulCount} / 没帮助 ${updated.unhelpfulCount}）。问题已解决的话无需再提交工单。`
+          : `已记录：《${hit.title}》没有解决你的问题（有帮助 ${updated.helpfulCount} / 没帮助 ${updated.unhelpfulCount}），请继续填写并提交工单。`,
+      );
+    } catch (caught) {
+      setError(toApiError(caught).message);
+    }
+  }
+
+  async function handleRate(satisfied: boolean) {
+    if (busy || !detail) return;
+    setError(null);
+    setBusy(true);
+    try {
+      setDetail(await cloudApi.rateTicket(detail.ticketNo, satisfied, ratingNote));
+      setRatingNote("");
     } catch (caught) {
       setError(toApiError(caught).message);
     } finally {
@@ -263,6 +327,67 @@ export function CloudTickets({ draftRequestId, onDraftConsumed }: CloudTicketsPr
               placeholder="订单号（可选，如 bfpay_…）"
             />
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              disabled={busy}
+              onClick={() => void handleKbSearch()}
+            >
+              先搜知识库
+            </Button>
+            <label className="text-fg-subtle text-[11px]">
+              随工单附证据（可选）
+              <input
+                aria-label="随工单附上证据文件（可选）"
+                type="file"
+                className="ml-1 text-xs"
+                disabled={busy}
+                onChange={(event) => {
+                  setPendingFile(event.target.files?.[0] ?? null);
+                }}
+              />
+            </label>
+          </div>
+          {kbHits ? (
+            <div
+              className="border-line bg-surface space-y-1 rounded-md border p-2"
+              data-testid="kb-hits"
+            >
+              {kbHits.length === 0 ? (
+                <p className="text-fg-subtle text-[11px]">知识库没有匹配文章，可以直接提交工单。</p>
+              ) : (
+                kbHits.map((hit) => (
+                  <div key={hit.id} className="space-y-0.5">
+                    <p className="text-fg text-xs font-medium">{hit.title}</p>
+                    <p className="text-fg-muted text-[11px]">{hit.bodyMd}</p>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleKbFeedback(hit, true)}
+                      >
+                        有帮助（已解决）
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleKbFeedback(hit, false)}
+                      >
+                        没解决
+                      </Button>
+                    </div>
+                  </div>
+                ))
+              )}
+              {kbNote ? <p className="text-fg-subtle text-[11px]">{kbNote}</p> : null}
+            </div>
+          ) : null}
           <div className="flex items-center gap-2">
             <Button variant="secondary" size="sm" type="submit" disabled={busy}>
               提交工单
@@ -312,15 +437,55 @@ export function CloudTickets({ draftRequestId, onDraftConsumed }: CloudTicketsPr
             {detail.requestId ? ` · 请求编号 ${detail.requestId}` : ""}
             {detail.orderNo ? ` · 订单号 ${detail.orderNo}` : ""}
           </p>
+          <p className="text-fg-subtle">
+            处理人：{detail.staffName ? `工作人员（${detail.staffName}）` : "待工作人员认领"}
+            {detail.priority ? ` · 优先级 ${detail.priority}` : ""}
+          </p>
           {detail.resolution ? (
             <p className="text-fg-subtle">
               处理结论：{RESOLUTION_LABELS[detail.resolution] ?? detail.resolution}
               {detail.resolutionNote ? ` · ${detail.resolutionNote}` : ""}
             </p>
           ) : null}
+          {detail.status === "RESOLVED" || detail.status === "CLOSED" ? (
+            detail.satisfaction === 1 || detail.satisfaction === 0 ? (
+              <p className="text-fg-subtle">
+                我的评价：{detail.satisfaction === 1 ? "满意" : "不满意"}
+                {detail.satisfactionNote ? ` · ${detail.satisfactionNote}` : ""}
+              </p>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-fg-subtle text-[11px]">这次处理你满意吗？</span>
+                <input
+                  aria-label="评价说明"
+                  className={`${inputClass} max-w-44`}
+                  value={ratingNote}
+                  onChange={(event) => setRatingNote(event.target.value)}
+                  placeholder="评价说明（可选）"
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void handleRate(true)}
+                >
+                  满意
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void handleRate(false)}
+                >
+                  不满意
+                </Button>
+              </div>
+            )
+          ) : null}
           <div className="space-y-1" data-testid="ticket-attachments">
             <p className="text-fg-subtle text-[11px]">
-              证据附件（PNG / JPEG / WebP / PDF / 纯文本，单个 ≤2 MB，最多 5 个；下载走本地代理，不暴露云端令牌）
+              证据附件（PNG / JPEG / WebP / PDF / 纯文本，单个 ≤2 MB，最多 5
+              个；下载走本地代理，不暴露云端令牌）
             </p>
             {(detail.attachments ?? []).length > 0 ? (
               <ul className="space-y-1">

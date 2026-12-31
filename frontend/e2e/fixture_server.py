@@ -814,6 +814,11 @@ def install_cloud_hooks(app: object, stub: object) -> None:
         stub.approve_device()  # type: ignore[attr-defined]
         return {"approved": True}
 
+    @app.post("/__e2e/cloud/pay-order/{order_no}")  # type: ignore[attr-defined]
+    def pay_cloud_order(order_no: str) -> dict[str, object]:
+        stub.pay_order(order_no)  # type: ignore[attr-defined]
+        return {"paid": True}
+
 
 def main() -> None:
     port = int(os.environ.get("E2E_PORT", "8231"))

@@ -444,6 +444,9 @@ export interface CloudTicketSummary {
   resolution?: string | null;
   resolutionNote?: string | null;
   assignedOpsId?: number | null;
+  staffName?: string | null;
+  priority?: string | null;
+  tags?: string[];
   createdAt: string | null;
   updatedAt: string | null;
   resolvedAt?: string | null;
@@ -460,8 +463,20 @@ export interface CloudTicketAttachment {
 
 export interface CloudTicketDetail extends CloudTicketSummary {
   closedAt?: string | null;
+  satisfaction?: number | null;
+  satisfactionNote?: string | null;
+  ratedAt?: string | null;
   attachments?: CloudTicketAttachment[];
   messages: CloudTicketMessage[];
+}
+
+export interface CloudKbHit {
+  id: number;
+  slug: string;
+  title: string;
+  bodyMd: string;
+  tags: string[];
+  score: number;
 }
 
 export interface CloudTicketPage {

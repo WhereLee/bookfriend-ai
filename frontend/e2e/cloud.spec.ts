@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
 
-import { watchPageErrors } from "./helpers";
+import { sendMessage, watchPageErrors } from "./helpers";
 
 const SAMPLE_BOOK = "云端面板测试";
 const SAMPLE_FILE = new URL("./fixtures/shediao-mode.txt", import.meta.url);
@@ -87,6 +87,36 @@ test.describe("cloud panel against the loopback gateway stub", () => {
       timeout: 15_000,
     });
     await expect(dialog.getByRole("alert")).toHaveCount(0);
+
+    // 4. Cloud chat: switch to the cloud model, send a message, open its cost detail.
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await page.getByRole("button", { name: /^选择模型，当前/ }).click();
+    await page.getByRole("radio", { name: /bookfriend-cloud \/ cloud-flash/ }).click();
+    await expect(
+      page.getByRole("button", { name: /选择模型，当前 bookfriend-cloud \/ cloud-flash/ }),
+    ).toBeVisible({ timeout: 15_000 });
+    await sendMessage(page, "请用云端模型简单回答一句");
+    const costButton = page.getByRole("button", {
+      name: /查看此回复的费用（请求 bfreq_stub_chat_/,
+    });
+    await expect(costButton).toBeVisible({ timeout: 20_000 });
+    await costButton.click();
+    await expect(page.getByText("实扣")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/请求编号/)).toBeVisible();
+
+    // 5. Top-up order from the panel: the stub pays it and polling flips the order to PAID.
+    await page.getByRole("button", { name: "打开云端服务面板" }).click();
+    const panel = page.getByRole("dialog");
+    await expect(panel.getByText("充值 / 套餐")).toBeVisible({ timeout: 15_000 });
+    await panel.getByRole("button", { name: "购买" }).first().click();
+    const orderState = panel.getByTestId("cloud-order-state");
+    await expect(orderState).toBeVisible({ timeout: 15_000 });
+    const orderNo = /BFP\d+/.exec(await orderState.innerText())?.[0];
+    expect(orderNo).toBeTruthy();
+    const paid = await request.post(`/__e2e/cloud/pay-order/${orderNo}`);
+    expect(paid.ok()).toBe(true);
+    await expect(orderState).toContainText("PAID", { timeout: 25_000 });
 
     expect(errors).toEqual([]);
   });

@@ -244,7 +244,9 @@ describe("CloudTickets", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<CloudTickets />);
-    await user.click(await screen.findByRole("button", { name: `打开工单 ${OPEN_SUMMARY.ticketNo}` }));
+    await user.click(
+      await screen.findByRole("button", { name: `打开工单 ${OPEN_SUMMARY.ticketNo}` }),
+    );
     expect(await screen.findByText("暂无附件")).toBeInTheDocument();
 
     const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "扣费截图.png", {
@@ -258,5 +260,81 @@ describe("CloudTickets", () => {
     await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
     expect(clickSpy).toHaveBeenCalledTimes(1);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock-attachment");
+  });
+
+  it("rates a resolved ticket and searches the knowledge base before creating", async () => {
+    const user = userEvent.setup();
+    const ratedBodies: unknown[] = [];
+    const feedbackBodies: unknown[] = [];
+    const kbQueries: string[] = [];
+    const resolvedDetail = {
+      ...CREATED,
+      status: "RESOLVED",
+      staffName: "小王",
+      priority: "P1",
+      resolution: "EXPLAINED",
+      resolutionNote: "已说明计费规则。",
+      resolvedAt: "2026-12-31T09:00:00Z",
+      satisfaction: null,
+      satisfactionNote: null,
+    };
+    const ratedDetail = { ...resolvedDetail, satisfaction: 1, satisfactionNote: "解释清楚" };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (method === "GET" && url.startsWith("/api/cloud/tickets?")) {
+        return jsonResponse(200, {
+          items: [{ ...OPEN_SUMMARY, status: "RESOLVED" }],
+          nextBeforeId: null,
+        });
+      }
+      if (method === "GET" && url === `/api/cloud/tickets/${OPEN_SUMMARY.ticketNo}`) {
+        return jsonResponse(200, ratedBodies.length > 0 ? ratedDetail : resolvedDetail);
+      }
+      if (method === "POST" && url === `/api/cloud/tickets/${OPEN_SUMMARY.ticketNo}/satisfaction`) {
+        ratedBodies.push(JSON.parse(String(init?.body ?? "{}")));
+        return jsonResponse(200, ratedDetail);
+      }
+      if (method === "GET" && url.startsWith("/api/cloud/kb?q=")) {
+        kbQueries.push(decodeURIComponent(url.split("q=")[1] ?? ""));
+        return jsonResponse(200, [
+          {
+            id: 1,
+            slug: "dup-charge",
+            title: "为什么会出现重复扣费",
+            bodyMd: "一次回答只会结算一次。",
+            tags: ["扣费"],
+            score: 5,
+          },
+        ]);
+      }
+      if (method === "POST" && url === "/api/cloud/kb/1/feedback") {
+        feedbackBodies.push(JSON.parse(String(init?.body ?? "{}")));
+        return jsonResponse(200, { id: 1, helpfulCount: 1, unhelpfulCount: 0 });
+      }
+      return jsonResponse(404, { error: { code: "NOT_FOUND", message: `${method} ${url}` } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<CloudTickets />);
+    await user.click(
+      await screen.findByRole("button", { name: `打开工单 ${OPEN_SUMMARY.ticketNo}` }),
+    );
+    expect(await screen.findByText(/处理人：工作人员（小王）/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText("评价说明"), "解释清楚");
+    await user.click(screen.getByRole("button", { name: "满意" }));
+    expect(ratedBodies).toEqual([{ satisfied: true, note: "解释清楚" }]);
+    expect(await screen.findByText(/我的评价：满意/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "返回列表" }));
+    await user.click(screen.getByRole("button", { name: "新建工单" }));
+    await user.type(screen.getByLabelText("工单标题"), "扣费被扣了两次");
+    await user.type(screen.getByLabelText("问题描述"), "这条回答是不是重复扣费了？");
+    await user.click(screen.getByRole("button", { name: "先搜知识库" }));
+    expect(await screen.findByText("为什么会出现重复扣费")).toBeInTheDocument();
+    expect(kbQueries[0]).toContain("扣费被扣了两次");
+    await user.click(screen.getByRole("button", { name: "有帮助（已解决）" }));
+    expect(feedbackBodies).toEqual([{ helpful: true }]);
+    expect(await screen.findByText(/已记录：《为什么会出现重复扣费》有帮助/)).toBeInTheDocument();
   });
 });

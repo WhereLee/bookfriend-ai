@@ -8,6 +8,7 @@ import re
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from dataclasses import dataclass
@@ -797,6 +798,25 @@ class CloudClient:
     def reply_ticket(self, token: str, ticket_no: str, body: str) -> Any:
         return self._ticket_mutation(
             f"/api/me/tickets/{ticket_no}/messages", token, {"body": body}
+        )
+
+    def rate_ticket(
+        self, token: str, ticket_no: str, payload: dict[str, Any]
+    ) -> Any:
+        return self._ticket_mutation(
+            f"/api/me/tickets/{ticket_no}/satisfaction", token, payload
+        )
+
+    def kb_search(self, token: str, query: str) -> Any:
+        return self._authorized_get(
+            f"/api/kb/articles?q={urllib.parse.quote(query)}", token
+        )
+
+    def kb_feedback(self, token: str, article_id: int, helpful: bool) -> Any:
+        return self._ticket_mutation(
+            f"/api/kb/articles/{int(article_id)}/feedback",
+            token,
+            {"helpful": bool(helpful)},
         )
 
     def _raw_http(
@@ -1929,6 +1949,54 @@ class CloudService:
         return self._authorized(
             lambda token: self._client.reply_ticket(token, cleaned, text)
         )
+
+    def rate_ticket(
+        self, ticket_no: str, satisfied: bool, note: str | None = None
+    ) -> dict[str, Any]:
+        self._require_reader_mode("评价工单")
+        cleaned = ticket_no.strip() if isinstance(ticket_no, str) else ""
+        if not TICKET_NO_PATTERN.match(cleaned):
+            raise LocalValidationError("ticketNo is invalid")
+        if not isinstance(satisfied, bool):
+            raise LocalValidationError("请选择满意或不满意。")
+        payload: dict[str, Any] = {"satisfied": satisfied}
+        if isinstance(note, str) and note.strip():
+            text = note.strip()
+            if len(text) > 500:
+                raise LocalValidationError("评价说明不能超过 500 个字符。")
+            payload["note"] = text
+        return self._authorized(
+            lambda token: self._client.rate_ticket(token, cleaned, payload)
+        )
+
+    def kb_search(self, query: str) -> list[dict[str, Any]]:
+        self._require_reader_mode("检索知识库")
+        text = query.strip() if isinstance(query, str) else ""
+        if len(text) < 2:
+            raise LocalValidationError("请输入至少 2 个字符的问题关键词。")
+        payload = self._authorized(
+            lambda token: self._client.kb_search(token, text[:100])
+        )
+        if not isinstance(payload, list):
+            raise CloudError(
+                "云端知识库响应格式不正确。", code="CLOUD_CONNECT_FAILED"
+            )
+        return [item for item in payload if isinstance(item, dict)]
+
+    def kb_feedback(self, article_id: int, helpful: bool) -> dict[str, Any]:
+        self._require_reader_mode("反馈知识库文章")
+        if not isinstance(article_id, int) or article_id <= 0:
+            raise LocalValidationError("articleId is invalid")
+        if not isinstance(helpful, bool):
+            raise LocalValidationError("helpful is invalid")
+        payload = self._authorized(
+            lambda token: self._client.kb_feedback(token, article_id, helpful)
+        )
+        if not isinstance(payload, dict):
+            raise CloudError(
+                "云端知识库反馈响应格式不正确。", code="CLOUD_CONNECT_FAILED"
+            )
+        return payload
 
     def upload_ticket_attachment(
         self,
