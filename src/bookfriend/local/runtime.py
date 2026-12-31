@@ -34,6 +34,7 @@ from ..harness.jobs import (
 from ..harness.llm import (
     LlmRuntime,
     ProviderCircuitBreaker,
+    RetryPolicy,
     Route,
     RoutePlan,
 )
@@ -69,9 +70,11 @@ from ..harness.tools import (
 )
 from ..harness.tools.output import ToolOutputPolicy
 from .approval import LocalApprovalBroker
+from .cloud import CLOUD_ROUTE_ID, CloudService
 from .config import (
     LocalSettings,
     UNTRUSTED_CONTENT_SECTION,
+    compute_effective_profile,
 )
 from .errors import (
     CompactionFailureError,
@@ -92,6 +95,7 @@ from .runtime_routing import RuntimeRoutingMixin
 from .runtime_support import (
     _default_pre_execute as _default_pre_execute,
     _ModelRouteChoice as _ModelRouteChoice,
+    _CloudChatAdapter as _CloudChatAdapter,
     _build_adapter as _build_adapter,
     _build_llm as _build_llm,
     _partial_text as _partial_text,
@@ -171,6 +175,7 @@ class LocalRuntime(
             str, tuple[str, Callable[[], None]]
         ] = {}
         self._init_storage()
+        self.cloud = self._build_cloud_service()
         if llm is not None:
             if route_plan is None:
                 raise ValueError("route_plan is required when llm is injected")
@@ -185,7 +190,31 @@ class LocalRuntime(
                 self.circuit_breaker,
                 self.model_configured,
             ) = _build_llm(self.settings)
-        self._base_route_plan = self.route_plan
+        self._local_routes = (
+            list(self.route_plan.routes) if self.route_plan is not None else []
+        )
+        if self.cloud is not None:
+            if self.llm is None:
+                self.llm = LlmRuntime()
+            self.llm.register_adapter(
+                [CLOUD_ROUTE_ID],
+                _CloudChatAdapter(
+                    token_provider=self.cloud.ensure_access_token,
+                    models_provider=self.cloud.chat_models,
+                    base_url=f"{self.settings.cloud_base_url.rstrip('/')}/v1",
+                    route_id=CLOUD_ROUTE_ID,
+                    retry_policy=RetryPolicy(),
+                ),
+            )
+            routes = (*self._local_routes, *self._cloud_routes())
+            self._base_route_plan = RoutePlan(routes=routes) if routes else None
+            self.route_plan = self._base_route_plan
+            self.model_configured = bool(routes)
+            self._effective = compute_effective_profile(
+                self.settings, self._candidate_endpoints()
+            )
+        else:
+            self._base_route_plan = self.route_plan
         self._model_choices = self._build_model_choices()
         self._active_model_index = 0
         self._model_selection_warning: dict[str, Any] | None = None
@@ -225,6 +254,25 @@ class LocalRuntime(
         binder = getattr(self._session_policy, "bind_tools", None)
         if callable(binder):
             binder(self.tools)
+        if self.cloud is not None:
+            self.cloud.set_on_change(self._on_cloud_changed)
+            self.cloud.start_background_refresh()
+
+    def _build_cloud_service(self) -> CloudService | None:
+        if not self.settings.cloud_base_url:
+            return None
+        return CloudService(
+            self.settings.cloud_base_url,
+            self.settings.cloud_timeout_s,
+            self.settings.cloud_device_poll_max_s,
+            self._data_dir,
+        )
+
+    def _on_cloud_changed(self) -> None:
+        try:
+            self.reload_cloud_routes()
+        except Exception:
+            log.warning("failed to reload cloud routes", exc_info=True)
 
     def _init_storage(self) -> None:
         self._effective = self.settings.effective_profile()
@@ -318,24 +366,37 @@ class LocalRuntime(
         unsubscribe = handle.session.add_listener(
             lambda events: self._on_events(session_id, events)
         )
+        state = _SessionState(
+            handle=handle,
+            loop=None,
+            agent=None,
+            meter=None,
+            unsubscribe=unsubscribe,
+            live_text=_partial_text(handle.session),
+            published_event_count=handle.session.seq,
+            route_plan=self.route_plan,
+            projection=projection,
+            catalog_entries=catalog,
+            catalog_ids=catalog_ids,
+        )
+        if (
+            self.model_configured
+            and self.llm is not None
+            and self.route_plan is not None
+        ):
+            self._attach_agent(state)
+        return state
+
+    def _attach_agent(self, state: _SessionState) -> None:
+        """Builds the loop/agent for a slot when a model route is available."""
         if (
             not self.model_configured
             or self.llm is None
             or self.route_plan is None
+            or state.agent is not None
         ):
-            return _SessionState(
-                handle=handle,
-                loop=None,
-                agent=None,
-                meter=None,
-                unsubscribe=unsubscribe,
-                live_text=_partial_text(handle.session),
-                published_event_count=handle.session.seq,
-                route_plan=self.route_plan,
-                projection=projection,
-                catalog_entries=catalog,
-                catalog_ids=catalog_ids,
-            )
+            return
+        session_id = state.handle.id
         route = self.route_plan.routes[0]
         meter = TokenMeter()
         compaction = self._compaction(route, meter)
@@ -359,7 +420,9 @@ class LocalRuntime(
         )
         tool_filter: tuple[str, ...] | None = None
         if self._session_policy is not None:
-            policy_filter = self._session_policy.tool_filter(handle.session.header)
+            policy_filter = self._session_policy.tool_filter(
+                state.handle.session.header
+            )
             if policy_filter is not None:
                 tool_filter = tuple(policy_filter)
         options = AgentOptions(
@@ -373,24 +436,17 @@ class LocalRuntime(
             route_plan=self.route_plan,
             tool_filter=tool_filter,
         )
-        agent = loop.resume(handle.session, options).agent
+        agent = loop.resume(state.handle.session, options).agent
         if self.subagents is not None:
             self.subagents.register(agent)
         if self.jobs_notifier is not None:
             self.jobs_notifier.watch_agent(agent)
-        return _SessionState(
-            handle=handle,
-            loop=loop,
-            agent=agent,
-            meter=meter,
-            unsubscribe=unsubscribe,
-            live_text=_partial_text(handle.session),
-            published_event_count=handle.session.seq,
-            route_plan=self.route_plan,
-            projection=projection,
-            catalog_entries=catalog,
-            catalog_ids=catalog_ids,
-        )
+        state.loop = loop
+        state.agent = agent
+        state.meter = meter
+        state.route_plan = self.route_plan
+        state.context_key = None
+        state.view_seq = -1
 
     def _reject_subagent_session(self, header: SessionHeader | None) -> None:
         if header is not None and header.origin == "subagent":
@@ -1381,6 +1437,12 @@ class LocalRuntime(
             except Exception:
                 log.warning("failed to unmount domain packs", exc_info=True)
             self._domain_mount = None
+        cloud = getattr(self, "cloud", None)
+        if cloud is not None:
+            try:
+                cloud.close()
+            except Exception:
+                log.warning("failed to close cloud service", exc_info=True)
 
     def _cancel_agent_orchestration(self, agent: Any) -> None:
         if self.subagents is not None:

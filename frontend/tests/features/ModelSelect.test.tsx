@@ -91,4 +91,37 @@ describe("ModelSelect", () => {
     );
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("marks cloud subscription routes with a 云端 badge and matches them in search", async () => {
+    const user = userEvent.setup();
+    const cloudRoute: ModelRouteInfo = {
+      provider: "bookfriend-cloud",
+      model: "cloud-pro",
+      protocol: "chat_completions",
+      contextWindow: 256_000,
+      maxOutputTokens: 16_384,
+      cloud: true,
+    };
+    const onSelectModel = vi.fn();
+    render(
+      <ModelSelect
+        health={makeHealth({
+          provider: "p",
+          model: "m",
+          routes: [routeP, routeQ, cloudRoute, { ...routeP, provider: "s", model: "m4" }],
+        })}
+        onSelectModel={onSelectModel}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "选择模型，当前 p / m" }));
+    const cloudRadio = screen.getByRole("radio", {
+      name: "切换模型到 bookfriend-cloud / cloud-pro",
+    });
+    expect(cloudRadio).toHaveTextContent("云端");
+    await user.type(screen.getByLabelText("搜索模型"), "云端");
+    expect(screen.getByText("cloud-pro")).toBeInTheDocument();
+    expect(screen.queryByText("m2")).toBeNull();
+    await user.click(cloudRadio);
+    expect(onSelectModel).toHaveBeenCalledWith(cloudRoute);
+  });
 });

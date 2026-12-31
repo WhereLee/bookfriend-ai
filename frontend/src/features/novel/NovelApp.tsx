@@ -12,6 +12,7 @@ import {
 } from "@/api/novel";
 import type { ChatMessage, ModelRouteInfo, SessionListIssue } from "@/api/types";
 import { useToast } from "@/components/ui/Toast";
+import { CloudPanel } from "@/features/cloud/CloudPanel";
 import { BookshelfPage } from "@/features/novel/BookshelfPage";
 import { NovelCitationProvider } from "@/features/novel/NovelCitation";
 import {
@@ -849,6 +850,7 @@ export function NovelApp() {
           void handleSelectModel(route);
         }}
         modelSwitchBusy={modelSwitchBusy}
+        cloudSlot={<CloudPanel health={health} />}
         controller={controller}
         draftValue={draft.value}
         onDraftChange={draft.setValue}

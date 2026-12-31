@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
 import { MESSAGE_WINDOW } from "@/lib/constants";
 import { cn } from "@/lib/cn";
+import { CloudQuotaActions } from "@/features/cloud/CloudQuotaActions";
 import { errorGuidance } from "@/lib/errorGuidance";
 import { connectionInterruption, isThreadStreaming } from "@/lib/sessionState";
 import {
@@ -386,11 +387,16 @@ export function Thread({
                 <p className="text-fg-muted mt-0.5 text-xs leading-5">
                   {view.retryState?.exhausted && view.lastTurnError.code === "CONTENT_REFUSED"
                     ? `当前模型连续重试 ${view.retryState.maxAttempts} 次仍未成功，建议切换模型后重试。`
-                    : (errorGuidance(view.lastTurnError) ?? view.lastTurnError.message)}
+                    : (errorGuidance(view.lastTurnError, {
+                        cloudConnected: health?.cloud?.connected === true,
+                      }) ?? view.lastTurnError.message)}
                 </p>
                 <p className="text-fg-subtle mt-0.5 font-mono text-[11px]">
                   {view.lastTurnError.code}
                 </p>
+                {health?.cloud?.connected && view.lastTurnError.code === "QUOTA" ? (
+                  <CloudQuotaActions />
+                ) : null}
               </div>
               <Button
                 variant="outline"

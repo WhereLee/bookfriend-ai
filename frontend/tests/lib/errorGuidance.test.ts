@@ -44,4 +44,18 @@ describe("error guidance", () => {
     expect(errorGuidance({ code: "SOMETHING", status: 409 })).toBeUndefined();
     expect(errorGuidance({ code: "AGENT_BUSY" })).toMatch(/等待|停止/);
   });
+
+  it("uses cloud-specific guidance only when the cloud subscription is connected", () => {
+    const auth = { code: "AUTH", status: 401, retryable: false };
+    const quota = { code: "QUOTA", status: 402, retryable: false };
+    expect(errorGuidance(auth, { cloudConnected: true })).toContain("云端服务");
+    expect(errorGuidance(quota, { cloudConnected: true })).toContain("云端额度不足");
+    expect(
+      errorGuidance({ code: "STREAM_CLOSED", status: 502 }, { cloudConnected: true }),
+    ).toContain("云端连接中断");
+    expect(errorGuidance({ code: "CLOUD_AUTH_FAILED", status: 401 })).toContain("云端服务");
+    expect(errorGuidance(auth, { cloudConnected: false })).toContain("API Key");
+    expect(errorGuidance(quota, { cloudConnected: false })).toContain("供应商");
+    expect(errorDetail(auth, { cloudConnected: true })).toContain("云端服务");
+  });
 });

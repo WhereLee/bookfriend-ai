@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from ..harness.agent import (
     InboxProjection,
@@ -12,6 +13,8 @@ from ..harness.compaction import (
     CompactionError,
 )
 from ..harness.llm import (
+    LlmAdapter,
+    LlmModelConfig,
     LlmProviderConfig,
     LlmRuntime,
     ProviderCircuitBreaker,
@@ -25,8 +28,14 @@ from ..harness.llm.adapters import (
     OpenAIChatAdapter,
     OpenAIResponsesAdapter,
 )
-from ..harness.llm.config import LlmModelConfig
-from ..harness.llm.errors import DEFAULT_RETRYABLE_CODES, LlmError
+from ..harness.llm.errors import (
+    AUTH,
+    DEFAULT_RETRYABLE_CODES,
+    MISSING_CREDENTIAL,
+    TRANSPORT,
+    LlmError,
+)
+from ..harness.standards import LLM_DEFAULT_MAX_OUTPUT_TOKENS
 from ..harness.llm.protocols import (
     ANTHROPIC_MESSAGES,
     CHAT_COMPLETIONS,
@@ -34,6 +43,7 @@ from ..harness.llm.protocols import (
     normalize_protocol,
     protocol_route_id,
 )
+from .cloud import CloudError, CloudModel
 from ..harness.session import (
     SessionHeader,
 )
@@ -158,6 +168,140 @@ def _build_llm(
     if not routes:
         return None, None, breaker, False
     return llm, RoutePlan(routes=tuple(routes)), breaker, True
+
+class _CloudChatAdapter(LlmAdapter):
+    """OpenAI-compatible cloud adapter whose bearer token and model list resolve per call.
+
+    The gateway rotates access tokens (~30 min); rebuilding the inner adapter when the
+    token or the model list changes keeps long-lived sessions working without changing
+    any harness adapter contract.
+    """
+
+    def __init__(
+        self,
+        *,
+        token_provider: Callable[[], str],
+        models_provider: Callable[[], tuple[CloudModel, ...]],
+        base_url: str,
+        route_id: str,
+        retry_policy: RetryPolicy,
+    ) -> None:
+        self._token_provider = token_provider
+        self._models_provider = models_provider
+        self._base_url = base_url
+        self._route_id = route_id
+        self._retry_policy = retry_policy
+        self._lock = threading.Lock()
+        self._inner: OpenAIChatAdapter | None = None
+        self._token: str | None = None
+        self._fingerprint: tuple[Any, ...] | None = None
+        self._metadata: OpenAIChatAdapter | None = None
+        self._metadata_fingerprint: tuple[Any, ...] | None = None
+
+    def _build_inner(
+        self, token: str, models: tuple[CloudModel, ...]
+    ) -> OpenAIChatAdapter:
+        max_output = max(
+            (model.max_output_tokens for model in models),
+            default=LLM_DEFAULT_MAX_OUTPUT_TOKENS,
+        )
+        config = LlmProviderConfig(
+            provider=self._route_id,
+            display_name="BookFriend Cloud",
+            base_url=self._base_url,
+            api_key=token,
+            max_output_tokens=max_output,
+            models=tuple(
+                LlmModelConfig(
+                    id=model.id,
+                    name=model.display_name or model.id,
+                    context_window=model.context_window,
+                    max_tokens=model.max_output_tokens,
+                )
+                for model in models
+            ),
+            retry_policy=self._retry_policy,
+        )
+        return OpenAIChatAdapter(config)
+
+    def _current(self) -> OpenAIChatAdapter:
+        try:
+            token = self._token_provider()
+        except CloudError as exc:
+            code = (
+                TRANSPORT
+                if exc.code == "CLOUD_UNREACHABLE"
+                else (
+                    MISSING_CREDENTIAL
+                    if exc.code == "CLOUD_AUTH_FAILED"
+                    else AUTH
+                )
+            )
+            raise LlmError.create(str(exc), code) from exc
+        models = tuple(self._models_provider())
+        fingerprint = tuple(
+            (m.id, m.display_name, m.context_window, m.max_output_tokens)
+            for m in models
+        )
+        with self._lock:
+            if (
+                self._inner is None
+                or token != self._token
+                or fingerprint != self._fingerprint
+            ):
+                self._inner = self._build_inner(token, models)
+                self._token = token
+                self._fingerprint = fingerprint
+            return self._inner
+
+    def _models_fingerprint(
+        self, models: tuple[CloudModel, ...]
+    ) -> tuple[Any, ...]:
+        return tuple(
+            (m.id, m.display_name, m.context_window, m.max_output_tokens)
+            for m in models
+        )
+
+    def _metadata_adapter(self) -> OpenAIChatAdapter:
+        models = tuple(self._models_provider())
+        fingerprint = self._models_fingerprint(models)
+        with self._lock:
+            if (
+                self._metadata is None
+                or fingerprint != self._metadata_fingerprint
+            ):
+                self._metadata = self._build_inner("metadata-only", models)
+                self._metadata_fingerprint = fingerprint
+            return self._metadata
+
+    def provider_info(self, provider: str) -> Any:
+        return self._metadata_adapter().provider_info(provider)
+
+    def provider_retry_policy(self, provider: str) -> Any:
+        return self._retry_policy
+
+    def provider_timeouts(self, provider: str) -> Any:
+        return self._metadata_adapter().provider_timeouts(provider)
+
+    def resolve_model(
+        self,
+        provider: str,
+        model: str,
+        cancel: Any = None,
+    ) -> Any:
+        return self._metadata_adapter().resolve_model(provider, model, cancel)
+
+    def prepare_call(
+        self,
+        provider: str,
+        model: str,
+        cancel: Any = None,
+    ) -> Any:
+        return self._current().prepare_call(provider, model, cancel)
+
+    def stream(self, options: Any) -> Any:
+        return self._current().stream(options)
+
 
 def _partial_text(session: Any) -> str:
     parts: list[str] = []

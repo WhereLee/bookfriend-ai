@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from ..harness.llm import (
+    RetryPolicy,
     Route,
     RoutePlan,
 )
@@ -18,9 +19,15 @@ from ..harness.llm.protocols import (
 from ..harness.session import (
     SessionHeader,
 )
+from .cloud import (
+    CLOUD_PROTOCOL,
+    CLOUD_PROVIDER,
+    CLOUD_ROUTE_ID,
+)
 from .config import (
     EffectiveModelProfile,
     ModelEndpoint,
+    compute_effective_profile,
 )
 from .errors import (
     LocalError,
@@ -38,10 +45,55 @@ log = logging.getLogger(__name__)
 
 
 class RuntimeRoutingMixin:
+    def _cloud_models(self) -> tuple[Any, ...]:
+        cloud = getattr(self, "cloud", None)
+        if cloud is None or not cloud.configured:
+            return ()
+        return tuple(cloud.chat_models())
+
+    def _cloud_endpoints(self) -> list[ModelEndpoint]:
+        cloud = getattr(self, "cloud", None)
+        if cloud is None or not cloud.configured:
+            return []
+        base_url = f"{self.settings.cloud_base_url.rstrip('/')}/v1"
+        return [
+            ModelEndpoint(
+                provider=CLOUD_PROVIDER,
+                model=model.id,
+                protocol=CLOUD_PROTOCOL,
+                base_url=base_url,
+                api_key="cloud-managed",
+                context_window=model.context_window,
+                max_output_tokens=model.max_output_tokens,
+            )
+            for model in self._cloud_models()
+        ]
+
+    def _candidate_endpoints(self) -> list[ModelEndpoint]:
+        return [*self.settings.configured_endpoints(), *self._cloud_endpoints()]
+
+    def _cloud_routes(self) -> list[Route]:
+        cloud = getattr(self, "cloud", None)
+        if cloud is None or not cloud.configured:
+            return []
+        return [
+            Route(
+                provider=CLOUD_ROUTE_ID,
+                model=model.id,
+                retry_policy=RetryPolicy(),
+            )
+            for model in self._cloud_models()
+        ]
+
+    def _assemble_routes(self) -> RoutePlan | None:
+        local_routes = list(getattr(self, "_local_routes", ()))
+        routes = (*local_routes, *self._cloud_routes())
+        return RoutePlan(routes=routes) if routes else None
+
     def _build_model_choices(self) -> list[_ModelRouteChoice]:
         if self._base_route_plan is None:
             return []
-        endpoints = list(self.settings.configured_endpoints())
+        endpoints = self._candidate_endpoints()
         routes = list(self._base_route_plan.routes)
         choices: list[_ModelRouteChoice] = []
         used: set[int] = set()
@@ -80,15 +132,111 @@ class RuntimeRoutingMixin:
         assert self._base_route_plan is not None
         selected = self._model_choices[index].route
         key = (selected.provider, selected.model)
+        selected_is_cloud = selected.provider == CLOUD_ROUTE_ID
+        # Fallback stays inside the selected supply (subscription vs local BYOK) so a
+        # subscription failure never silently spends the user's own provider key and a
+        # local failure never silently spends subscription credit.
         routes = [selected] + [
             route
             for route in self._base_route_plan.routes
             if (route.provider, route.model) != key
+            and (route.provider == CLOUD_ROUTE_ID) == selected_is_cloud
         ]
         return RoutePlan(
             routes=tuple(routes),
             allow_fallback_codes=self._base_route_plan.allow_fallback_codes,
         )
+
+    def _default_route_plan(self) -> RoutePlan | None:
+        if not self._model_choices:
+            return self._base_route_plan
+        if getattr(self, "cloud", None) is not None:
+            return self._route_plan_for_choice(0)
+        return self._base_route_plan
+
+    def _read_model_selection_file(self) -> tuple[str, str, str] | None:
+        path = self._model_selection_path()
+        try:
+            raw = path.read_text(encoding="utf-8")
+            payload = json.loads(raw)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        if not isinstance(payload, dict):
+            return None
+        provider = payload.get("provider")
+        model = payload.get("model")
+        protocol = payload.get("protocol")
+        if not all(
+            isinstance(value, str) and value
+            for value in (provider, model, protocol)
+        ):
+            return None
+        return provider, model, protocol
+
+    def reload_cloud_routes(self) -> None:
+        """Rebuilds routes/choices after cloud connect, disconnect or model changes."""
+        with self._lifecycle:
+            previous: tuple[str, str, str] | None = None
+            if self._model_choices:
+                endpoint = self._model_choices[self._active_model_index].endpoint
+                previous = (
+                    endpoint.provider,
+                    endpoint.model,
+                    endpoint.protocol,
+                )
+            base_plan = self._assemble_routes()
+            self._base_route_plan = base_plan
+            self.route_plan = base_plan
+            self._effective = compute_effective_profile(
+                self.settings, self._candidate_endpoints()
+            )
+            self._model_choices = (
+                self._build_model_choices() if base_plan is not None else []
+            )
+            self.model_configured = bool(self._model_choices)
+            if self._model_choices:
+                target_index: int | None = None
+                if previous is not None:
+                    target_index = self._match_model_choice(*previous)
+                if target_index is None:
+                    saved = self._read_model_selection_file()
+                    if saved is not None:
+                        target_index = self._match_model_choice(*saved)
+                if target_index is None:
+                    target_index = 0
+                self._active_model_index = target_index
+                self.route_plan = self._route_plan_for_choice(target_index)
+                self._model_selection_warning = None
+                chosen = self._model_choices[target_index].endpoint
+                current = (chosen.provider, chosen.model, chosen.protocol)
+                if previous is not None and previous != current:
+                    try:
+                        self._persist_model_selection(chosen)
+                    except LocalError:
+                        log.warning(
+                            "failed to persist fallback model selection",
+                            exc_info=True,
+                        )
+            else:
+                self._active_model_index = 0
+                self.route_plan = None
+                self._model_selection_warning = None
+            with self._lock:
+                for state in self._states.values():
+                    if state.agent is None:
+                        if (
+                            self.model_configured
+                            and self.route_plan is not None
+                            and state.lifecycle == "ready"
+                        ):
+                            attach = getattr(self, "_attach_agent", None)
+                            if attach is not None:
+                                attach(state)
+                        continue
+                    if self.route_plan is not None:
+                        self._sync_state_route(state, self.route_plan)
+            if self.subagents is not None and self.route_plan is not None:
+                self.subagents.set_route_plan(self.route_plan)
 
     def _match_model_choice(
         self,
@@ -136,7 +284,7 @@ class RuntimeRoutingMixin:
             )
         self._active_model_index = 0
         if self._base_route_plan is not None:
-            self.route_plan = self._base_route_plan
+            self.route_plan = self._default_route_plan()
         self._model_selection_warning = {
             "code": "MODEL_SELECTION_IGNORED",
             "message": "保存的模型选择不可用，已恢复默认模型；可在模型选择器中重新选择。",
@@ -148,6 +296,7 @@ class RuntimeRoutingMixin:
         try:
             raw = path.read_text(encoding="utf-8")
         except FileNotFoundError:
+            self.route_plan = self._default_route_plan()
             return
         except (OSError, UnicodeDecodeError) as exc:
             self._ignore_model_selection(exc)

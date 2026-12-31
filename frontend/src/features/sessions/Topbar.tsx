@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Menu as MenuIcon, MoreHorizontal, PanelRight, Square } from "lucide-react";
 
 import type { HealthPayload, SessionView } from "@/api/types";
@@ -33,6 +33,7 @@ export interface TopbarProps {
   healthError: string | null;
   connection: ConnectionState;
   inspectorOpen: boolean;
+  cloudAction?: ReactNode;
   onOpenSidebar: () => void;
   onToggleInspector: () => void;
   onCancel: () => void;
@@ -59,6 +60,7 @@ export function Topbar({
   healthError,
   connection,
   inspectorOpen,
+  cloudAction,
   onOpenSidebar,
   onToggleInspector,
   onCancel,
@@ -134,6 +136,7 @@ export function Topbar({
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+        {cloudAction}
         {flags.canStop && !readOnly ? (
           <Button
             variant="ghost"

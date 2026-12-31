@@ -66,6 +66,7 @@ export interface WorkspaceProps {
   onRetryHealth: () => void;
   onSelectModel: (route: ModelRouteInfo) => void;
   modelSwitchBusy?: boolean;
+  cloudSlot?: ReactNode;
 
   controller: ThreadController;
   draftValue: string;
@@ -122,6 +123,7 @@ export function Workspace({
   onRetryHealth,
   onSelectModel,
   modelSwitchBusy = false,
+  cloudSlot,
   controller,
   draftValue,
   onDraftChange,
@@ -465,6 +467,7 @@ export function Workspace({
             healthError={healthError}
             connection={controller.connection}
             inspectorOpen={inspectorOpen}
+            cloudAction={cloudSlot}
             onOpenSidebar={() => setSidebarOpen(true)}
             onToggleInspector={toggleInspector}
             onCancel={() => {

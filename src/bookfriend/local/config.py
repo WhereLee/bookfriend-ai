@@ -5,7 +5,8 @@ import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
+from urllib.parse import urlsplit
 
 from ..harness.standards import (
     COMPACTION_EXTRA_RETRIES,
@@ -55,6 +56,8 @@ DEFAULT_SESSION_MAX_LOADED = 16
 DEFAULT_SESSION_IDLE_UNLOAD_S = 1800.0
 DEFAULT_SESSION_MESSAGE_WINDOW = 200
 DEFAULT_ARTIFACTS_MAX_BYTES = 512 * 1024 * 1024
+DEFAULT_CLOUD_TIMEOUT_S = 4.0
+DEFAULT_CLOUD_DEVICE_POLL_MAX_S = 900.0
 DEFAULT_SHUTDOWN_GRACE_S = 5.0
 DEFAULT_SUBAGENT_MAX_ACTIVE = 8
 DEFAULT_SUBAGENT_MAX_DEPTH = 1
@@ -336,6 +339,9 @@ class LocalSettings:
     session_message_window: int = DEFAULT_SESSION_MESSAGE_WINDOW
     artifacts_max_bytes: int = DEFAULT_ARTIFACTS_MAX_BYTES
     max_body_bytes: int = DEFAULT_MAX_BODY_BYTES
+    cloud_base_url: str = ""
+    cloud_timeout_s: float = DEFAULT_CLOUD_TIMEOUT_S
+    cloud_device_poll_max_s: float = DEFAULT_CLOUD_DEVICE_POLL_MAX_S
 
     def __post_init__(self) -> None:
         self._validate_core_settings()
@@ -360,6 +366,16 @@ class LocalSettings:
             value = _finite(getattr(self, name), name)
             if value <= 0:
                 raise ValueError(f"{name} must be positive")
+        for name in ("cloud_timeout_s", "cloud_device_poll_max_s"):
+            value = _finite(getattr(self, name), name)
+            if value <= 0:
+                raise ValueError(f"{name} must be positive")
+        if self.cloud_base_url:
+            parsed = urlsplit(self.cloud_base_url)
+            if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+                raise ValueError(
+                    "BOOKFRIEND_CLOUD_BASE_URL must be an http(s) URL"
+                )
         self._validate_session_settings()
         if self.temperature is not None:
             _finite(self.temperature, "temperature")
@@ -509,80 +525,82 @@ class LocalSettings:
         return tuple(endpoints)
 
     def effective_profile(self) -> EffectiveModelProfile | None:
-        endpoints = self.configured_endpoints()
-        if not endpoints:
-            return None
-        for endpoint in endpoints:
-            if not endpoint.capabilities_configured:
-                raise ValueError(
-                    f"model route {endpoint.describe()} requires explicit "
-                    "context_window and max_output_tokens; set the corresponding "
-                    "HARNESS_*CONTEXT_WINDOW and HARNESS_*MAX_OUTPUT_TOKENS"
-                )
-        windows = [int(endpoint.context_window) for endpoint in endpoints]
-        outputs = [int(endpoint.max_output_tokens) for endpoint in endpoints]
-        usable = [
-            window - output
-            for window, output in zip(windows, outputs)
-        ]
-        min_window = min(windows)
-        min_usable = min(usable)
-        max_output = min(outputs)
-        message_budget = min_usable - self.compact_headroom_tokens
-        if message_budget <= 0:
-            raise ValueError(
-                "compaction configuration leaves no message budget; reduce "
-                "HARNESS_COMPACT_HEADROOM_TOKENS or increase context window"
-            )
-        threshold = min(
-            int(min_window * self.compact_threshold_ratio), message_budget
-        )
-        if threshold <= 0:
-            raise ValueError("compaction threshold must be positive")
-        retain = (
-            self.compact_retain_tokens
-            if self.compact_retain_tokens is not None
-            else int(min_usable * self.compact_retain_ratio)
-        )
-        if not 0 <= retain < threshold:
-            raise ValueError(
-                "compaction retain tokens must be non-negative and below "
-                "the effective threshold"
-            )
-        summary_cap = (
-            self.compact_summary_max_tokens
-            if self.compact_summary_max_tokens is not None
-            else max_output
-        )
-        if summary_cap <= 0 or summary_cap > max_output:
-            raise ValueError(
-                "HARNESS_COMPACT_SUMMARY_MAX_TOKENS must be in "
-                f"1..{max_output} (model max output tokens)"
-            )
-        prune_base = min(
-            max_output,
-            max(1, int(message_budget * COMPACTION_PRUNE_BUDGET_SHARE)),
-        )
-        prune_budget = (
-            self.compact_prune_max_tokens
-            if self.compact_prune_max_tokens is not None
-            else prune_base
-        )
-        return EffectiveModelProfile(
-            routes=endpoints,
-            context_window=min_window,
-            usable_window=min_usable,
-            max_output_tokens=max_output,
-            message_budget=message_budget,
-            threshold=threshold,
-            retain=retain,
-            summary_max_tokens=summary_cap,
-            prune_budget_tokens=prune_budget,
-        )
+        return compute_effective_profile(self, self.configured_endpoints())
 
     @property
     def model_configured(self) -> bool:
         return bool(self.configured_endpoints())
+
+
+def compute_effective_profile(
+    settings: LocalSettings, endpoints: Sequence[ModelEndpoint]
+) -> EffectiveModelProfile | None:
+    """Computes the effective profile over the supplied endpoints (local and/or cloud)."""
+    routes = tuple(endpoints)
+    if not routes:
+        return None
+    for endpoint in routes:
+        if not endpoint.capabilities_configured:
+            raise ValueError(
+                f"model route {endpoint.describe()} requires explicit "
+                "context_window and max_output_tokens; set the corresponding "
+                "HARNESS_*CONTEXT_WINDOW and HARNESS_*MAX_OUTPUT_TOKENS"
+            )
+    windows = [int(endpoint.context_window) for endpoint in routes]
+    outputs = [int(endpoint.max_output_tokens) for endpoint in routes]
+    usable = [window - output for window, output in zip(windows, outputs)]
+    min_window = min(windows)
+    min_usable = min(usable)
+    max_output = min(outputs)
+    message_budget = min_usable - settings.compact_headroom_tokens
+    if message_budget <= 0:
+        raise ValueError(
+            "compaction configuration leaves no message budget; reduce "
+            "HARNESS_COMPACT_HEADROOM_TOKENS or increase context window"
+        )
+    threshold = min(int(min_window * settings.compact_threshold_ratio), message_budget)
+    if threshold <= 0:
+        raise ValueError("compaction threshold must be positive")
+    retain = (
+        settings.compact_retain_tokens
+        if settings.compact_retain_tokens is not None
+        else int(min_usable * settings.compact_retain_ratio)
+    )
+    if not 0 <= retain < threshold:
+        raise ValueError(
+            "compaction retain tokens must be non-negative and below "
+            "the effective threshold"
+        )
+    summary_cap = (
+        settings.compact_summary_max_tokens
+        if settings.compact_summary_max_tokens is not None
+        else max_output
+    )
+    if summary_cap <= 0 or summary_cap > max_output:
+        raise ValueError(
+            "HARNESS_COMPACT_SUMMARY_MAX_TOKENS must be in "
+            f"1..{max_output} (model max output tokens)"
+        )
+    prune_base = min(
+        max_output,
+        max(1, int(message_budget * COMPACTION_PRUNE_BUDGET_SHARE)),
+    )
+    prune_budget = (
+        settings.compact_prune_max_tokens
+        if settings.compact_prune_max_tokens is not None
+        else prune_base
+    )
+    return EffectiveModelProfile(
+        routes=routes,
+        context_window=min_window,
+        usable_window=min_usable,
+        max_output_tokens=max_output,
+        message_budget=message_budget,
+        threshold=threshold,
+        retain=retain,
+        summary_max_tokens=summary_cap,
+        prune_budget_tokens=prune_budget,
+    )
 
 
 def _provider_defaults(provider: str) -> tuple[str, str, str, str]:
@@ -736,6 +754,8 @@ def _third_from_env(env: Mapping[str, str]) -> ModelEndpoint | None:
 
 __all__ = [
     "DEFAULT_ARTIFACTS_MAX_BYTES",
+    "DEFAULT_CLOUD_DEVICE_POLL_MAX_S",
+    "DEFAULT_CLOUD_TIMEOUT_S",
     "DEFAULT_MAX_BODY_BYTES",
     "DEFAULT_SHUTDOWN_GRACE_S",
     "DEFAULT_SSE_HEARTBEAT_S",
@@ -750,6 +770,7 @@ __all__ = [
     "SUBAGENT_RESULT_PREVIEW_CHARS",
     "LocalSettings",
     "ModelEndpoint",
+    "compute_effective_profile",
     "load_env",
 ]
 
@@ -930,6 +951,19 @@ def _runtime_env_kwargs(env: Mapping[str, str]) -> dict[str, Any]:
             "HARNESS_MAX_BODY_BYTES",
             DEFAULT_MAX_BODY_BYTES,
             minimum=1024,
+        ),
+        cloud_base_url=_text(env, "BOOKFRIEND_CLOUD_BASE_URL").rstrip("/"),
+        cloud_timeout_s=_float(
+            env,
+            "BOOKFRIEND_CLOUD_TIMEOUT_S",
+            DEFAULT_CLOUD_TIMEOUT_S,
+            minimum=0.1,
+        ),
+        cloud_device_poll_max_s=_float(
+            env,
+            "BOOKFRIEND_CLOUD_DEVICE_POLL_MAX_S",
+            DEFAULT_CLOUD_DEVICE_POLL_MAX_S,
+            minimum=1.0,
         ),
     )
 

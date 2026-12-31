@@ -57,6 +57,12 @@ ERROR_CATALOG: dict[str, ErrorSpec] = {
     "MEMORY_CONFLICT": ErrorSpec(409, retryable=True),
     "MEMORY_INVALID_INPUT": ErrorSpec(400),
     "MEMORY_CONFIG_INVALID": ErrorSpec(500),
+    "CLOUD_NOT_CONFIGURED": ErrorSpec(409),
+    "CLOUD_UNREACHABLE": ErrorSpec(503, retryable=True),
+    "CLOUD_AUTH_FAILED": ErrorSpec(401),
+    "CLOUD_DEVICE_PENDING": ErrorSpec(409, retryable=True),
+    "CLOUD_DEVICE_EXPIRED": ErrorSpec(410),
+    "CLOUD_CONNECT_FAILED": ErrorSpec(502, retryable=True),
     "UNKNOWN": ErrorSpec(500),
     "AGENT_ERROR": ErrorSpec(500),
 }
@@ -120,6 +126,11 @@ class LocalValidationError(LocalError):
         super().__init__(message, code="INVALID_REQUEST")
 
 
+class CloudError(LocalError):
+    def __init__(self, message: str, *, code: str = "CLOUD_CONNECT_FAILED") -> None:
+        super().__init__(message, code=code)
+
+
 def http_error_envelope(code: str, message: str) -> dict[str, Any]:
     return {
         "detail": message,
@@ -173,6 +184,7 @@ __all__ = [
     "COMPACTION_DEFAULT_CODE",
     "COMPACTION_REASON_CODES",
     "ERROR_CATALOG",
+    "CloudError",
     "CompactionFailureError",
     "CompactionUnavailableError",
     "ErrorSpec",

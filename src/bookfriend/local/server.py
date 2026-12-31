@@ -31,7 +31,9 @@ from ..harness.session.types import (
     UnsupportedSessionVersionError,
 )
 from .config import LocalSettings, LOOPBACK_HOSTS
+from .cloud import CLOUD_PROVIDER
 from .errors import (
+    CloudError,
     LocalError,
     LocalValidationError,
     error_spec,
@@ -78,6 +80,23 @@ class SelectModelRequest(BaseModel):
 
 class JobKillRequest(BaseModel):
     reason: str | None = None
+
+
+class CloudConnectStartRequest(BaseModel):
+    clientName: str = "BookFriend"
+
+
+class CloudTokenRequest(BaseModel):
+    token: str
+
+
+class CloudOrderRequest(BaseModel):
+    productCode: str
+
+
+class CloudPasswordRequest(BaseModel):
+    currentPassword: str
+    newPassword: str
 
 
 def _sse(payload: dict) -> str:
@@ -636,19 +655,21 @@ def _install_exception_handlers(app: FastAPI, error_prefixes: Any) -> None:
 
 
 def _build_health_payload(runtime: LocalRuntime, settings: LocalSettings) -> dict:
+        cloud = getattr(runtime, "cloud", None)
         profile = runtime.effective_profile
         route = runtime.active_endpoint
         routes = []
         for endpoint in profile.routes if profile is not None else ():
-            routes.append(
-                {
-                    "provider": endpoint.provider,
-                    "model": endpoint.model,
-                    "protocol": endpoint.protocol,
-                    "contextWindow": endpoint.context_window,
-                    "maxOutputTokens": endpoint.max_output_tokens,
-                }
-            )
+            entry = {
+                "provider": endpoint.provider,
+                "model": endpoint.model,
+                "protocol": endpoint.protocol,
+                "contextWindow": endpoint.context_window,
+                "maxOutputTokens": endpoint.max_output_tokens,
+            }
+            if endpoint.provider == CLOUD_PROVIDER:
+                entry["cloud"] = True
+            routes.append(entry)
         derived = view_derived_fields(
             settings,
             profile,
@@ -680,7 +701,201 @@ def _build_health_payload(runtime: LocalRuntime, settings: LocalSettings) -> dic
                 "mode": "web" if runtime.web_approvals else "custom",
             },
             "orchestration": runtime.orchestration_info(),
+            "cloud": {
+                "configured": bool(cloud is not None and cloud.configured),
+                "connected": bool(cloud is not None and cloud.connected),
+                "modelCount": (
+                    len(cloud.chat_models()) if cloud is not None else 0
+                ),
+            },
         }
+
+
+def _dormant_cloud_status() -> dict[str, Any]:
+    return {
+        "configured": False,
+        "connected": False,
+        "mode": None,
+        "baseUrl": None,
+        "account": None,
+        "models": [],
+        "ignoredModels": 0,
+        "wallet": None,
+        "subscription": None,
+        "recentUsage": None,
+        "notices": None,
+        "noticesError": None,
+        "products": None,
+        "capabilities": {
+            "wallet": False,
+            "usage": False,
+            "notices": False,
+            "orders": False,
+            "account": False,
+        },
+        "login": None,
+        "lastError": None,
+    }
+
+
+def _cloud_not_configured() -> CloudError:
+    return CloudError(
+        "云端服务未配置：请设置 BOOKFRIEND_CLOUD_BASE_URL 后重启本地服务。",
+        code="CLOUD_NOT_CONFIGURED",
+    )
+
+
+def _register_cloud_routes(
+    app: FastAPI, runtime: LocalRuntime, settings: LocalSettings
+) -> None:
+    @app.get("/api/cloud/status")
+    def cloud_status() -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            return _dormant_cloud_status()
+        return cloud.status()
+
+    @app.post("/api/cloud/connect/start")
+    def cloud_connect_start(
+        body: CloudConnectStartRequest | None = None,
+    ) -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        client_name = (
+            body.clientName if body is not None else "BookFriend"
+        )
+        return cloud.start_device_login(client_name)
+
+    @app.post("/api/cloud/connect/poll")
+    def cloud_connect_poll() -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.poll_login_once()
+
+    @app.get("/api/cloud/connect/events")
+    async def cloud_connect_events(request: Request) -> StreamingResponse:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+
+        async def stream() -> AsyncIterator[str]:
+            last: tuple[Any, ...] | None = None
+            while True:
+                if await request.is_disconnected():
+                    return
+                status = cloud.status()
+                login = status.get("login") or {}
+                pending = bool(login.get("pending"))
+                key = (
+                    status.get("connected"),
+                    pending,
+                    login.get("userCode"),
+                    login.get("intervalS"),
+                    login.get("error"),
+                    status.get("lastError"),
+                )
+                if key != last:
+                    payload = json.dumps(status, ensure_ascii=False)
+                    yield f"event: status\ndata: {payload}\n\n"
+                    last = key
+                if status.get("connected") or not pending:
+                    return
+                await asyncio.sleep(0.25)
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @app.post("/api/cloud/token")
+    def cloud_token(body: CloudTokenRequest) -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.save_service_token(body.token)
+
+    @app.post("/api/cloud/disconnect")
+    def cloud_disconnect() -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.disconnect()
+
+    @app.post("/api/cloud/refresh")
+    def cloud_refresh() -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.refresh()
+
+    @app.post("/api/cloud/notices/{notice_id}/read")
+    def cloud_notice_read(notice_id: int) -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.mark_notice_read(notice_id)
+
+    @app.post("/api/cloud/notices/read-all")
+    def cloud_notices_read_all() -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.mark_all_notices_read()
+
+    @app.post("/api/cloud/orders")
+    def cloud_create_order(body: CloudOrderRequest) -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.create_order(body.productCode)
+
+    @app.get("/api/cloud/orders/{order_no}")
+    def cloud_order_status(order_no: str) -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.order_status(order_no)
+
+    @app.post("/api/cloud/password")
+    def cloud_change_password(body: CloudPasswordRequest) -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.change_password(body.currentPassword, body.newPassword)
+
+    @app.get("/api/cloud/sessions")
+    def cloud_sessions() -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return {"sessions": cloud.list_sessions()}
+
+    @app.delete("/api/cloud/sessions/{family_id}")
+    def cloud_revoke_session(family_id: str) -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return {"sessions": cloud.revoke_session(family_id)}
+
+    @app.post("/api/cloud/subscription/renew")
+    def cloud_renew_subscription() -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.renew_subscription()
+
+    @app.get("/api/cloud/usage/{request_id}")
+    def cloud_usage_detail(request_id: str) -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        detail = cloud.usage_detail(request_id)
+        if detail is None:
+            raise LocalError("云端未找到这条用量记录。", code="NOT_FOUND")
+        return detail
 
 
 def _register_meta_routes(
@@ -989,6 +1204,7 @@ def create_app(
     )
     _install_exception_handlers(app, error_prefixes)
     _register_meta_routes(app, runtime, effective_settings)
+    _register_cloud_routes(app, runtime, effective_settings)
     _register_session_routes(app, runtime)
     _register_orchestration_routes(app, runtime)
     _register_event_routes(app, runtime, effective_settings, shutdown)

@@ -316,6 +316,7 @@ export interface ModelRouteInfo {
   protocol: string;
   contextWindow: number | null;
   maxOutputTokens: number | null;
+  cloud?: boolean;
 }
 
 export interface OrchestrationInfo {
@@ -355,6 +356,151 @@ export interface HealthPayload {
   circuit: CircuitInfo;
   approval: { enabled: boolean; mode: string };
   orchestration: OrchestrationInfo;
+  cloud?: CloudHealthInfo;
+}
+
+export interface CloudHealthInfo {
+  configured: boolean;
+  connected: boolean;
+  modelCount: number;
+}
+
+export interface CloudAccountInfo {
+  id?: number | null;
+  email?: string | null;
+  role?: string | null;
+}
+
+export interface CloudModelInfo {
+  id: string;
+  displayName: string;
+  contextWindow: number;
+  maxOutputTokens: number;
+  allowed: boolean;
+  multiplier: number | null;
+}
+
+export interface CloudLoginInfo {
+  pending: boolean;
+  userCode: string | null;
+  verificationUri: string | null;
+  expiresInS: number;
+  intervalS: number | null;
+  error: string | null;
+}
+
+export interface CloudWallet {
+  subBalanceMicros: number;
+  subHeldMicros?: number;
+  subAvailableMicros: number;
+  packBalanceMicros: number;
+  packHeldMicros?: number;
+  packAvailableMicros: number;
+  totalAvailableMicros: number;
+  [key: string]: unknown;
+}
+
+export interface CloudSubscription {
+  active?: boolean;
+  status?: string;
+  planCode?: string | null;
+  planName?: string | null;
+  autoRenew?: boolean;
+  agreementSigned?: boolean;
+  agreementReleasePending?: boolean;
+  periodEnd?: string | null;
+  includedMicros?: number | null;
+  periodUsedMicros?: number | null;
+  periodRemainingMicros?: number | null;
+  [key: string]: unknown;
+}
+
+export interface CloudUsageItem {
+  requestId: string | null;
+  model: string | null;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  costMicros: number | null;
+  usageSource: string | null;
+  status: string | null;
+  errorCode?: string | null;
+  ttftMs?: number | null;
+  totalMs?: number | null;
+  createdAt: string | null;
+}
+
+export interface CloudNoticeItem {
+  id: number;
+  kind: string | null;
+  title: string;
+  body: string;
+  read: boolean;
+  createdAt: string | null;
+}
+
+export interface CloudNotices {
+  unreadCount: number;
+  items: CloudNoticeItem[];
+}
+
+export interface CloudProduct {
+  code: string;
+  name: string;
+  productType: "PLAN" | "PACK";
+  priceCents: number | null;
+  includedMicros: number | null;
+}
+
+export interface CloudOrder {
+  orderNo: string;
+  status: string;
+  productCode: string | null;
+  productType: string | null;
+  amountFen: number | null;
+  payUrl: string | null;
+  createdAt: string | null;
+  paidAt: string | null;
+}
+
+export interface CloudUsageDetail extends CloudUsageItem {
+  priceRuleId?: number | null;
+  inputUnitPriceMicrosPerMillion?: number | null;
+  outputUnitPriceMicrosPerMillion?: number | null;
+  holdMicros?: number | null;
+  estimated?: boolean | null;
+}
+
+export interface CloudSessionItem {
+  familyId: string;
+  clientName: string | null;
+  userAgent: string | null;
+  createdAt: string | null;
+  lastSeenAt: string | null;
+}
+
+export interface CloudStatusPayload {
+  configured: boolean;
+  connected: boolean;
+  mode: "device" | "service-token" | null;
+  baseUrl: string | null;
+  account: CloudAccountInfo | null;
+  models: CloudModelInfo[];
+  ignoredModels: number;
+  wallet: CloudWallet | null;
+  subscription: CloudSubscription | null;
+  recentUsage: CloudUsageItem[] | null;
+  notices?: CloudNotices | null;
+  noticesError?: string | null;
+  products?: CloudProduct[] | null;
+  capabilities: {
+    wallet: boolean;
+    usage: boolean;
+    notices?: boolean;
+    orders?: boolean;
+    account?: boolean;
+  };
+  login: CloudLoginInfo | null;
+  lastError: string | null;
 }
 
 export interface SessionListIssue {

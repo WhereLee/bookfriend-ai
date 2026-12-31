@@ -26,7 +26,8 @@ function isActiveRoute(health: HealthPayload, route: ModelRouteInfo): boolean {
 function routeMatches(route: ModelRouteInfo, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
-  const haystack = `${route.provider} ${route.model} ${route.protocol}`.toLowerCase();
+  const haystack =
+    `${route.provider} ${route.model} ${route.protocol} ${route.cloud ? "云端 订阅" : ""}`.toLowerCase();
   return haystack.includes(needle);
 }
 
@@ -185,6 +186,11 @@ export function ModelSelect({
                             <span className="text-fg min-w-0 flex-1 truncate font-mono text-xs">
                               {route.model}
                             </span>
+                            {route.cloud ? (
+                              <span className="text-accent border-accent/40 shrink-0 rounded border px-1 text-[10px] leading-4">
+                                云端
+                              </span>
+                            ) : null}
                             {active ? (
                               <span className="text-fg-subtle shrink-0 text-xs">当前</span>
                             ) : null}
