@@ -45,6 +45,8 @@ BookFriend 本地客户端既可以只用自己的模型密钥（BYOK，`.env` �
 | `GET /api/cloud/usage/{requestId}` | 设备码模式：代理网关 `GET /api/usage/requests/{requestId}`，返回单条用量与价格快照（`inputUnitPriceMicrosPerMillion/outputUnitPriceMicrosPerMillion/priceRuleId/holdMicros/usageSource/...`）；网关 404 → 本地 `404 NOT_FOUND`；`requestId` 必须匹配 `[A-Za-z0-9_-]{4,80}` 否则 `400 INVALID_REQUEST`；服务令牌模式 → `409 CLOUD_NOT_CONFIGURED` |
 | `POST /api/cloud/password` | 设备码模式：`{currentPassword, newPassword}`，代理网关 `POST /api/me/password`（校验旧密码、bcrypt 更新、吊销该用户全部旧 refresh token 并返回新令牌族）；本地先校验新密码长度 8–72 位 → 否则 `400 INVALID_REQUEST`；网关 400/401（旧密码错误、新密码不合规）→ 本地 `400 INVALID_REQUEST` 并保留网关中文消息；成功后更新 `cloud-auth.json` 的 access/refresh 令牌并返回 status；服务令牌模式 → `409 CLOUD_NOT_CONFIGURED` |
 | `POST /api/cloud/subscription/renew` | 设备码模式：代理网关 `POST /api/me/subscription/renew`（**提前续费**：订阅生效中且未签约自动续费时即期可下单，支付后 `period_end` 从当前到期时间顺延、本期余额保留；已签约自动续费 → 网关 409，本地映射 `400 INVALID_REQUEST` 并保留中文消息）；返回 `{orderNo,status,payUrl,amountFen,productType,...}`，前端复用订单轮询直到 `PAID` 后刷新 status；服务令牌模式 → `409 CLOUD_NOT_CONFIGURED` |
+| `POST /api/cloud/subscription/change-plan` | 设备码模式：`{planCode}`，代理网关 `POST /api/me/subscription/change-plan`（**下期生效**的套餐变更：只登记待生效目标，本期套餐/权益/余额不动，不折算不退差额）；网关 400/404/409（已是当前套餐、套餐不存在/已下架、有一笔未完成续费订单）→ 本地 `400 INVALID_REQUEST` 并保留中文消息；`planCode` 必须匹配 `[A-Za-z0-9_-]{1,64}` 否则 `400 INVALID_REQUEST`；成功后用 `refresh()` 返回完整 status（`subscription.pendingChange` 为 `{planCode,planName,priceCents,includedMicros,periodDays,requestedAt}` 或 `null`）；服务令牌模式 → `409 CLOUD_NOT_CONFIGURED` |
+| `DELETE /api/cloud/subscription/change-plan` | 设备码模式：撤销待生效套餐变更，代理网关 `DELETE /api/me/subscription/change-plan`（无待生效变更/有未完成续费订单 → 网关 409 → 本地 `400 INVALID_REQUEST` 并保留中文消息），成功后 `refresh()` 返回 status；服务令牌模式 → `409 CLOUD_NOT_CONFIGURED` |
 | `GET /api/cloud/sessions` | 设备码模式：代理网关 `GET /api/me/sessions` → `{sessions:[{familyId, clientName, userAgent, createdAt, lastSeenAt}]}`（只含仍有效 refresh token 的令牌族）；`familyId` 不匹配 `[A-Za-z0-9]{8,64}` 的条目被忽略；服务令牌模式 → `409 CLOUD_NOT_CONFIGURED` |
 | `DELETE /api/cloud/sessions/{familyId}` | 设备码模式：代理网关 `DELETE /api/me/sessions/{familyId}`（网关 404 视为已失效并忽略），随后重新拉取并返回 `{sessions:[...]}`；`familyId` 非法 → `400 INVALID_REQUEST`；服务令牌模式 → `409 CLOUD_NOT_CONFIGURED` |
 
@@ -69,10 +71,11 @@ BookFriend 本地客户端既可以只用自己的模型密钥（BYOK，`.env` �
   - 「打开云端网页（套餐、充值、账单与通知）」外链：`baseUrl` 派生 `${baseUrl}/reader`，仅接受 `http(s)`，新窗口 `noopener noreferrer`；服务令牌模式的说明文案同样给出该链接；
   - **通知**区块：最近通知列表（网关 5 类续费/额度通知 + `RENEWAL_AFTER_CANCEL`（取消自动续费后仍完成扣款，含订单号，指引联系运营退款）映射中文标签，后者显示为「取消后续费」）、单条「标为已读」、「全部已读」、`noticesError` 显式提示；
   - **充值 / 套餐**区块（`capabilities.orders && products.length`）：列出在售套餐/额度包与价格，点击「购买」→ `POST /api/cloud/orders` → 校验 `payUrl` 后新窗口打开收银台 → 每 2 秒轮询订单状态（最多 3 分钟），`PAID` 后自动刷新 status 并提示「支付成功，余额已更新」；无商品时退化为指向云端网页的链接；
-  - **最近消费**每条带「明细」：`GET /api/cloud/usage/{requestId}` 展示模型、状态、是否估算计费（`usageSource=ESTIMATED`）、输入/输出 tokens、实扣、预冻结、单价与价格版本；
+  - **最近消费**每条带「明细」：`GET /api/cloud/usage/{requestId}` 展示模型、状态、是否估算计费（`usageSource=ESTIMATED`）、输入/输出 tokens、实扣、预冻结、单价与价格版本；明细内提供「复制请求编号」并有争议指引（复制后联系运营，运营可在后台 `GET /api/ops/requests?requestId=…` 精确定位该请求的计费与退款；网关不保存对话正文），剪贴板不可用时提示手动选中编号；
   - **解约确认中提示**：订阅视图 `agreementReleasePending=true`（读者已在网关侧关闭自动续费、本地已停扣但渠道解约尚未确认）时，余额区显示「自动续费已关闭，支付渠道解约确认中（系统会自动重试，不会再次扣款）」；此时仍可提前续费；
   - **取消后续费提示**：若读者已申请取消自动续费、但取消前已发起的代扣随后仍成功，网关写入 `RENEWAL_AFTER_CANCEL` 通知（不自动退款，指引携带订单号联系运营按未使用周期退款）；客户端在面板通知区块以「取消后续费」标签展示；
   - **提前续费**：订阅生效且未签约自动续费时，余额区块显示「提前续费」按钮（提示“现在支付下一周期，到期时间顺延，本期剩余额度保留”），点击 → `POST /api/cloud/subscription/renew` → 校验 `payUrl` 打开收银台 → 复用订单轮询到账；已签约自动续费不显示该按钮；
+  - **变更套餐（下期生效）**：订阅生效且有其他在售套餐时，余额区列出其余套餐「下期改用 X（价）」按钮 → `POST /api/cloud/subscription/change-plan`；已有待生效变更时显示「下期将改用「X」（价 / 额度 起）」与「撤销变更」按钮；固定说明“本期套餐、权益与余额不变；下次续费（自动扣款或手动续费）时按新套餐扣款并发新额度，不折算、不退差额”；网关拒绝消息内联展示；
   - **账号安全**区块（`capabilities.account`，仅设备码模式）：修改密码表单（当前密码/新密码/确认，前端校验 8–72 位与两次一致；成功后清空并提示「密码已修改，其他设备的登录已失效」；网关错误消息内联展示）；已登录设备列表（`clientName` 或「未知设备」、最近活动时间、「退出此设备」按钮，吊销后即时刷新列表；列表失败单独 `sessionsError` 提示不影响其余区块）；忘记密码说明（联系运营重置一次性临时密码）；
   - 服务令牌模式明确提示无法读取余额与账单；错误内联展示。
 - `CloudQuotaActions`：线程内 `QUOTA` 错误且云端已连接时展示下一步——按与网关 402 `error.actions` 相同的目录规则派生：可用额度包（`TOP_UP` 语义）、当前套餐之外的可订阅套餐（`UPGRADE` 语义）、本期重置时间（`WAIT_RESET` 语义）与「去云端网页充值 / 查看套餐」链接，不凭空制造购买选项。
@@ -99,8 +102,10 @@ BookFriend 本地客户端既可以只用自己的模型密钥（BYOK，`.env` �
 14. 改密码：旧密码错误保留网关中文消息（`400 INVALID_REQUEST`）、新密码过短本地拒绝、成功后本地凭据换新（旧 refresh 失效、`cloud-auth.json` 更新）且 status 不回显令牌；服务令牌模式 → `409 CLOUD_NOT_CONFIGURED`。
 15. 设备会话：列表返回规范化会话，吊销后返回刷新后的列表（网关 404 容忍）；非法 `familyId` → `400 INVALID_REQUEST`；服务令牌模式 → `409` 且不访问网关 `/api/me/sessions`。
 16. 提前续费：`POST /api/cloud/subscription/renew` 返回续费订单（`PAYING` + `payUrl`），可用 `GET /api/cloud/orders/{orderNo}` 轮询到 `PAID`；已签约自动续费（网关 409）映射 `400 INVALID_REQUEST` 并保留“自动续费”消息；服务令牌模式 → `409 CLOUD_NOT_CONFIGURED`。
+17. 订阅视图透传：网关 `/api/me/subscription` 新增的 `agreementReleasePending` 直接进入 `status.subscription`，面板据此展示解约确认中提示（服务端语义见网关 README：本地先停扣、任务补偿解约）。
 18. 设备码状态 SSE：已连接后 `GET /api/cloud/connect/events` 立即返回一帧 `event: status`（`connected=true`）并关流；待授权时先推 `pending=true` 帧（含 userCode），浏览器批准后推 `connected=true` 帧并关流，全程不调用 `/api/cloud/connect/poll`。
 19. 慢轮询：网关对 device token 返回 429 `slow_down` 时，客户端把 `login.intervalS` 增加 5 秒（本次测试 0.05 → 5.05）并继续等待，不将慢速提示当硬失败。
-17. 订阅视图透传：网关 `/api/me/subscription` 新增的 `agreementReleasePending` 直接进入 `status.subscription`，面板据此展示解约确认中提示（服务端语义见网关 README：本地先停扣、任务补偿解约）。
+20. 下期套餐变更：`POST /api/cloud/subscription/change-plan` 写入 `subscription.pendingChange` 且当前 `planCode` 与 `periodRemainingMicros` 不变；同一请求体原样转发网关（`{planCode}`）；已是当前套餐 / 有未完成续费订单（网关 409）保留中文消息映射 `400 INVALID_REQUEST`；非法/不存在的 `planCode` 拒绝；`DELETE` 后 `pendingChange` 为 `null`，重复撤销保留“没有待生效的套餐变更”；服务令牌模式两接口均 `409 CLOUD_NOT_CONFIGURED` 且不访问网关。
+21. 争议入口：明细中「复制请求编号」把 `requestId` 写入剪贴板并提示“已复制，可发给运营核对”；剪贴板不可用时报“无法自动复制，请手动选中上方的请求编号。”；`tests/features/CloudPanel.test.tsx` 覆盖，运营侧由网关 `GET /api/ops/requests?requestId=…` 按编号精确定位（他人/不存在返回空列表）。
 
-前端单测：`tests/features/CloudPanel.test.tsx`（含外链、通知与已读、下单轮询到账、提前续费下单、单条费用明细、改密码与设备列表/吊销、设备码 SSE 推送替代轮询）、`tests/features/CloudQuotaActions.test.tsx`、`tests/api/cloud.test.ts`、`tests/lib/errorGuidance.test.ts`（云端文案）、`tests/features/ModelSelect.test.tsx`（云端标记与搜索）。
+前端单测：`tests/features/CloudPanel.test.tsx`（含外链、通知与已读、下单轮询到账、提前续费下单、下期套餐变更与撤销、明细复制请求编号、单条费用明细、改密码与设备列表/吊销、设备码 SSE 推送替代轮询）、`tests/features/CloudQuotaActions.test.tsx`、`tests/api/cloud.test.ts`、`tests/lib/errorGuidance.test.ts`（云端文案）、`tests/features/ModelSelect.test.tsx`（云端标记与搜索）。

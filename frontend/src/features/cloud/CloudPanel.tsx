@@ -68,6 +68,8 @@ export function CloudPanel({ health }: CloudPanelProps) {
   const [orderMessage, setOrderMessage] = useState<string | null>(null);
   const [usageDetail, setUsageDetail] = useState<CloudUsageDetail | null>(null);
   const [usageDetailRequest, setUsageDetailRequest] = useState<string | null>(null);
+  const [copiedRequestId, setCopiedRequestId] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
   const [sessions, setSessions] = useState<CloudSessionItem[] | null>(null);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
   const [sessionBusy, setSessionBusy] = useState<string | null>(null);
@@ -278,6 +280,34 @@ export function CloudPanel({ health }: CloudPanelProps) {
     }
   }
 
+  async function handleChangePlan(planCode: string) {
+    if (busy) return;
+    setBusy(`plan-${planCode}`);
+    setError(null);
+    try {
+      const next = await cloudApi.changePlan(planCode);
+      applyStatus(next);
+    } catch (caught) {
+      setError(toApiError(caught).message);
+    } finally {
+      if (alive.current) setBusy(null);
+    }
+  }
+
+  async function handleCancelPlanChange() {
+    if (busy) return;
+    setBusy("plan-cancel");
+    setError(null);
+    try {
+      const next = await cloudApi.cancelPlanChange();
+      applyStatus(next);
+    } catch (caught) {
+      setError(toApiError(caught).message);
+    } finally {
+      if (alive.current) setBusy(null);
+    }
+  }
+
   async function handleRenew() {
     if (busy) return;
     setBusy("renew");
@@ -298,6 +328,20 @@ export function CloudPanel({ health }: CloudPanelProps) {
       setError(toApiError(caught).message);
     } finally {
       if (alive.current) setBusy(null);
+    }
+  }
+
+  async function handleCopyRequestId(requestId: string) {
+    setCopyError(null);
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
+      await navigator.clipboard.writeText(requestId);
+      if (alive.current) setCopiedRequestId(requestId);
+    } catch {
+      if (alive.current) {
+        setCopiedRequestId(null);
+        setCopyError("无法自动复制，请手动选中上方的请求编号。");
+      }
     }
   }
 
@@ -494,6 +538,65 @@ export function CloudPanel({ health }: CloudPanelProps) {
                       </span>
                     </div>
                   ) : null}
+                  {status.subscription &&
+                  status.subscription.active === true &&
+                  status.capabilities.orders &&
+                  products.some(
+                    (product) =>
+                      product.productType === "PLAN" &&
+                      product.code !== status.subscription?.planCode,
+                  ) ? (
+                    <div className="space-y-1" data-testid="cloud-plan-change">
+                      <h4 className="text-fg-subtle text-xs font-medium">变更套餐（下期生效）</h4>
+                      {status.subscription.pendingChange ? (
+                        <div className="flex items-center gap-2">
+                          <span className="text-fg text-xs">
+                            下期将改用「
+                            {status.subscription.pendingChange.planName ??
+                              status.subscription.pendingChange.planCode}
+                            」（{formatFen(status.subscription.pendingChange.priceCents)} /{" "}
+                            {formatMicros(status.subscription.pendingChange.includedMicros)} 起）
+                          </span>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={busy !== null}
+                            onClick={() => void handleCancelPlanChange()}
+                          >
+                            {busy === "plan-cancel" ? <Spinner className="size-3" /> : null}
+                            撤销变更
+                          </Button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {products
+                            .filter(
+                              (product) =>
+                                product.productType === "PLAN" &&
+                                product.code !== status.subscription?.planCode,
+                            )
+                            .map((product) => (
+                              <Button
+                                key={product.code}
+                                variant="ghost"
+                                size="sm"
+                                disabled={busy !== null}
+                                aria-label={`下期改用 ${product.name}`}
+                                onClick={() => void handleChangePlan(product.code)}
+                              >
+                                {busy === `plan-${product.code}` ? (
+                                  <Spinner className="size-3" />
+                                ) : null}
+                                下期改用 {product.name}（{formatFen(product.priceCents)}）
+                              </Button>
+                            ))}
+                        </div>
+                      )}
+                      <p className="text-fg-subtle text-xs leading-5">
+                        本期套餐、权益与余额不变；下次续费（自动扣款或手动续费）时按新套餐扣款并发新额度，不折算、不退差额。
+                      </p>
+                    </div>
+                  ) : null}
                 </section>
               ) : (
                 <section className="space-y-1">
@@ -652,7 +755,12 @@ export function CloudPanel({ health }: CloudPanelProps) {
 
               {status.capabilities.usage ? (
                 <section className="space-y-1.5">
-                  <h3 className="text-fg-subtle text-xs font-medium">最近消费</h3>
+                  <h3 className="text-fg-subtle text-xs font-medium">
+                    最近消费
+                    <span className="ml-1.5 font-normal">
+                      （点「明细」可复制请求编号用于核对扣费）
+                    </span>
+                  </h3>
                   {status.recentUsage && status.recentUsage.length > 0 ? (
                     <ul className="space-y-1 text-xs">
                       {status.recentUsage.slice(0, 5).map((item, index) => (
@@ -709,6 +817,35 @@ export function CloudPanel({ health }: CloudPanelProps) {
                           ? ` · 价格版本 #${usageDetail.priceRuleId}`
                           : ""}
                       </p>
+                      {usageDetail.requestId ? (
+                        <div className="mt-1.5 space-y-1">
+                          <div className="flex items-center gap-2">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                void handleCopyRequestId(usageDetail.requestId as string)
+                              }
+                            >
+                              复制请求编号
+                            </Button>
+                            {copiedRequestId === usageDetail.requestId ? (
+                              <span role="status" className="text-success text-xs">
+                                已复制，可发给运营核对
+                              </span>
+                            ) : null}
+                            {copyError ? (
+                              <span role="alert" className="text-warning text-xs">
+                                {copyError}
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="text-fg-subtle leading-5">
+                            对这笔扣费有疑问：复制请求编号后联系运营，运营可在后台按编号直接定位该请求与计费记录并处理退款；网关只保存
+                            tokens、费用与耗时，不保存对话正文。
+                          </p>
+                        </div>
+                      ) : null}
                     </div>
                   ) : null}
                 </section>

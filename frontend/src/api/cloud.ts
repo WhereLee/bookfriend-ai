@@ -50,6 +50,17 @@ export const cloudApi = {
   renewSubscription: () =>
     apiRequest<CloudOrder>("/api/cloud/subscription/renew", { method: "POST" }),
 
+  changePlan: (planCode: string) =>
+    apiRequest<CloudStatusPayload>("/api/cloud/subscription/change-plan", {
+      method: "POST",
+      body: { planCode },
+    }),
+
+  cancelPlanChange: () =>
+    apiRequest<CloudStatusPayload>("/api/cloud/subscription/change-plan", {
+      method: "DELETE",
+    }),
+
   revokeSession: (familyId: string) =>
     apiRequest<{ sessions: CloudSessionItem[] }>(
       `/api/cloud/sessions/${encodeURIComponent(familyId)}`,

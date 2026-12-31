@@ -705,6 +705,59 @@ class CloudClient:
             )
         return payload
 
+    def change_plan(self, token: str, plan_code: str) -> Any:
+        try:
+            payload = self._request(
+                "POST",
+                "/api/me/subscription/change-plan",
+                body={"planCode": plan_code},
+                bearer=token,
+            )
+        except _HttpFailure as failure:
+            if failure.status in {400, 404, 409}:
+                raise LocalValidationError(
+                    failure.message or "当前无法变更套餐，请刷新订阅状态后重试。"
+                ) from None
+            if failure.status == 401:
+                raise CloudError(
+                    "云端登录已失效或令牌无效，请重新连接。",
+                    code="CLOUD_AUTH_FAILED",
+                ) from None
+            raise CloudError(
+                f"提交套餐变更失败：{failure.message}",
+                code="CLOUD_CONNECT_FAILED",
+            ) from None
+        if not isinstance(payload, dict):
+            raise CloudError(
+                "云端套餐变更响应格式不正确。", code="CLOUD_CONNECT_FAILED"
+            )
+        return payload
+
+    def cancel_plan_change(self, token: str) -> Any:
+        try:
+            payload = self._request(
+                "DELETE", "/api/me/subscription/change-plan", bearer=token
+            )
+        except _HttpFailure as failure:
+            if failure.status in {400, 404, 409}:
+                raise LocalValidationError(
+                    failure.message or "当前没有可撤销的套餐变更。"
+                ) from None
+            if failure.status == 401:
+                raise CloudError(
+                    "云端登录已失效或令牌无效，请重新连接。",
+                    code="CLOUD_AUTH_FAILED",
+                ) from None
+            raise CloudError(
+                f"撤销套餐变更失败：{failure.message}",
+                code="CLOUD_CONNECT_FAILED",
+            ) from None
+        if not isinstance(payload, dict):
+            raise CloudError(
+                "云端套餐变更响应格式不正确。", code="CLOUD_CONNECT_FAILED"
+            )
+        return payload
+
 
 class CloudService:
     """Local cloud connection state: credentials, device login, caches, status."""
@@ -1610,6 +1663,21 @@ class CloudService:
                 "云端续费响应格式不正确。", code="CLOUD_CONNECT_FAILED"
             )
         return order
+
+    def change_plan(self, plan_code: str) -> dict[str, Any]:
+        self._require_reader_mode("变更套餐")
+        cleaned = plan_code.strip() if isinstance(plan_code, str) else ""
+        if not PRODUCT_CODE_PATTERN.match(cleaned):
+            raise LocalValidationError("planCode is invalid")
+        self._authorized(lambda token: self._client.change_plan(token, cleaned))
+        # The gateway returns only the subscription view; refresh so wallet/usage caches and the
+        # panel's single status payload stay coherent.
+        return self.refresh()
+
+    def cancel_plan_change(self) -> dict[str, Any]:
+        self._require_reader_mode("撤销套餐变更")
+        self._authorized(self._client.cancel_plan_change)
+        return self.refresh()
 
     def disconnect(self) -> dict[str, Any]:
         self._require_configured()

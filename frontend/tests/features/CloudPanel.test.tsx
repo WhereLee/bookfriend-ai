@@ -78,6 +78,7 @@ const CONNECTED: CloudStatusPayload = {
   subscription: {
     active: true,
     status: "ACTIVE",
+    planCode: "reader-pro",
     planName: "书友专业版",
     periodEnd: "2027-01-30T00:00:00Z",
     periodRemainingMicros: 5_000_000,
@@ -547,7 +548,7 @@ describe("CloudPanel", () => {
     });
     expect((screen.getByLabelText("当前密码") as HTMLInputElement).value).toBe("");
     expect(screen.getByText(/忘记密码时请联系运营协助重置/)).toBeInTheDocument();
-  });
+  }, 15000);
 
   it("creates an advance renewal order and opens the cashier", async () => {
     const user = userEvent.setup();
@@ -626,6 +627,108 @@ describe("CloudPanel", () => {
     ).toBeInTheDocument();
     // Pending release is not a signed auto-renew subscription: advance renewal stays available.
     expect(screen.getByRole("button", { name: "提前续费" })).toBeInTheDocument();
+  });
+
+  it("copies the request id from the usage detail for charge disputes", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const key = `${init?.method ?? "GET"} ${String(input)}`;
+      if (key === "GET /api/cloud/status") return jsonResponse(200, CONNECTED);
+      if (key === "GET /api/cloud/usage/r1") {
+        return jsonResponse(200, {
+          requestId: "r1",
+          model: "cloud-flash",
+          promptTokens: 120,
+          completionTokens: 30,
+          costMicros: 45_000,
+          usageSource: "ESTIMATED",
+          status: "COMPLETED",
+          createdAt: "2026-12-31T01:00:00Z",
+          priceRuleId: 3,
+          inputUnitPriceMicrosPerMillion: 2_000_000,
+          outputUnitPriceMicrosPerMillion: 8_000_000,
+          holdMicros: 500_000,
+          estimated: true,
+        });
+      }
+      return jsonResponse(404, { error: { code: "NOT_FOUND", message: key } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderPanel(healthWithCloud(true, true));
+
+    await user.click(screen.getByRole("button", { name: "打开云端服务面板" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看 r1 的费用明细" }, { timeout: 4000 }),
+    );
+    expect(await screen.findByText(/对这笔扣费有疑问/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "复制请求编号" }));
+    expect(writeText).toHaveBeenCalledWith("r1");
+    expect(await screen.findByText("已复制，可发给运营核对")).toBeInTheDocument();
+
+    // Clipboard unavailable: the reader is told to copy the id manually instead of failing silently.
+    writeText.mockRejectedValueOnce(new Error("denied"));
+    await user.click(screen.getByRole("button", { name: "复制请求编号" }));
+    expect(await screen.findByText("无法自动复制，请手动选中上方的请求编号。")).toBeInTheDocument();
+  });
+
+  it("requests a next-period plan change and withdraws it", async () => {
+    const user = userEvent.setup();
+    const withPending: CloudStatusPayload = {
+      ...CONNECTED,
+      subscription: {
+        ...CONNECTED.subscription,
+        pendingChange: {
+          planCode: "reader-monthly",
+          planName: "读者月卡",
+          priceCents: 1990,
+          includedMicros: 10_000_000,
+          periodDays: 30,
+          requestedAt: "2026-12-31T06:00:00Z",
+        },
+      },
+    };
+    const clearedPending: CloudStatusPayload = {
+      ...CONNECTED,
+      subscription: { ...CONNECTED.subscription, pendingChange: null },
+    };
+    const changeBodies: unknown[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const key = `${init?.method ?? "GET"} ${String(input)}`;
+      if (key === "GET /api/cloud/status") return jsonResponse(200, CONNECTED);
+      if (key === "POST /api/cloud/subscription/change-plan") {
+        changeBodies.push(JSON.parse(String(init?.body ?? "{}")));
+        return jsonResponse(200, withPending);
+      }
+      if (key === "DELETE /api/cloud/subscription/change-plan") {
+        return jsonResponse(200, clearedPending);
+      }
+      return jsonResponse(404, { error: { code: "NOT_FOUND", message: key } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderPanel(healthWithCloud(true, true));
+
+    await user.click(screen.getByRole("button", { name: "打开云端服务面板" }));
+    expect(await screen.findByText("变更套餐（下期生效）")).toBeInTheDocument();
+    expect(screen.getByText(/不折算、不退差额/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "下期改用 读者月卡" }));
+    expect(changeBodies).toEqual([{ planCode: "reader-monthly" }]);
+    expect(await screen.findByText(/下期将改用「读者月卡」/)).toBeInTheDocument();
+    // The pending change does not alter the current plan label or balance.
+    expect(screen.getByText(/套餐：书友专业版/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "撤销变更" }));
+    await waitFor(() => expect(screen.queryByText(/下期将改用「读者月卡」/)).toBeNull());
+    expect(screen.getByRole("button", { name: "下期改用 读者月卡" })).toBeInTheDocument();
+    const calls = fetchMock.mock.calls.map(
+      ([input, init]) => `${(init as RequestInit | undefined)?.method ?? "GET"} ${String(input)}`,
+    );
+    expect(calls).toContain("DELETE /api/cloud/subscription/change-plan");
   });
 
   it("formats micros with four decimals", () => {

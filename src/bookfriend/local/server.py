@@ -99,6 +99,10 @@ class CloudPasswordRequest(BaseModel):
     newPassword: str
 
 
+class CloudPlanChangeRequest(BaseModel):
+    planCode: str
+
+
 def _sse(payload: dict) -> str:
     data = json.dumps(payload, ensure_ascii=False)
     event_id = payload.get("seq")
@@ -886,6 +890,20 @@ def _register_cloud_routes(
         if cloud is None:
             raise _cloud_not_configured()
         return cloud.renew_subscription()
+
+    @app.post("/api/cloud/subscription/change-plan")
+    def cloud_change_plan(body: CloudPlanChangeRequest) -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.change_plan(body.planCode)
+
+    @app.delete("/api/cloud/subscription/change-plan")
+    def cloud_cancel_plan_change() -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.cancel_plan_change()
 
     @app.get("/api/cloud/usage/{request_id}")
     def cloud_usage_detail(request_id: str) -> dict:

@@ -1241,3 +1241,82 @@ def test_slow_down_response_increases_polling_interval(tmp_path: Path) -> None:
     finally:
         stub.close()
 
+
+
+def test_plan_change_request_and_withdraw_for_next_period(tmp_path: Path) -> None:
+    stub = CloudGatewayStub()
+    try:
+        with _cloud_only(tmp_path, stub) as (_runtime, client):
+            _connect_with_device(client, stub)
+
+            changed = client.post(
+                "/api/cloud/subscription/change-plan",
+                json={"planCode": "reader-pro-plus"},
+            )
+            assert changed.status_code == 200, changed.text
+            subscription = changed.json()["subscription"]
+            # Current plan and balance stay as they are; only a pending change is recorded.
+            assert subscription["planCode"] == "reader-pro"
+            assert subscription["periodRemainingMicros"] == 5_000_000
+            assert subscription["pendingChange"]["planCode"] == "reader-pro-plus"
+            assert subscription["pendingChange"]["planName"] == "书友旗舰版"
+            assert subscription["pendingChange"]["priceCents"] == 3990
+            assert subscription["pendingChange"]["includedMicros"] == 8_000_000
+            change_requests = stub.requests_to("/api/me/subscription/change-plan")
+            assert change_requests[-1]["method"] == "POST"
+            assert change_requests[-1]["body"] == {"planCode": "reader-pro-plus"}
+
+            same = client.post(
+                "/api/cloud/subscription/change-plan",
+                json={"planCode": "reader-pro"},
+            )
+            assert same.status_code == 400
+            assert same.json()["error"]["code"] == "INVALID_REQUEST"
+            assert "已是当前套餐" in same.json()["error"]["message"]
+
+            # An unpaid renewal order fixes the price, so the change cannot be edited until it ends.
+            stub.open_renewal_order = True
+            blocked = client.post(
+                "/api/cloud/subscription/change-plan",
+                json={"planCode": "reader-lite"},
+            )
+            assert blocked.status_code == 400
+            assert "未完成的续费订单" in blocked.json()["error"]["message"]
+            assert client.delete("/api/cloud/subscription/change-plan").status_code == 400
+            stub.open_renewal_order = False
+
+            bad_code = client.post(
+                "/api/cloud/subscription/change-plan", json={"planCode": "../x"}
+            )
+            assert bad_code.status_code == 400
+            assert bad_code.json()["error"]["code"] == "INVALID_REQUEST"
+            unknown_plan = client.post(
+                "/api/cloud/subscription/change-plan", json={"planCode": "missing-plan"}
+            )
+            assert unknown_plan.status_code == 400
+            assert "套餐不存在" in unknown_plan.json()["error"]["message"]
+
+            withdrawn = client.delete("/api/cloud/subscription/change-plan")
+            assert withdrawn.status_code == 200, withdrawn.text
+            assert withdrawn.json()["subscription"]["pendingChange"] is None
+            assert stub.requests_to("/api/me/subscription/change-plan")[-1]["method"] == "DELETE"
+            again = client.delete("/api/cloud/subscription/change-plan")
+            assert again.status_code == 400
+            assert "没有待生效的套餐变更" in again.json()["error"]["message"]
+
+        token_stub = CloudGatewayStub()
+        try:
+            with _cloud_only(tmp_path / "token", token_stub) as (_runtime, client):
+                _connect_with_token(client)
+                denied = client.post(
+                    "/api/cloud/subscription/change-plan",
+                    json={"planCode": "reader-pro-plus"},
+                )
+                assert denied.status_code == 409
+                assert denied.json()["error"]["code"] == "CLOUD_NOT_CONFIGURED"
+                assert client.delete("/api/cloud/subscription/change-plan").status_code == 409
+                assert token_stub.requests_to("/api/me/subscription/change-plan") == []
+        finally:
+            token_stub.close()
+    finally:
+        stub.close()

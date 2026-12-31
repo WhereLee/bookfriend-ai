@@ -135,6 +135,21 @@ class CloudGatewayStub:
         self.orders: dict[str, dict[str, Any]] = {}
         self.order_counter = 0
         self.current_password = "Reader#Passw0rd"
+        self.open_renewal_order = False
+        self.plan_catalog: dict[str, dict[str, Any]] = {
+            "reader-pro-plus": {
+                "name": "书友旗舰版",
+                "priceCents": 3990,
+                "includedMicros": 8_000_000,
+                "periodDays": 30,
+            },
+            "reader-lite": {
+                "name": "书友轻量版",
+                "priceCents": 990,
+                "includedMicros": 1_000_000,
+                "periodDays": 30,
+            },
+        }
         self.sessions: list[dict[str, Any]] = [
             {
                 "familyId": "fam0123456789abcdef",
@@ -421,41 +436,51 @@ class CloudGatewayStub:
                 if len(self.sessions) == before:
                     return self._api_error(404, "NOT_FOUND", "会话不存在或已失效")
             return 204, {}, b""
+        if method == "POST" and path == "/api/me/subscription/change-plan":
+            body_map = body if isinstance(body, dict) else {}
+            plan_code = str(body_map.get("planCode") or "")
+            with self._lock:
+                if self.open_renewal_order:
+                    return self._api_error(
+                        409,
+                        "CONFLICT",
+                        "有一笔未完成的续费订单，请先完成支付或等待订单过期后再变更套餐",
+                    )
+                if plan_code == self.subscription.get("planCode"):
+                    return self._api_error(409, "CONFLICT", "已是当前套餐，无需变更")
+                if plan_code == "missing-plan":
+                    return self._api_error(404, "NOT_FOUND", "套餐不存在")
+                if plan_code not in self.plan_catalog:
+                    return self._api_error(409, "CONFLICT", "套餐已下架，无法变更为该套餐")
+                target = self.plan_catalog[plan_code]
+                self.subscription = {
+                    **self.subscription,
+                    "pendingChange": {
+                        "planCode": plan_code,
+                        "planName": target["name"],
+                        "priceCents": target["priceCents"],
+                        "includedMicros": target["includedMicros"],
+                        "periodDays": target.get("periodDays", 30),
+                        "requestedAt": "2026-12-31T06:00:00Z",
+                    },
+                }
+                return self._json(200, dict(self.subscription))
+        if method == "DELETE" and path == "/api/me/subscription/change-plan":
+            with self._lock:
+                if not self.subscription.get("pendingChange"):
+                    return self._api_error(409, "CONFLICT", "没有待生效的套餐变更")
+                if self.open_renewal_order:
+                    return self._api_error(
+                        409,
+                        "CONFLICT",
+                        "有一笔未完成的续费订单，请先完成支付或等待订单过期后再撤销套餐变更",
+                    )
+                cleared = {k: v for k, v in self.subscription.items() if k != "pendingChange"}
+                self.subscription = {**cleared, "pendingChange": None}
+                return self._json(200, dict(self.subscription))
         if method == "GET" and path == "/api/me/subscription":
             with self._lock:
                 return self._json(200, dict(self.subscription))
-        if method == "POST" and path == "/api/me/subscription/renew":
-            with self._lock:
-                if self.subscription.get("autoRenew") is True:
-                    return self._api_error(
-                        409, "CONFLICT", "已开启自动续费，到期将自动扣款；如需手动续订或提前续费请先取消自动续费"
-                    )
-                self.order_counter += 1
-                order_no = f"BFP20261231{self.order_counter:04d}"
-                order = {
-                    "orderNo": order_no,
-                    "status": "CREATED",
-                    "productCode": self.subscription.get("planCode") or "reader-monthly",
-                    "productType": "PLAN",
-                    "amountFen": 1990,
-                    "includedMicros": self.subscription.get("includedMicros") or 10_000_000,
-                    "payUrl": f"{self.base_url}/vp/cashier/{order_no}",
-                    "createdAt": "2026-12-31T04:00:00Z",
-                    "paidAt": None,
-                    "idempotencyKey": f"renew-{order_no}",
-                }
-                self.orders[order_no] = order
-                return self._json(
-                    201,
-                    {
-                        "orderNo": order_no,
-                        "amountFen": order["amountFen"],
-                        "includedMicros": order["includedMicros"],
-                        "status": "PAYING",
-                        "payUrl": order["payUrl"],
-                        "expireAt": "2026-12-31T04:30:00Z",
-                    },
-                )
         if method == "POST" and path == "/api/me/subscription/renew":
             with self._lock:
                 if self.subscription.get("autoRenew") is True:

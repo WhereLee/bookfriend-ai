@@ -400,6 +400,15 @@ export interface CloudWallet {
   [key: string]: unknown;
 }
 
+export interface CloudPendingPlanChange {
+  planCode: string;
+  planName?: string | null;
+  priceCents?: number | null;
+  includedMicros?: number | null;
+  periodDays?: number | null;
+  requestedAt?: string | null;
+}
+
 export interface CloudSubscription {
   active?: boolean;
   status?: string;
@@ -408,6 +417,7 @@ export interface CloudSubscription {
   autoRenew?: boolean;
   agreementSigned?: boolean;
   agreementReleasePending?: boolean;
+  pendingChange?: CloudPendingPlanChange | null;
   periodEnd?: string | null;
   includedMicros?: number | null;
   periodUsedMicros?: number | null;
