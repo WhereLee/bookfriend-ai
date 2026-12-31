@@ -8,6 +8,7 @@ OpenAI-compatible /v1/models + /v1/chat/completions (SSE, with switchable error 
 from __future__ import annotations
 
 import json
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -138,6 +139,8 @@ class CloudGatewayStub:
         self.open_renewal_order = False
         self.ticket_counter = 0
         self.tickets: dict[str, dict[str, Any]] = {}
+        self.ticket_attachments: dict[str, list[dict[str, Any]]] = {}
+        self.attachment_counter = 0
         self.plan_catalog: dict[str, dict[str, Any]] = {
             "reader-pro-plus": {
                 "name": "书友旗舰版",
@@ -457,6 +460,7 @@ class CloudGatewayStub:
                     "updatedAt": "2026-12-31T08:00:00Z",
                     "resolvedAt": None,
                     "closedAt": None,
+                    "attachments": [],
                     "messages": [
                         {
                             "id": 1,
@@ -474,6 +478,93 @@ class CloudGatewayStub:
                 for ticket in reversed(list(self.tickets.values())):
                     items.append({key: value for key, value in ticket.items() if key != "messages"})
                 return self._json(200, {"items": items, "nextBeforeId": None})
+        if (
+            method == "POST"
+            and path.startswith("/api/me/tickets/")
+            and path.endswith("/attachments")
+        ):
+            ticket_no = path.split("/")[4]
+            with self._lock:
+                ticket = self.tickets.get(ticket_no)
+                if ticket is None:
+                    return self._api_error(404, "NOT_FOUND", "工单不存在")
+                if ticket["status"] == "CLOSED":
+                    return self._api_error(409, "CONFLICT", "工单已结案，不能继续上传附件")
+            parsed = self._parse_multipart(headers.get("content-type", ""), raw)
+            if parsed is None:
+                return self._api_error(400, "INVALID_REQUEST", "附件内容为空")
+            file_name, file_type, content = parsed
+            if file_type not in {
+                "image/png",
+                "image/jpeg",
+                "image/webp",
+                "application/pdf",
+                "text/plain",
+            }:
+                return self._api_error(
+                    400, "INVALID_REQUEST", "仅支持 PNG / JPEG / WebP / PDF / 纯文本附件"
+                )
+            if len(content) > 2 * 1024 * 1024:
+                return self._api_error(
+                    400, "INVALID_REQUEST", "附件超过大小上限（2 MB）"
+                )
+            with self._lock:
+                existing = self.ticket_attachments.setdefault(ticket_no, [])
+                if len(existing) >= 5:
+                    return self._api_error(
+                        409, "CONFLICT", "每个工单最多 5 个附件"
+                    )
+                self.attachment_counter += 1
+                attachment = {
+                    "id": self.attachment_counter,
+                    "fileName": file_name or "attachment",
+                    "contentType": file_type,
+                    "sizeBytes": len(content),
+                    "uploaderRole": "READER",
+                    "createdAt": "2026-12-31T09:00:00Z",
+                    "content": content,
+                }
+                existing.append(attachment)
+                ticket["attachments"] = [
+                    self._public_attachment(item) for item in existing
+                ]
+                return self._json(201, self._public_attachment(attachment))
+        if (
+            method == "GET"
+            and path.startswith("/api/me/tickets/")
+            and "/attachments/" in path
+        ):
+            parts = path.split("/")
+            ticket_no = parts[4]
+            raw_id = parts[6]
+            with self._lock:
+                match = None
+                if raw_id.isdigit():
+                    match = next(
+                        (
+                            item
+                            for item in self.ticket_attachments.get(ticket_no, [])
+                            if item["id"] == int(raw_id)
+                        ),
+                        None,
+                    )
+            if match is None:
+                return self._api_error(404, "NOT_FOUND", "附件不存在")
+            from urllib.parse import quote
+
+            disposition = (
+                "attachment; filename*=UTF-8''" + quote(match["fileName"])
+            )
+            return (
+                200,
+                {
+                    "Content-Type": match["contentType"],
+                    "Content-Disposition": disposition,
+                    "X-Content-Type-Options": "nosniff",
+                    "Connection": "close",
+                },
+                match["content"],
+            )
         if method == "GET" and path.startswith("/api/me/tickets/"):
             ticket_no = path.rsplit("/", 1)[-1]
             with self._lock:
@@ -698,6 +789,49 @@ class CloudGatewayStub:
                     200, {k: v for k, v in order.items() if k != "idempotencyKey"}
                 )
         return self._api_error(404, "NOT_FOUND", "未知路径")
+
+    @staticmethod
+    def _public_attachment(attachment: dict[str, Any]) -> dict[str, Any]:
+        return {key: value for key, value in attachment.items() if key != "content"}
+
+    @staticmethod
+    def _parse_multipart(
+        content_type: str, raw: bytes
+    ) -> tuple[str, str, bytes] | None:
+        marker = "boundary="
+        index = content_type.find(marker)
+        if index < 0:
+            return None
+        boundary = (
+            content_type[index + len(marker) :].split(";", 1)[0].strip().strip('"')
+        )
+        if not boundary:
+            return None
+        delimiter = ("--" + boundary).encode("utf-8")
+        for part in raw.split(delimiter)[1:]:
+            if part.startswith(b"--"):
+                break
+            part = part.lstrip(b"\r\n")
+            if b"\r\n\r\n" not in part:
+                continue
+            header_blob, body = part.split(b"\r\n\r\n", 1)
+            header_text = header_blob.decode("utf-8", "replace")
+            if 'name="file"' not in header_text:
+                continue
+            if body.endswith(b"\r\n"):
+                body = body[:-2]
+            file_name = ""
+            file_type = "application/octet-stream"
+            for line in header_text.split("\r\n"):
+                lower = line.lower()
+                if lower.startswith("content-disposition:"):
+                    match = re.search(r'filename="([^"]*)"', line)
+                    if match:
+                        file_name = match.group(1)
+                elif lower.startswith("content-type:"):
+                    file_type = line.split(":", 1)[1].strip().lower()
+            return file_name, file_type, body
+        return None
 
     @staticmethod
     def _json(status: int, payload: Any) -> tuple[int, dict[str, str], bytes]:

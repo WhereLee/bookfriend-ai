@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { cloudApi } from "@/api/cloud";
 import { toApiError } from "@/api/client";
-import type { CloudTicketDetail, CloudTicketSummary } from "@/api/types";
+import type { CloudTicketAttachment, CloudTicketDetail, CloudTicketSummary } from "@/api/types";
 import { Button } from "@/components/ui/Button";
 
 const STATUS_LABELS: Readonly<Record<string, string>> = {
@@ -34,6 +34,11 @@ function formatTicketTime(value: string | null | undefined): string {
   if (!value) return "—";
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? new Date(parsed).toLocaleString("zh-CN") : value;
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "—";
+  return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
 }
 
 const inputClass =
@@ -141,6 +146,38 @@ export function CloudTickets({ draftRequestId, onDraftConsumed }: CloudTicketsPr
       setError(toApiError(caught).message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleUpload(file: File) {
+    if (busy || !detail) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await cloudApi.uploadTicketAttachment(detail.ticketNo, file);
+      setDetail(await cloudApi.ticketDetail(detail.ticketNo));
+    } catch (caught) {
+      setError(toApiError(caught).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDownload(attachment: CloudTicketAttachment) {
+    if (!detail) return;
+    setError(null);
+    try {
+      const blob = await cloudApi.downloadTicketAttachment(detail.ticketNo, attachment.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = attachment.fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (caught) {
+      setError(toApiError(caught).message);
     }
   }
 
@@ -281,6 +318,45 @@ export function CloudTickets({ draftRequestId, onDraftConsumed }: CloudTicketsPr
               {detail.resolutionNote ? ` · ${detail.resolutionNote}` : ""}
             </p>
           ) : null}
+          <div className="space-y-1" data-testid="ticket-attachments">
+            <p className="text-fg-subtle text-[11px]">
+              证据附件（PNG / JPEG / WebP / PDF / 纯文本，单个 ≤2 MB，最多 5 个；下载走本地代理，不暴露云端令牌）
+            </p>
+            {(detail.attachments ?? []).length > 0 ? (
+              <ul className="space-y-1">
+                {(detail.attachments ?? []).map((attachment) => (
+                  <li key={attachment.id} className="flex items-center justify-between gap-2">
+                    <span className="text-fg-muted min-w-0 flex-1 truncate">
+                      {attachment.fileName} · {formatBytes(attachment.sizeBytes)}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void handleDownload(attachment)}
+                    >
+                      下载 {attachment.fileName}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-fg-subtle text-[11px]">暂无附件</p>
+            )}
+            {closed ? null : (
+              <input
+                aria-label="上传附件"
+                type="file"
+                className="text-fg-subtle text-xs"
+                disabled={busy}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) void handleUpload(file);
+                  event.target.value = "";
+                }}
+              />
+            )}
+          </div>
           <ul className="space-y-1">
             {detail.messages.map((message) => (
               <li

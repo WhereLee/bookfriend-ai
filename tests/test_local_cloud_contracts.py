@@ -1174,6 +1174,86 @@ def test_advance_renewal_order_flows_through_order_polling_and_conflicts(
         stub.close()
 
 
+def test_ticket_attachments_upload_download_and_guards(tmp_path: Path) -> None:
+    stub = CloudGatewayStub()
+    try:
+        with _cloud_only(tmp_path, stub) as (_runtime, client):
+            _connect_with_device(client, stub)
+            created = client.post(
+                "/api/cloud/tickets",
+                json={
+                    "category": "BILLING",
+                    "subject": "扣费截图说明",
+                    "description": "附上扣费页面截图与文字说明，请核对。",
+                },
+            )
+            ticket_no = created.json()["ticketNo"]
+            png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+
+            uploaded = client.post(
+                f"/api/cloud/tickets/{ticket_no}/attachments",
+                files={"file": ("扣费截图.png", png, "image/png")},
+            )
+            assert uploaded.status_code == 200, uploaded.text
+            meta = uploaded.json()
+            assert meta["fileName"] == "扣费截图.png"
+            assert meta["contentType"] == "image/png"
+            assert meta["sizeBytes"] == len(png)
+            assert meta["uploaderRole"] == "READER"
+            assert "content" not in meta
+
+            detail = client.get(f"/api/cloud/tickets/{ticket_no}")
+            assert [item["id"] for item in detail.json()["attachments"]] == [meta["id"]]
+
+            downloaded = client.get(
+                f"/api/cloud/tickets/{ticket_no}/attachments/{meta['id']}"
+            )
+            assert downloaded.status_code == 200
+            assert downloaded.content == png
+            assert downloaded.headers["content-type"].startswith("image/png")
+            assert downloaded.headers["x-content-type-options"] == "nosniff"
+
+            unsupported = client.post(
+                f"/api/cloud/tickets/{ticket_no}/attachments",
+                files={"file": ("page.html", b"<b>x</b>", "text/html")},
+            )
+            assert unsupported.status_code == 400
+            assert "仅支持" in unsupported.json()["error"]["message"]
+
+            missing = client.get(f"/api/cloud/tickets/{ticket_no}/attachments/999")
+            assert missing.status_code == 400
+            assert "附件不存在" in missing.json()["error"]["message"]
+
+            stub.tickets[ticket_no]["status"] = "CLOSED"
+            closed = client.post(
+                f"/api/cloud/tickets/{ticket_no}/attachments",
+                files={"file": ("note.txt", b"abc", "text/plain")},
+            )
+            assert closed.status_code == 400
+            assert "已结案" in closed.json()["error"]["message"]
+
+        token_stub = CloudGatewayStub()
+        try:
+            with _cloud_only(tmp_path / "token", token_stub) as (_runtime, client):
+                _connect_with_token(client)
+                assert (
+                    client.post(
+                        "/api/cloud/tickets/btk_any001/attachments",
+                        files={"file": ("a.txt", b"abc", "text/plain")},
+                    ).status_code
+                    == 409
+                )
+                assert (
+                    client.get("/api/cloud/tickets/btk_any001/attachments/1").status_code
+                    == 409
+                )
+                assert token_stub.requests_to("/api/me/tickets") == []
+        finally:
+            token_stub.close()
+    finally:
+        stub.close()
+
+
 def test_connect_events_streams_terminal_connected_status_as_sse(
     tmp_path: Path,
 ) -> None:

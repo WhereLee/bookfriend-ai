@@ -60,6 +60,7 @@ export default defineConfig({
       E2E_PORT: String(port),
       PYTHONUTF8: "1",
       E2E_DATA_DIR: dataDir,
+      E2E_CLOUD: process.env.E2E_CLOUD ?? "0",
     },
   },
 });

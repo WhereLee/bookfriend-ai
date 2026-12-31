@@ -12,7 +12,7 @@ from typing import Any, AsyncIterator, Mapping, Sequence
 from urllib.parse import urlsplit
 
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, File, Request, UploadFile
 from fastapi.exception_handlers import (
     http_exception_handler as _default_http_exception_handler,
 )
@@ -954,6 +954,36 @@ def _register_cloud_routes(
         if cloud is None:
             raise _cloud_not_configured()
         return cloud.reply_ticket(ticket_no, body.body)
+
+    @app.post("/api/cloud/tickets/{ticket_no}/attachments")
+    async def cloud_upload_ticket_attachment(
+        ticket_no: str, file: UploadFile = File(...)
+    ) -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        content = await file.read(2 * 1024 * 1024 + 1)
+        return cloud.upload_ticket_attachment(
+            ticket_no,
+            file.filename or "",
+            file.content_type or "",
+            content,
+        )
+
+    @app.get("/api/cloud/tickets/{ticket_no}/attachments/{attachment_id}")
+    def cloud_ticket_attachment(ticket_no: str, attachment_id: int) -> Response:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        content_type, content = cloud.ticket_attachment(ticket_no, attachment_id)
+        return Response(
+            content=content,
+            media_type=content_type,
+            headers={
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
+        )
 
     @app.get("/api/cloud/usage/{request_id}")
     def cloud_usage_detail(request_id: str) -> dict:

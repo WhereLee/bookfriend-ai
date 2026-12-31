@@ -58,6 +58,7 @@ const AFTER_REPLY = {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("CloudTickets", () => {
@@ -189,5 +190,73 @@ describe("CloudTickets", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("未结案的工单过多");
     // Stays on the form so the reader does not lose what they typed.
     expect(screen.getByRole("button", { name: "提交工单" })).toBeInTheDocument();
+  });
+
+  it("uploads an evidence attachment and downloads it through the local proxy", async () => {
+    const user = userEvent.setup();
+    const createObjectURL = vi.fn(() => "blob:mock-attachment");
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", {
+      value: createObjectURL,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      value: revokeObjectURL,
+      configurable: true,
+      writable: true,
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    let uploads = 0;
+    const attachment = {
+      id: 7,
+      fileName: "扣费截图.png",
+      contentType: "image/png",
+      sizeBytes: 2048,
+      uploaderRole: "READER",
+      createdAt: "2026-12-31T08:05:00Z",
+    };
+    const withAttachment = { ...CREATED, attachments: [attachment] };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (method === "GET" && url.startsWith("/api/cloud/tickets?")) {
+        return jsonResponse(200, { items: [OPEN_SUMMARY], nextBeforeId: null });
+      }
+      if (method === "GET" && url === `/api/cloud/tickets/${OPEN_SUMMARY.ticketNo}`) {
+        return jsonResponse(200, uploads > 0 ? withAttachment : { ...CREATED, attachments: [] });
+      }
+      if (method === "POST" && url === `/api/cloud/tickets/${OPEN_SUMMARY.ticketNo}/attachments`) {
+        uploads += 1;
+        expect(init?.body).toBeInstanceOf(FormData);
+        return jsonResponse(201, attachment);
+      }
+      if (method === "GET" && url === `/api/cloud/tickets/${OPEN_SUMMARY.ticketNo}/attachments/7`) {
+        return {
+          ok: true,
+          status: 200,
+          blob: async () => new Blob([new Uint8Array([1, 2, 3])]),
+        } as Response;
+      }
+      return jsonResponse(404, { error: { code: "NOT_FOUND", message: `${method} ${url}` } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<CloudTickets />);
+    await user.click(await screen.findByRole("button", { name: `打开工单 ${OPEN_SUMMARY.ticketNo}` }));
+    expect(await screen.findByText("暂无附件")).toBeInTheDocument();
+
+    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "扣费截图.png", {
+      type: "image/png",
+    });
+    await user.upload(screen.getByLabelText("上传附件"), file);
+    expect(await screen.findByText(/扣费截图\.png · 2\.0 KB/)).toBeInTheDocument();
+    expect(uploads).toBe(1);
+
+    await user.click(screen.getByRole("button", { name: "下载 扣费截图.png" }));
+    await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock-attachment");
   });
 });

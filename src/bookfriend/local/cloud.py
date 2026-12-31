@@ -799,6 +799,154 @@ class CloudClient:
             f"/api/me/tickets/{ticket_no}/messages", token, {"body": body}
         )
 
+    def _raw_http(
+        self,
+        method: str,
+        path: str,
+        *,
+        data: bytes | None = None,
+        headers: dict[str, str] | None = None,
+        bearer: str | None = None,
+    ) -> tuple[dict[str, str], bytes]:
+        request_headers = {"Accept": "*/*"}
+        if headers:
+            request_headers.update(headers)
+        if bearer:
+            request_headers["Authorization"] = f"Bearer {bearer}"
+        request = urllib.request.Request(
+            self._base_url + path,
+            data=data,
+            headers=request_headers,
+            method=method,
+        )
+        try:
+            with urllib.request.urlopen(
+                request, timeout=self._timeout_s
+            ) as response:
+                raw = response.read()
+                return (
+                    {key.lower(): value for key, value in response.headers.items()},
+                    raw,
+                )
+        except urllib.error.HTTPError as exc:
+            raw = b""
+            try:
+                raw = exc.read()
+            except Exception:
+                pass
+            finally:
+                try:
+                    exc.close()
+                except Exception:
+                    pass
+            code: str | None = None
+            message: str | None = None
+            try:
+                parsed = json.loads(raw.decode("utf-8")) if raw else None
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                parsed = None
+            if isinstance(parsed, dict):
+                nested = parsed.get("error")
+                if isinstance(nested, dict):
+                    raw_code = nested.get("code")
+                    raw_message = nested.get("message")
+                    code = raw_code if isinstance(raw_code, str) else None
+                    message = (
+                        raw_message if isinstance(raw_message, str) else None
+                    )
+            raise _HttpFailure(
+                exc.code,
+                code,
+                message or f"云端服务返回 HTTP {exc.code}",
+            ) from None
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            OSError,
+            http.client.HTTPException,
+        ) as exc:
+            raise CloudError(
+                "无法连接云端服务，请检查网络或云端地址配置。",
+                code="CLOUD_UNREACHABLE",
+            ) from exc
+
+    def upload_ticket_attachment(
+        self,
+        token: str,
+        ticket_no: str,
+        file_name: str,
+        content_type: str,
+        content: bytes,
+    ) -> Any:
+        boundary = "----bfclient" + uuid.uuid4().hex
+        safe_name = (
+            file_name.replace("\r", "").replace("\n", "").replace('"', "") or "file"
+        )
+        head = (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="file"; filename="{safe_name}"\r\n'
+            f"Content-Type: {content_type}\r\n\r\n"
+        ).encode("utf-8")
+        body = head + content + f"\r\n--{boundary}--\r\n".encode("utf-8")
+        try:
+            _headers, raw = self._raw_http(
+                "POST",
+                f"/api/me/tickets/{ticket_no}/attachments",
+                data=body,
+                headers={
+                    "Content-Type": f"multipart/form-data; boundary={boundary}",
+                    "Accept": "application/json",
+                },
+                bearer=token,
+            )
+        except _HttpFailure as failure:
+            if failure.status in {400, 404, 409, 413}:
+                raise LocalValidationError(
+                    failure.message or "附件上传未成功，请检查文件类型与大小。"
+                ) from None
+            if failure.status == 401:
+                raise CloudError(
+                    "云端登录已失效或令牌无效，请重新连接。",
+                    code="CLOUD_AUTH_FAILED",
+                ) from None
+            raise CloudError(
+                f"云端附件上传失败：{failure.message}",
+                code="CLOUD_CONNECT_FAILED",
+            ) from None
+        if not raw:
+            return None
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise CloudError(
+                "云端附件响应格式不正确。", code="CLOUD_CONNECT_FAILED"
+            ) from exc
+
+    def ticket_attachment(
+        self, token: str, ticket_no: str, attachment_id: int
+    ) -> tuple[str, bytes]:
+        try:
+            headers, raw = self._raw_http(
+                "GET",
+                f"/api/me/tickets/{ticket_no}/attachments/{int(attachment_id)}",
+                headers={"Accept": "*/*"},
+                bearer=token,
+            )
+        except _HttpFailure as failure:
+            if failure.status == 404:
+                raise LocalValidationError("附件不存在或已被删除。") from None
+            if failure.status == 401:
+                raise CloudError(
+                    "云端登录已失效或令牌无效，请重新连接。",
+                    code="CLOUD_AUTH_FAILED",
+                ) from None
+            raise CloudError(
+                f"云端附件下载失败：{failure.message}",
+                code="CLOUD_CONNECT_FAILED",
+            ) from None
+        content_type = headers.get("content-type", "application/octet-stream")
+        return content_type, raw
+
 
 class CloudService:
     """Local cloud connection state: credentials, device login, caches, status."""
@@ -1780,6 +1928,49 @@ class CloudService:
             raise LocalValidationError("请输入回复内容。")
         return self._authorized(
             lambda token: self._client.reply_ticket(token, cleaned, text)
+        )
+
+    def upload_ticket_attachment(
+        self,
+        ticket_no: str,
+        file_name: str,
+        content_type: str,
+        content: bytes,
+    ) -> dict[str, Any]:
+        self._require_reader_mode("上传工单附件")
+        cleaned = ticket_no.strip() if isinstance(ticket_no, str) else ""
+        if not TICKET_NO_PATTERN.match(cleaned):
+            raise LocalValidationError("ticketNo is invalid")
+        name = file_name.strip() if isinstance(file_name, str) else ""
+        if not name:
+            raise LocalValidationError("附件文件名不能为空。")
+        kind = (content_type or "").split(";")[0].strip().lower()
+        if not isinstance(content, (bytes, bytearray)) or not content:
+            raise LocalValidationError("附件内容为空。")
+        payload = self._authorized(
+            lambda token: self._client.upload_ticket_attachment(
+                token, cleaned, name, kind, bytes(content)
+            )
+        )
+        if not isinstance(payload, dict):
+            raise CloudError(
+                "云端附件响应格式不正确。", code="CLOUD_CONNECT_FAILED"
+            )
+        return payload
+
+    def ticket_attachment(
+        self, ticket_no: str, attachment_id: int
+    ) -> tuple[str, bytes]:
+        self._require_reader_mode("下载工单附件")
+        cleaned = ticket_no.strip() if isinstance(ticket_no, str) else ""
+        if not TICKET_NO_PATTERN.match(cleaned):
+            raise LocalValidationError("ticketNo is invalid")
+        if not isinstance(attachment_id, int) or attachment_id <= 0:
+            raise LocalValidationError("attachmentId is invalid")
+        return self._authorized(
+            lambda token: self._client.ticket_attachment(
+                token, cleaned, attachment_id
+            )
         )
 
     def disconnect(self) -> dict[str, Any]:

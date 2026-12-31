@@ -449,8 +449,18 @@ export interface CloudTicketSummary {
   resolvedAt?: string | null;
 }
 
+export interface CloudTicketAttachment {
+  id: number;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  uploaderRole: "READER" | "OPS" | string;
+  createdAt: string | null;
+}
+
 export interface CloudTicketDetail extends CloudTicketSummary {
   closedAt?: string | null;
+  attachments?: CloudTicketAttachment[];
   messages: CloudTicketMessage[];
 }
 

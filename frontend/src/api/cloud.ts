@@ -1,8 +1,9 @@
-import { apiRequest } from "./client";
+import { ApiError, apiRequest } from "./client";
 import type {
   CloudOrder,
   CloudSessionItem,
   CloudStatusPayload,
+  CloudTicketAttachment,
   CloudTicketDetail,
   CloudTicketPage,
   CloudUsageDetail,
@@ -86,6 +87,37 @@ export const cloudApi = {
       method: "POST",
       body: { body },
     }),
+
+  uploadTicketAttachment: (ticketNo: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    return apiRequest<CloudTicketAttachment>(
+      `/api/cloud/tickets/${encodeURIComponent(ticketNo)}/attachments`,
+      { method: "POST", rawBody: form },
+    );
+  },
+
+  downloadTicketAttachment: async (ticketNo: string, attachmentId: number): Promise<Blob> => {
+    const response = await fetch(
+      `/api/cloud/tickets/${encodeURIComponent(ticketNo)}/attachments/${attachmentId}`,
+      { credentials: "same-origin" },
+    );
+    if (!response.ok) {
+      let message = `下载失败（HTTP ${response.status}）`;
+      try {
+        const data = (await response.json()) as { error?: { message?: string } };
+        if (data.error?.message) message = data.error.message;
+      } catch {
+        // Non-JSON error body: keep the HTTP fallback message.
+      }
+      throw new ApiError(message, {
+        code: `HTTP_${response.status}`,
+        status: response.status,
+        retryable: false,
+      });
+    }
+    return response.blob();
+  },
 
   revokeSession: (familyId: string) =>
     apiRequest<{ sessions: CloudSessionItem[] }>(

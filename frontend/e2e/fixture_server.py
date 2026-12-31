@@ -735,6 +735,7 @@ class FailFirstSend:
 def build_feature_settings(data_dir: Path) -> LocalSettings:
     return LocalSettings(
         data_dir=data_dir,
+        cloud_base_url=os.environ.get("E2E_CLOUD_BASE_URL", ""),
         compact_enabled=False,
         jobs_enabled=False,
         subagents_enabled=True,
@@ -805,6 +806,15 @@ def install_test_hooks(app: object, runtime: LocalRuntime) -> None:
         return {"appended": True, "seq": event.seq, "text": TOOL_JOBS_NOTICE_TEXT}
 
 
+def install_cloud_hooks(app: object, stub: object) -> None:
+    """E2E-only hook: approve the pending device code on the loopback gateway stub."""
+
+    @app.post("/__e2e/cloud/approve")  # type: ignore[attr-defined]
+    def approve_cloud_device() -> dict[str, object]:
+        stub.approve_device()  # type: ignore[attr-defined]
+        return {"approved": True}
+
+
 def main() -> None:
     port = int(os.environ.get("E2E_PORT", "8231"))
     configured = os.environ.get("E2E_DATA_DIR")
@@ -814,9 +824,19 @@ def main() -> None:
         if configured:
             shutil.rmtree(data_dir, ignore_errors=True)
         data_dir.mkdir(parents=True, exist_ok=True)
+    cloud_stub = None
+    if os.environ.get("E2E_CLOUD") == "1":
+        if str(ROOT / "tests") not in sys.path:
+            sys.path.insert(0, str(ROOT / "tests"))
+        from support.cloud_stub import CloudGatewayStub
+
+        cloud_stub = CloudGatewayStub()
+        os.environ["E2E_CLOUD_BASE_URL"] = cloud_stub.base_url
     runtime, feature = build_runtime(data_dir)
     app = FailFirstSend(create_app(runtime, features=(feature,)))
     install_test_hooks(app.app, runtime)
+    if cloud_stub is not None:
+        install_cloud_hooks(app.app, cloud_stub)
     config = uvicorn.Config(
         app,
         host="127.0.0.1",
@@ -831,6 +851,8 @@ def main() -> None:
         pass
     finally:
         runtime.close()
+        if cloud_stub is not None:
+            cloud_stub.close()
         if owned:
             shutil.rmtree(data_dir, ignore_errors=True)
 
