@@ -2,7 +2,7 @@
 
 > 自动生成，请勿手改：运行 `python -m tools.project_knowledge update` 重建。 事实层为 `index.json`，意图层为 `docs/project/contracts.json` 与 `decisions.json`，更新协议见 `docs/project/README.md` §6。
 
-- 来源指纹：`af6d180767b0c02f3611b4370ce06076a57949b95111ad2032c663901845d1c8`（输入 389 个文件；换行归一、相对 POSIX 路径、无时间戳/绝对路径/提交号）
+- 来源指纹：`2b2ebfcda00c080b2335e1987186327ce15fc4cbcdafb2d1a01288e0bbc1f8ec`（输入 391 个文件；换行归一、相对 POSIX 路径、无时间戳/绝对路径/提交号）
 - 生成物：`index.json`（机器可读事实）、`repo-map.md`（本文件）、`manifest.json`（指纹与 SHA-256）
 
 ## 1. 规模
@@ -10,14 +10,14 @@
 | 指标 | 数量 |
 |---|---:|
 | Python 模块 | 172 |
-| 前端模块 | 83 |
-| 模块合计 | 255 |
-| 符号（函数/类/方法/TS 声明） | 3274 |
-| 调用/引用候选边 | 6138 |
-| HTTP 路由 | 56 |
+| 前端模块 | 84 |
+| 模块合计 | 256 |
+| 符号（函数/类/方法/TS 声明） | 3297 |
+| 调用/引用候选边 | 6193 |
+| HTTP 路由 | 60 |
 | 工具定义 | 29 |
-| 测试文件 | 115 |
-| 测试用例/标题 | 936 |
+| 测试文件 | 116 |
+| 测试用例/标题 | 941 |
 | 契约 | 53 |
 | 决策 | 37 |
 | 理解基准 case | 16 |
@@ -26,13 +26,13 @@
 
 依赖边来自索引内模块的直接 import（外部包不计）；同层与跨层均列出。
 
-### Python（172 模块 / 2644 符号）
+### Python（172 模块 / 2655 符号）
 
 | 层 | 模块数 | 符号数 |
 |---|---:|---:|
 | `(root)` | 6 | 33 |
 | `harness` | 99 | 1391 |
-| `local` | 18 | 417 |
+| `local` | 18 | 428 |
 | `novel` | 10 | 176 |
 | `novel_app` | 39 | 627 |
 
@@ -52,14 +52,14 @@
 | `novel_app` | `novel` | 13 |
 | `novel_app` | `novel_app` | 116 |
 
-### 前端（83 模块 / 630 符号）
+### 前端（84 模块 / 642 符号）
 
 | 层 | 模块数 | 符号数 |
 |---|---:|---:|
 | `(root)` | 2 | 4 |
-| `api` | 4 | 130 |
+| `api` | 4 | 134 |
 | `components` | 21 | 117 |
-| `features` | 37 | 231 |
+| `features` | 38 | 239 |
 | `hooks` | 3 | 9 |
 | `lib` | 16 | 139 |
 
@@ -73,9 +73,9 @@
 | `components` | `components` | 17 |
 | `components` | `features` | 1 |
 | `components` | `lib` | 32 |
-| `features` | `api` | 41 |
-| `features` | `components` | 71 |
-| `features` | `features` | 51 |
+| `features` | `api` | 44 |
+| `features` | `components` | 72 |
+| `features` | `features` | 52 |
 | `features` | `hooks` | 6 |
 | `features` | `lib` | 58 |
 | `hooks` | `lib` | 3 |
@@ -85,49 +85,53 @@
 
 ## 3. 入口与对外面
 
-### 3.1 HTTP 路由（56）
+### 3.1 HTTP 路由（60）
 
 | 方法 | 路径 | 处理器 | 位置 |
 |---|---|---|---|
-| GET | `/api/cloud/status` | `cloud_status` | `src/bookfriend/local/server.py:755` |
-| POST | `/api/cloud/connect/start` | `cloud_connect_start` | `src/bookfriend/local/server.py:762` |
-| POST | `/api/cloud/connect/poll` | `cloud_connect_poll` | `src/bookfriend/local/server.py:774` |
-| GET | `/api/cloud/connect/events` | `cloud_connect_events` | `src/bookfriend/local/server.py:781` |
-| POST | `/api/cloud/token` | `cloud_token` | `src/bookfriend/local/server.py:817` |
-| POST | `/api/cloud/disconnect` | `cloud_disconnect` | `src/bookfriend/local/server.py:824` |
-| POST | `/api/cloud/refresh` | `cloud_refresh` | `src/bookfriend/local/server.py:831` |
-| POST | `/api/cloud/notices/{notice_id}/read` | `cloud_notice_read` | `src/bookfriend/local/server.py:838` |
-| POST | `/api/cloud/notices/read-all` | `cloud_notices_read_all` | `src/bookfriend/local/server.py:845` |
-| POST | `/api/cloud/orders` | `cloud_create_order` | `src/bookfriend/local/server.py:852` |
-| GET | `/api/cloud/orders/{order_no}` | `cloud_order_status` | `src/bookfriend/local/server.py:859` |
-| POST | `/api/cloud/password` | `cloud_change_password` | `src/bookfriend/local/server.py:866` |
-| GET | `/api/cloud/sessions` | `cloud_sessions` | `src/bookfriend/local/server.py:873` |
-| DELETE | `/api/cloud/sessions/{family_id}` | `cloud_revoke_session` | `src/bookfriend/local/server.py:880` |
-| POST | `/api/cloud/subscription/renew` | `cloud_renew_subscription` | `src/bookfriend/local/server.py:887` |
-| POST | `/api/cloud/subscription/change-plan` | `cloud_change_plan` | `src/bookfriend/local/server.py:894` |
-| DELETE | `/api/cloud/subscription/change-plan` | `cloud_cancel_plan_change` | `src/bookfriend/local/server.py:901` |
-| GET | `/api/cloud/usage/{request_id}` | `cloud_usage_detail` | `src/bookfriend/local/server.py:908` |
-| GET | `/api/health` | `health` | `src/bookfriend/local/server.py:922` |
-| PUT | `/api/model` | `select_model` | `src/bookfriend/local/server.py:926` |
-| GET | `/api/sessions` | `list_sessions` | `src/bookfriend/local/server.py:933` |
-| POST | `/api/sessions` | `create_session` | `src/bookfriend/local/server.py:937` |
-| GET | `/api/sessions/{session_id}` | `get_session` | `src/bookfriend/local/server.py:953` |
-| PATCH | `/api/sessions/{session_id}` | `rename_session` | `src/bookfriend/local/server.py:957` |
-| GET | `/api/sessions/{session_id}/messages` | `get_session_messages` | `src/bookfriend/local/server.py:961` |
-| POST | `/api/sessions/{session_id}/messages` | `send_message` | `src/bookfriend/local/server.py:971` |
-| POST | `/api/sessions/{session_id}/cancel` | `cancel` | `src/bookfriend/local/server.py:977` |
-| POST | `/api/sessions/{session_id}/resume` | `resume` | `src/bookfriend/local/server.py:981` |
-| POST | `/api/sessions/{session_id}/retry` | `retry` | `src/bookfriend/local/server.py:985` |
-| POST | `/api/sessions/{session_id}/compact` | `compact` | `src/bookfriend/local/server.py:989` |
-| POST | `/api/sessions/{session_id}/approvals/{approval_id}` | `resolve_approval` | `src/bookfriend/local/server.py:993` |
-| GET | `/api/sessions/{session_id}/subagents` | `list_subagents` | `src/bookfriend/local/server.py:1003` |
-| GET | `/api/sessions/{session_id}/subagents/{child_id}` | `get_subagent` | `src/bookfriend/local/server.py:1008` |
-| GET | `/api/sessions/{session_id}/jobs` | `list_jobs` | `src/bookfriend/local/server.py:1012` |
-| POST | `/api/sessions/{session_id}/jobs/{job_id}/kill` | `kill_job` | `src/bookfriend/local/server.py:1017` |
-| DELETE | `/api/sessions/{session_id}` | `delete_session` | `src/bookfriend/local/server.py:1026` |
-| GET | `/api/sessions/{session_id}/events` | `session_events` | `src/bookfriend/local/server.py:1038` |
-| GET | `/` | `index` | `src/bookfriend/local/server.py:1125` |
-| GET | `/` | `index` | `src/bookfriend/local/server.py:1138` |
+| GET | `/api/cloud/status` | `cloud_status` | `src/bookfriend/local/server.py:768` |
+| POST | `/api/cloud/connect/start` | `cloud_connect_start` | `src/bookfriend/local/server.py:775` |
+| POST | `/api/cloud/connect/poll` | `cloud_connect_poll` | `src/bookfriend/local/server.py:787` |
+| GET | `/api/cloud/connect/events` | `cloud_connect_events` | `src/bookfriend/local/server.py:794` |
+| POST | `/api/cloud/token` | `cloud_token` | `src/bookfriend/local/server.py:830` |
+| POST | `/api/cloud/disconnect` | `cloud_disconnect` | `src/bookfriend/local/server.py:837` |
+| POST | `/api/cloud/refresh` | `cloud_refresh` | `src/bookfriend/local/server.py:844` |
+| POST | `/api/cloud/notices/{notice_id}/read` | `cloud_notice_read` | `src/bookfriend/local/server.py:851` |
+| POST | `/api/cloud/notices/read-all` | `cloud_notices_read_all` | `src/bookfriend/local/server.py:858` |
+| POST | `/api/cloud/orders` | `cloud_create_order` | `src/bookfriend/local/server.py:865` |
+| GET | `/api/cloud/orders/{order_no}` | `cloud_order_status` | `src/bookfriend/local/server.py:872` |
+| POST | `/api/cloud/password` | `cloud_change_password` | `src/bookfriend/local/server.py:879` |
+| GET | `/api/cloud/sessions` | `cloud_sessions` | `src/bookfriend/local/server.py:886` |
+| DELETE | `/api/cloud/sessions/{family_id}` | `cloud_revoke_session` | `src/bookfriend/local/server.py:893` |
+| POST | `/api/cloud/subscription/renew` | `cloud_renew_subscription` | `src/bookfriend/local/server.py:900` |
+| POST | `/api/cloud/subscription/change-plan` | `cloud_change_plan` | `src/bookfriend/local/server.py:907` |
+| DELETE | `/api/cloud/subscription/change-plan` | `cloud_cancel_plan_change` | `src/bookfriend/local/server.py:914` |
+| GET | `/api/cloud/tickets` | `cloud_tickets` | `src/bookfriend/local/server.py:921` |
+| POST | `/api/cloud/tickets` | `cloud_create_ticket` | `src/bookfriend/local/server.py:928` |
+| GET | `/api/cloud/tickets/{ticket_no}` | `cloud_ticket_detail` | `src/bookfriend/local/server.py:941` |
+| POST | `/api/cloud/tickets/{ticket_no}/messages` | `cloud_reply_ticket` | `src/bookfriend/local/server.py:951` |
+| GET | `/api/cloud/usage/{request_id}` | `cloud_usage_detail` | `src/bookfriend/local/server.py:958` |
+| GET | `/api/health` | `health` | `src/bookfriend/local/server.py:972` |
+| PUT | `/api/model` | `select_model` | `src/bookfriend/local/server.py:976` |
+| GET | `/api/sessions` | `list_sessions` | `src/bookfriend/local/server.py:983` |
+| POST | `/api/sessions` | `create_session` | `src/bookfriend/local/server.py:987` |
+| GET | `/api/sessions/{session_id}` | `get_session` | `src/bookfriend/local/server.py:1003` |
+| PATCH | `/api/sessions/{session_id}` | `rename_session` | `src/bookfriend/local/server.py:1007` |
+| GET | `/api/sessions/{session_id}/messages` | `get_session_messages` | `src/bookfriend/local/server.py:1011` |
+| POST | `/api/sessions/{session_id}/messages` | `send_message` | `src/bookfriend/local/server.py:1021` |
+| POST | `/api/sessions/{session_id}/cancel` | `cancel` | `src/bookfriend/local/server.py:1027` |
+| POST | `/api/sessions/{session_id}/resume` | `resume` | `src/bookfriend/local/server.py:1031` |
+| POST | `/api/sessions/{session_id}/retry` | `retry` | `src/bookfriend/local/server.py:1035` |
+| POST | `/api/sessions/{session_id}/compact` | `compact` | `src/bookfriend/local/server.py:1039` |
+| POST | `/api/sessions/{session_id}/approvals/{approval_id}` | `resolve_approval` | `src/bookfriend/local/server.py:1043` |
+| GET | `/api/sessions/{session_id}/subagents` | `list_subagents` | `src/bookfriend/local/server.py:1053` |
+| GET | `/api/sessions/{session_id}/subagents/{child_id}` | `get_subagent` | `src/bookfriend/local/server.py:1058` |
+| GET | `/api/sessions/{session_id}/jobs` | `list_jobs` | `src/bookfriend/local/server.py:1062` |
+| POST | `/api/sessions/{session_id}/jobs/{job_id}/kill` | `kill_job` | `src/bookfriend/local/server.py:1067` |
+| DELETE | `/api/sessions/{session_id}` | `delete_session` | `src/bookfriend/local/server.py:1076` |
+| GET | `/api/sessions/{session_id}/events` | `session_events` | `src/bookfriend/local/server.py:1088` |
+| GET | `/` | `index` | `src/bookfriend/local/server.py:1175` |
+| GET | `/` | `index` | `src/bookfriend/local/server.py:1188` |
 | POST | `/api/novel/import` | `import_novel` | `src/bookfriend/novel_app/http.py:56` |
 | GET | `/api/novel/books` | `list_books` | `src/bookfriend/novel_app/http.py:83` |
 | PATCH | `/api/novel/books/{book_id}` | `update_book` | `src/bookfriend/novel_app/http.py:95` |
@@ -306,7 +310,7 @@
 
 - `src/bookfriend/local/__init__.py`（`bookfriend.local`，0 符号） → `bookfriend.local.config`, `bookfriend.local.runtime`
 - `src/bookfriend/local/approval.py`（`bookfriend.local.approval`，11 符号） → `bookfriend.harness.llm.cancel`, `bookfriend.harness.session`, `bookfriend.harness.tools.approval`
-- `src/bookfriend/local/cloud.py`（`bookfriend.local.cloud`，94 符号） → `bookfriend.local.errors`
+- `src/bookfriend/local/cloud.py`（`bookfriend.local.cloud`，103 符号） → `bookfriend.local.errors`
 - `src/bookfriend/local/config.py`（`bookfriend.local.config`，36 符号） → `bookfriend.harness.jobs`, `bookfriend.harness.llm.protocols`, `bookfriend.harness.standards`, `bookfriend.local.instructions`
 - `src/bookfriend/local/errors.py`（`bookfriend.local.errors`，25 符号）
 - `src/bookfriend/local/features.py`（`bookfriend.local.features`，8 符号） → `bookfriend.harness.domain`, `bookfriend.harness.session.types`
@@ -317,7 +321,7 @@
 - `src/bookfriend/local/runtime_routing.py`（`bookfriend.local.runtime_routing`，28 符号） → `bookfriend.harness.llm`, `bookfriend.harness.llm.protocols`, `bookfriend.harness.session`, `bookfriend.local.cloud`, `bookfriend.local.config`, `bookfriend.local.errors`, `bookfriend.local.features`, `bookfriend.local.runtime_support`, `bookfriend.local.session_runtime`
 - `src/bookfriend/local/runtime_support.py`（`bookfriend.local.runtime_support`，25 符号） → `bookfriend.harness.agent`, `bookfriend.harness.compaction`, `bookfriend.harness.llm`, `bookfriend.harness.llm.adapters`, `bookfriend.harness.llm.errors`, `bookfriend.harness.llm.protocols`, `bookfriend.harness.session`, `bookfriend.harness.standards`, `bookfriend.harness.tools`, `bookfriend.local.cloud`, `bookfriend.local.config`, `bookfriend.local.errors`
 - `src/bookfriend/local/runtime_views.py`（`bookfriend.local.runtime_views`，21 符号） → `bookfriend.harness.agent`, `bookfriend.harness.jobs`, `bookfriend.harness.meter`, `bookfriend.harness.session`, `bookfriend.harness.session.read_model`, `bookfriend.harness.session.titles`, `bookfriend.harness.session.types`, `bookfriend.harness.session.views`, `bookfriend.local.config`, `bookfriend.local.errors`, `bookfriend.local.runtime_support`, `bookfriend.local.session_runtime`
-- `src/bookfriend/local/server.py`（`bookfriend.local.server`，44 符号） → `bookfriend.harness.domain`, `bookfriend.harness.session.types`, `bookfriend.local.cloud`, `bookfriend.local.config`, `bookfriend.local.errors`, `bookfriend.local.features`, `bookfriend.local.runtime`
+- `src/bookfriend/local/server.py`（`bookfriend.local.server`，46 符号） → `bookfriend.harness.domain`, `bookfriend.harness.session.types`, `bookfriend.local.cloud`, `bookfriend.local.config`, `bookfriend.local.errors`, `bookfriend.local.features`, `bookfriend.local.runtime`
 - `src/bookfriend/local/session_index.py`（`bookfriend.local.session_index`，8 符号） → `bookfriend.harness.standards`
 - `src/bookfriend/local/session_runtime.py`（`bookfriend.local.session_runtime`，25 符号） → `bookfriend.harness.session.types`
 - `src/bookfriend/local/session_titles.py`（`bookfriend.local.session_titles`，7 符号）
@@ -390,7 +394,7 @@
 - `frontend/src/api/client.ts`（`api/client`，13 符号） → `api/types`
 - `frontend/src/api/cloud.ts`（`api/cloud`，2 符号） → `api/client`, `api/types`
 - `frontend/src/api/novel.ts`（`api/novel`，34 符号） → `api/client`, `api/types`
-- `frontend/src/api/types.ts`（`api/types`，81 符号）
+- `frontend/src/api/types.ts`（`api/types`，85 符号）
 
 #### `components`（21 模块）
 
@@ -416,10 +420,11 @@
 - `frontend/src/components/ui/Toast.tsx`（`components/ui/Toast`，9 符号） → `lib/cn`, `lib/constants`
 - `frontend/src/components/ui/Tooltip.tsx`（`components/ui/Tooltip`，1 符号） → `lib/constants`
 
-#### `features`（37 模块）
+#### `features`（38 模块）
 
-- `frontend/src/features/cloud/CloudPanel.tsx`（`features/cloud/CloudPanel`，9 符号） → `api/client`, `api/cloud`, `api/types`, `components/ui/Button`, `components/ui/Dialog`, `components/ui/Spinner`, `lib/cloudLinks`, `lib/cn`, `lib/format`
+- `frontend/src/features/cloud/CloudPanel.tsx`（`features/cloud/CloudPanel`，9 符号） → `api/client`, `api/cloud`, `api/types`, `components/ui/Button`, `components/ui/Dialog`, `components/ui/Spinner`, `features/cloud/CloudTickets`, `lib/cloudLinks`, `lib/cn`, `lib/format`
 - `frontend/src/features/cloud/CloudQuotaActions.tsx`（`features/cloud/CloudQuotaActions`，2 符号） → `api/cloud`, `lib/cloudLinks`, `lib/format`
+- `frontend/src/features/cloud/CloudTickets.tsx`（`features/cloud/CloudTickets`，8 符号） → `api/client`, `api/cloud`, `api/types`, `components/ui/Button`
 - `frontend/src/features/cloud/MessageCost.tsx`（`features/cloud/MessageCost`，1 符号） → `api/client`, `api/cloud`, `api/types`, `components/ui/CopyButton`, `features/cloud/CloudPanel`
 - `frontend/src/features/memoryAdmin/MemoryAdminApp.tsx`（`features/memoryAdmin/MemoryAdminApp`，13 符号） → `api/client`, `api/novel`, `api/types`, `components/ui/Button`, `components/ui/IconButton`, `components/ui/Spinner`, `components/ui/Toast`, `features/memoryAdmin/memoryAdminConfig`, `features/thread/useThread`, `features/workspace/BootScreen`, `features/workspace/Workspace`, `hooks/useDraft`, `hooks/useTheme`, `lib/errorGuidance`, `lib/format`, `lib/storage`
 - `frontend/src/features/memoryAdmin/approvalPreview.ts`（`features/memoryAdmin/approvalPreview`，12 符号） → `features/memoryAdmin/memoryAdminConfig`
@@ -483,15 +488,15 @@
 
 ## 5. 测试概览
 
-共 115 个测试文件、936 个用例/标题；映射仅来自测试文件直接导入的索引内模块（`index.testTargets`）与契约的 `tests` 锚点。
+共 116 个测试文件、941 个用例/标题；映射仅来自测试文件直接导入的索引内模块（`index.testTargets`）与契约的 `tests` 锚点。
 
 | 语言 | 类型 | 文件数 | 用例数 |
 |---|---|---:|---:|
 | python | acceptance | 27 | 475 |
 | python | e2e | 1 | 0 |
-| python | unit | 39 | 240 |
+| python | unit | 39 | 241 |
 | typescript | e2e | 8 | 14 |
-| typescript | unit | 40 | 207 |
+| typescript | unit | 41 | 211 |
 
 | 测试文件 | 类型 | 用例数 | 直接导入的索引模块 |
 |---|---|---:|---|
@@ -511,8 +516,9 @@
 | `frontend/tests/components/Markdown.test.tsx` | typescript / unit | 5 | `components/markdown/Markdown` |
 | `frontend/tests/components/tool/ToolViews.test.tsx` | typescript / unit | 4 | `api/types`, `components/tool/ApprovalTray`, `components/tool/ToolCard`, `components/tool/ToolViews` |
 | `frontend/tests/features/AppFlows.test.tsx` | typescript / unit | 13 | `api/client`, `api/types`, `lib/storage` |
-| `frontend/tests/features/CloudPanel.test.tsx` | typescript / unit | 12 | `api/types`, `features/cloud/CloudPanel` |
+| `frontend/tests/features/CloudPanel.test.tsx` | typescript / unit | 13 | `api/types`, `features/cloud/CloudPanel` |
 | `frontend/tests/features/CloudQuotaActions.test.tsx` | typescript / unit | 2 | `api/types`, `features/cloud/CloudQuotaActions` |
+| `frontend/tests/features/CloudTickets.test.tsx` | typescript / unit | 3 | `features/cloud/CloudTickets` |
 | `frontend/tests/features/Composer.test.tsx` | typescript / unit | 3 | `features/thread/Composer` |
 | `frontend/tests/features/ContextUsage.test.tsx` | typescript / unit | 3 | `features/runtime/ContextUsage` |
 | `frontend/tests/features/DegradationVisibility.test.tsx` | typescript / unit | 8 | `api/client`, `api/types`, `components/ui/Toast`, `features/thread/Thread`, `features/thread/useThread` |
@@ -580,7 +586,7 @@
 | `tests/test_harness_fixes.py` | python / unit | 13 | `bookfriend.harness.agent`, `bookfriend.harness.compaction`, `bookfriend.harness.compaction.summarizer`, `bookfriend.harness.jobs.ring`, `bookfriend.harness.llm`, `bookfriend.harness.meter`, `bookfriend.harness.session`, `bookfriend.harness.subagent`, `bookfriend.harness.tools`, `bookfriend.local.runtime` |
 | `tests/test_llm_adapter_contracts.py` | python / unit | 2 | `bookfriend.harness.llm.adapters`, `bookfriend.harness.llm.config`, `bookfriend.harness.llm.transport`, `bookfriend.harness.llm.types` |
 | `tests/test_llm_resilience.py` | python / unit | 6 | — |
-| `tests/test_local_cloud_contracts.py` | python / unit | 23 | `bookfriend.local.config`, `bookfriend.local.runtime`, `bookfriend.local.server` |
+| `tests/test_local_cloud_contracts.py` | python / unit | 24 | `bookfriend.local.config`, `bookfriend.local.runtime`, `bookfriend.local.server` |
 | `tests/test_local_errors_parity.py` | python / unit | 7 | `bookfriend.harness.agent`, `bookfriend.harness.agent.errors`, `bookfriend.harness.compaction`, `bookfriend.harness.llm.errors`, `bookfriend.local.config`, `bookfriend.local.errors`, `bookfriend.local.runtime`, `bookfriend.local.server` |
 | `tests/test_local_features.py` | python / unit | 3 | `bookfriend.harness.domain`, `bookfriend.harness.session`, `bookfriend.harness.session.types`, `bookfriend.local.errors`, `bookfriend.local.features`, `bookfriend.local.runtime`, `bookfriend.local.server`, `bookfriend.novel.errors`, `bookfriend.novel_app.errors`, `bookfriend.novel_app.feature` |
 | `tests/test_local_http_sse.py` | python / unit | 5 | `bookfriend.harness.domain`, `bookfriend.harness.llm`, `bookfriend.local.runtime`, `bookfriend.local.server` |

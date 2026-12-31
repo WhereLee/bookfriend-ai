@@ -1,5 +1,12 @@
 import { apiRequest } from "./client";
-import type { CloudOrder, CloudSessionItem, CloudStatusPayload, CloudUsageDetail } from "./types";
+import type {
+  CloudOrder,
+  CloudSessionItem,
+  CloudStatusPayload,
+  CloudTicketDetail,
+  CloudTicketPage,
+  CloudUsageDetail,
+} from "./types";
 
 export const DEFAULT_CLOUD_CLIENT_NAME = "BookFriend";
 
@@ -59,6 +66,25 @@ export const cloudApi = {
   cancelPlanChange: () =>
     apiRequest<CloudStatusPayload>("/api/cloud/subscription/change-plan", {
       method: "DELETE",
+    }),
+
+  tickets: (limit = 20) => apiRequest<CloudTicketPage>(`/api/cloud/tickets?limit=${limit}`),
+
+  createTicket: (payload: {
+    category: string;
+    subject: string;
+    description: string;
+    requestId?: string;
+    orderNo?: string;
+  }) => apiRequest<CloudTicketDetail>("/api/cloud/tickets", { method: "POST", body: payload }),
+
+  ticketDetail: (ticketNo: string) =>
+    apiRequest<CloudTicketDetail>(`/api/cloud/tickets/${encodeURIComponent(ticketNo)}`),
+
+  replyTicket: (ticketNo: string, body: string) =>
+    apiRequest<CloudTicketDetail>(`/api/cloud/tickets/${encodeURIComponent(ticketNo)}/messages`, {
+      method: "POST",
+      body: { body },
     }),
 
   revokeSession: (familyId: string) =>

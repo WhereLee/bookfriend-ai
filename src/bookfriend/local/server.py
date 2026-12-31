@@ -103,6 +103,18 @@ class CloudPlanChangeRequest(BaseModel):
     planCode: str
 
 
+class CloudTicketCreateRequest(BaseModel):
+    category: str
+    subject: str
+    description: str
+    requestId: str | None = None
+    orderNo: str | None = None
+
+
+class CloudTicketMessageRequest(BaseModel):
+    body: str
+
+
 def _sse(payload: dict) -> str:
     data = json.dumps(payload, ensure_ascii=False)
     event_id = payload.get("seq")
@@ -736,6 +748,7 @@ def _dormant_cloud_status() -> dict[str, Any]:
             "notices": False,
             "orders": False,
             "account": False,
+            "tickets": False,
         },
         "login": None,
         "lastError": None,
@@ -904,6 +917,43 @@ def _register_cloud_routes(
         if cloud is None:
             raise _cloud_not_configured()
         return cloud.cancel_plan_change()
+
+    @app.get("/api/cloud/tickets")
+    def cloud_tickets(limit: int = 20) -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.tickets(limit)
+
+    @app.post("/api/cloud/tickets")
+    def cloud_create_ticket(body: CloudTicketCreateRequest) -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.create_ticket(
+            body.category,
+            body.subject,
+            body.description,
+            body.requestId,
+            body.orderNo,
+        )
+
+    @app.get("/api/cloud/tickets/{ticket_no}")
+    def cloud_ticket_detail(ticket_no: str) -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        detail = cloud.ticket_detail(ticket_no)
+        if detail is None:
+            raise LocalError("云端未找到这张工单。", code="NOT_FOUND")
+        return detail
+
+    @app.post("/api/cloud/tickets/{ticket_no}/messages")
+    def cloud_reply_ticket(ticket_no: str, body: CloudTicketMessageRequest) -> dict:
+        cloud = getattr(runtime, "cloud", None)
+        if cloud is None:
+            raise _cloud_not_configured()
+        return cloud.reply_ticket(ticket_no, body.body)
 
     @app.get("/api/cloud/usage/{request_id}")
     def cloud_usage_detail(request_id: str) -> dict:

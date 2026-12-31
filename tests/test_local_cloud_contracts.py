@@ -44,6 +44,7 @@ DORMANT_STATUS = {
         "notices": False,
         "orders": False,
         "account": False,
+        "tickets": False,
     },
     "login": None,
     "lastError": None,
@@ -261,6 +262,7 @@ def test_device_login_connects_never_exposes_tokens_and_enables_cloud_chat(
                 "notices": True,
                 "orders": True,
                 "account": True,
+                "tickets": True,
             }
             assert connected["login"] is None
             assert connected["lastError"] is None
@@ -357,6 +359,7 @@ def test_service_token_mode_connects_models_and_chat_without_wallet(
                 "notices": False,
                 "orders": False,
                 "account": False,
+                "tickets": False,
             }
             assert SERVICE_TOKEN not in json.dumps(status, ensure_ascii=False)
             auth = json.loads(
@@ -877,6 +880,7 @@ def test_device_status_exposes_notices_and_products_with_capabilities(
                 "notices": True,
                 "orders": True,
                 "account": True,
+                "tickets": True,
             }
             notices = connected["notices"]
             assert notices["unreadCount"] == 2
@@ -1325,6 +1329,134 @@ def test_plan_change_request_and_withdraw_for_next_period(tmp_path: Path) -> Non
                 assert denied.json()["error"]["code"] == "CLOUD_NOT_CONFIGURED"
                 assert client.delete("/api/cloud/subscription/change-plan").status_code == 409
                 assert token_stub.requests_to("/api/me/subscription/change-plan") == []
+        finally:
+            token_stub.close()
+    finally:
+        stub.close()
+
+
+def test_dispute_tickets_create_list_detail_reply_and_closed_guard(tmp_path: Path) -> None:
+    stub = CloudGatewayStub()
+    try:
+        with _cloud_only(tmp_path, stub) as (_runtime, client):
+            _connect_with_device(client, stub)
+
+            empty = client.get("/api/cloud/tickets")
+            assert empty.status_code == 200, empty.text
+            assert empty.json()["items"] == []
+
+            created = client.post(
+                "/api/cloud/tickets",
+                json={
+                    "category": "billing",
+                    "subject": "这笔扣费看不懂",
+                    "description": "12 月 31 日这条回答被扣了两次？",
+                    "requestId": "bfreq_stub_1",
+                },
+            )
+            assert created.status_code == 200, created.text
+            ticket = created.json()
+            ticket_no = ticket["ticketNo"]
+            assert ticket_no.startswith("btk_")
+            assert ticket["status"] == "OPEN"
+            assert ticket["category"] == "BILLING"
+            assert ticket["requestId"] == "bfreq_stub_1"
+            assert ticket["userId"] is None
+            assert len(ticket["messages"]) == 1
+            assert ticket["messages"][0]["authorRole"] == "READER"
+            create_requests = stub.requests_to("/api/me/tickets")
+            assert create_requests[-1]["body"] == {
+                "category": "BILLING",
+                "subject": "这笔扣费看不懂",
+                "description": "12 月 31 日这条回答被扣了两次？",
+                "requestId": "bfreq_stub_1",
+            }
+
+            listed = client.get("/api/cloud/tickets?limit=10")
+            assert listed.status_code == 200
+            assert [item["ticketNo"] for item in listed.json()["items"]] == [ticket_no]
+
+            detail = client.get(f"/api/cloud/tickets/{ticket_no}")
+            assert detail.status_code == 200
+            assert detail.json()["messages"][0]["body"].startswith("12 月 31 日")
+
+            bad_category = client.post(
+                "/api/cloud/tickets",
+                json={"category": "WHATEVER", "subject": "标题够长", "description": "描述也够长"},
+            )
+            assert bad_category.status_code == 400
+            assert bad_category.json()["error"]["code"] == "INVALID_REQUEST"
+            assert "工单类别不正确" in bad_category.json()["error"]["message"]
+            unknown_request = client.post(
+                "/api/cloud/tickets",
+                json={
+                    "category": "BILLING",
+                    "subject": "扣费有疑问",
+                    "description": "这条回答为什么扣费？",
+                    "requestId": "bfreq_missing",
+                },
+            )
+            assert unknown_request.status_code == 400
+            assert "请求编号不存在" in unknown_request.json()["error"]["message"]
+            unknown_order = client.post(
+                "/api/cloud/tickets",
+                json={
+                    "category": "BILLING",
+                    "subject": "扣费有疑问",
+                    "description": "这笔订单为什么扣费？",
+                    "orderNo": "bfpay_unknown",
+                },
+            )
+            assert unknown_order.status_code == 400
+            assert "订单号不存在" in unknown_order.json()["error"]["message"]
+            blank = client.post(
+                "/api/cloud/tickets",
+                json={"category": "OTHER", "subject": "  ", "description": "   "},
+            )
+            assert blank.status_code == 400
+            assert client.get("/api/cloud/tickets/bad id!").status_code == 400
+            missing = client.get("/api/cloud/tickets/btk_missing0001")
+            assert missing.status_code == 404
+            assert missing.json()["error"]["code"] == "NOT_FOUND"
+
+            replied = client.post(
+                f"/api/cloud/tickets/{ticket_no}/messages",
+                json={"body": "补充：我指的是 12 月 31 日上午那条。"},
+            )
+            assert replied.status_code == 200, replied.text
+            assert len(replied.json()["messages"]) == 2
+            assert replied.json()["messages"][1]["authorRole"] == "READER"
+            blank_reply = client.post(
+                f"/api/cloud/tickets/{ticket_no}/messages", json={"body": "   "}
+            )
+            assert blank_reply.status_code == 400
+            stub.tickets[ticket_no]["status"] = "CLOSED"
+            blocked = client.post(
+                f"/api/cloud/tickets/{ticket_no}/messages", json={"body": "还想再问一句"}
+            )
+            assert blocked.status_code == 400
+            assert "已结案" in blocked.json()["error"]["message"]
+
+        token_stub = CloudGatewayStub()
+        try:
+            with _cloud_only(tmp_path / "token", token_stub) as (_runtime, client):
+                _connect_with_token(client)
+                assert client.get("/api/cloud/tickets").status_code == 409
+                assert (
+                    client.post(
+                        "/api/cloud/tickets",
+                        json={"category": "OTHER", "subject": "标题够长", "description": "描述够长"},
+                    ).status_code
+                    == 409
+                )
+                assert client.get("/api/cloud/tickets/btk_any001").status_code == 409
+                assert (
+                    client.post(
+                        "/api/cloud/tickets/btk_any001/messages", json={"body": "回复"}
+                    ).status_code
+                    == 409
+                )
+                assert token_stub.requests_to("/api/me/tickets") == []
         finally:
             token_stub.close()
     finally:

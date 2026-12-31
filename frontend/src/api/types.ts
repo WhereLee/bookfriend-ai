@@ -427,6 +427,38 @@ export interface CloudSubscription {
   [key: string]: unknown;
 }
 
+export interface CloudTicketMessage {
+  id: number;
+  authorRole: "READER" | "OPS" | string;
+  body: string;
+  createdAt: string | null;
+}
+
+export interface CloudTicketSummary {
+  ticketNo: string;
+  category: string;
+  subject: string;
+  status: string;
+  requestId: string | null;
+  orderNo: string | null;
+  resolution?: string | null;
+  resolutionNote?: string | null;
+  assignedOpsId?: number | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  resolvedAt?: string | null;
+}
+
+export interface CloudTicketDetail extends CloudTicketSummary {
+  closedAt?: string | null;
+  messages: CloudTicketMessage[];
+}
+
+export interface CloudTicketPage {
+  items: CloudTicketSummary[];
+  nextBeforeId: number | null;
+}
+
 export interface CloudUsageItem {
   requestId: string | null;
   model: string | null;
@@ -510,6 +542,7 @@ export interface CloudStatusPayload {
     notices?: boolean;
     orders?: boolean;
     account?: boolean;
+    tickets?: boolean;
   };
   login: CloudLoginInfo | null;
   lastError: string | null;

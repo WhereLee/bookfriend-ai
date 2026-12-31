@@ -731,6 +731,53 @@ describe("CloudPanel", () => {
     expect(calls).toContain("DELETE /api/cloud/subscription/change-plan");
   });
 
+  it("opens a dispute ticket prefilled from the usage detail", async () => {
+    const user = userEvent.setup();
+    const withTickets: CloudStatusPayload = {
+      ...CONNECTED,
+      capabilities: { ...CONNECTED.capabilities, tickets: true },
+    };
+    const detail = {
+      requestId: "r1",
+      model: "cloud-flash",
+      promptTokens: 120,
+      completionTokens: 30,
+      costMicros: 45_000,
+      usageSource: "ESTIMATED",
+      status: "COMPLETED",
+      ttftMs: 320,
+      totalMs: 2100,
+      createdAt: "2026-12-31T01:00:00Z",
+      priceRuleId: 3,
+      inputUnitPriceMicrosPerMillion: 2_000_000,
+      outputUnitPriceMicrosPerMillion: 8_000_000,
+      holdMicros: 500_000,
+      estimated: true,
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (method === "GET" && url === "/api/cloud/status") return jsonResponse(200, withTickets);
+      if (method === "GET" && url === "/api/cloud/usage/r1") return jsonResponse(200, detail);
+      if (method === "GET" && url.startsWith("/api/cloud/tickets?")) {
+        return jsonResponse(200, { items: [], nextBeforeId: null });
+      }
+      return jsonResponse(404, { error: { code: "NOT_FOUND", message: `${method} ${url}` } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderPanel(healthWithCloud(true, true));
+
+    await user.click(screen.getByRole("button", { name: "打开云端服务面板" }));
+    await user.click(
+      await screen.findByRole("button", { name: "查看 r1 的费用明细" }, { timeout: 4000 }),
+    );
+    await user.click(await screen.findByRole("button", { name: "为此笔提交工单" }));
+    await waitFor(() => expect(screen.getByLabelText("关联请求编号")).toHaveValue("r1"));
+    expect(screen.getByRole("button", { name: "提交工单" })).toBeInTheDocument();
+    // The costs section and the ticket form are both visible without leaving the panel.
+    expect(screen.getByText(/实扣/)).toBeInTheDocument();
+  });
+
   it("formats micros with four decimals", () => {
     expect(formatMicros(6_000_000)).toBe("¥6.0000");
     expect(formatMicros(45_000)).toBe("¥0.0450");

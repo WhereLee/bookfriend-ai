@@ -33,6 +33,7 @@ REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{4,80}$")
 ORDER_NO_PATTERN = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
 PRODUCT_CODE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 FAMILY_ID_PATTERN = re.compile(r"^[A-Za-z0-9]{8,64}$")
+TICKET_NO_PATTERN = re.compile(r"^btk_[A-Za-z0-9]{4,32}$")
 PASSWORD_MIN_LEN = 8
 PASSWORD_MAX_LEN = 72
 
@@ -759,6 +760,46 @@ class CloudClient:
         return payload
 
 
+    def tickets(self, token: str, limit: int = 20) -> Any:
+        return self._authorized_get(f"/api/me/tickets?limit={int(limit)}", token)
+
+    def ticket(self, token: str, ticket_no: str) -> Any:
+        return self._authorized_get(
+            f"/api/me/tickets/{ticket_no}", token, allow_not_found=True
+        )
+
+    def _ticket_mutation(self, path: str, token: str, body: dict[str, Any]) -> Any:
+        try:
+            payload = self._request("POST", path, body=body, bearer=token)
+        except _HttpFailure as failure:
+            if failure.status in {400, 404, 409}:
+                raise LocalValidationError(
+                    failure.message or "云端工单操作未成功，请稍后重试。"
+                ) from None
+            if failure.status == 401:
+                raise CloudError(
+                    "云端登录已失效或令牌无效，请重新连接。",
+                    code="CLOUD_AUTH_FAILED",
+                ) from None
+            raise CloudError(
+                f"云端工单操作失败：{failure.message}",
+                code="CLOUD_CONNECT_FAILED",
+            ) from None
+        if not isinstance(payload, dict):
+            raise CloudError(
+                "云端工单响应格式不正确。", code="CLOUD_CONNECT_FAILED"
+            )
+        return payload
+
+    def create_ticket(self, token: str, payload: dict[str, Any]) -> Any:
+        return self._ticket_mutation("/api/me/tickets", token, payload)
+
+    def reply_ticket(self, token: str, ticket_no: str, body: str) -> Any:
+        return self._ticket_mutation(
+            f"/api/me/tickets/{ticket_no}/messages", token, {"body": body}
+        )
+
+
 class CloudService:
     """Local cloud connection state: credentials, device login, caches, status."""
 
@@ -987,6 +1028,7 @@ class CloudService:
                 "notices": connected and mode == "device",
                 "orders": connected and mode == "device",
                 "account": connected and mode == "device",
+                "tickets": connected and mode == "device",
             },
             "login": login_view,
             "lastError": self._last_error,
@@ -1678,6 +1720,67 @@ class CloudService:
         self._require_reader_mode("撤销套餐变更")
         self._authorized(self._client.cancel_plan_change)
         return self.refresh()
+
+    def tickets(self, limit: int = 20) -> dict[str, Any]:
+        self._require_reader_mode("查看工单")
+        payload = self._authorized(lambda token: self._client.tickets(token, limit))
+        if not isinstance(payload, dict):
+            raise CloudError(
+                "云端工单列表响应格式不正确。", code="CLOUD_CONNECT_FAILED"
+            )
+        return payload
+
+    def ticket_detail(self, ticket_no: str) -> dict[str, Any] | None:
+        self._require_reader_mode("查看工单")
+        cleaned = ticket_no.strip() if isinstance(ticket_no, str) else ""
+        if not TICKET_NO_PATTERN.match(cleaned):
+            raise LocalValidationError("ticketNo is invalid")
+        payload = self._authorized(lambda token: self._client.ticket(token, cleaned))
+        return payload if isinstance(payload, dict) else None
+
+    def create_ticket(
+        self,
+        category: str,
+        subject: str,
+        description: str,
+        request_id: str | None = None,
+        order_no: str | None = None,
+    ) -> dict[str, Any]:
+        self._require_reader_mode("提交工单")
+        payload: dict[str, Any] = {
+            "category": category.strip().upper() if isinstance(category, str) else "",
+            "subject": subject.strip() if isinstance(subject, str) else "",
+            "description": (
+                description.strip() if isinstance(description, str) else ""
+            ),
+        }
+        if not payload["subject"] or not payload["description"]:
+            raise LocalValidationError("请填写工单标题与问题描述。")
+        if isinstance(request_id, str) and request_id.strip():
+            cleaned_request = request_id.strip()
+            if not REQUEST_ID_PATTERN.match(cleaned_request):
+                raise LocalValidationError("requestId is invalid")
+            payload["requestId"] = cleaned_request
+        if isinstance(order_no, str) and order_no.strip():
+            cleaned_order = order_no.strip()
+            if not ORDER_NO_PATTERN.match(cleaned_order):
+                raise LocalValidationError("orderNo is invalid")
+            payload["orderNo"] = cleaned_order
+        return self._authorized(
+            lambda token: self._client.create_ticket(token, payload)
+        )
+
+    def reply_ticket(self, ticket_no: str, body: str) -> dict[str, Any]:
+        self._require_reader_mode("回复工单")
+        cleaned = ticket_no.strip() if isinstance(ticket_no, str) else ""
+        if not TICKET_NO_PATTERN.match(cleaned):
+            raise LocalValidationError("ticketNo is invalid")
+        text = body.strip() if isinstance(body, str) else ""
+        if not text:
+            raise LocalValidationError("请输入回复内容。")
+        return self._authorized(
+            lambda token: self._client.reply_ticket(token, cleaned, text)
+        )
 
     def disconnect(self) -> dict[str, Any]:
         self._require_configured()

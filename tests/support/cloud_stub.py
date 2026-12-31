@@ -136,6 +136,8 @@ class CloudGatewayStub:
         self.order_counter = 0
         self.current_password = "Reader#Passw0rd"
         self.open_renewal_order = False
+        self.ticket_counter = 0
+        self.tickets: dict[str, dict[str, Any]] = {}
         self.plan_catalog: dict[str, dict[str, Any]] = {
             "reader-pro-plus": {
                 "name": "书友旗舰版",
@@ -419,6 +421,92 @@ class CloudGatewayStub:
             allowed = token in self.valid_access_tokens
         if not allowed:
             return self._api_error(401, "TOKEN_INVALID", "令牌无效或已过期")
+        if method == "POST" and path == "/api/me/tickets":
+            body_map = body if isinstance(body, dict) else {}
+            category = str(body_map.get("category") or "").upper()
+            if category not in {"BILLING", "USAGE", "ACCOUNT", "OTHER"}:
+                return self._api_error(400, "INVALID_REQUEST", "工单类别不正确")
+            request_id = body_map.get("requestId")
+            if request_id is not None:
+                known_requests = {item["requestId"] for item in self.usage_items}
+                if request_id not in known_requests:
+                    return self._api_error(
+                        400, "INVALID_REQUEST", "请求编号不存在或不属于当前账号"
+                    )
+            order_no = body_map.get("orderNo")
+            if order_no is not None and order_no not in self.orders:
+                return self._api_error(
+                    400, "INVALID_REQUEST", "订单号不存在或不属于当前账号"
+                )
+            with self._lock:
+                self.ticket_counter += 1
+                ticket_no = f"btk_t{self.ticket_counter:019d}"
+                ticket = {
+                    "ticketNo": ticket_no,
+                    "category": category,
+                    "subject": str(body_map.get("subject") or ""),
+                    "status": "OPEN",
+                    "requestId": request_id,
+                    "orderNo": order_no,
+                    "resolution": None,
+                    "resolutionNote": None,
+                    "assignedOpsId": None,
+                    "userId": None,
+                    "userEmail": None,
+                    "createdAt": "2026-12-31T08:00:00Z",
+                    "updatedAt": "2026-12-31T08:00:00Z",
+                    "resolvedAt": None,
+                    "closedAt": None,
+                    "messages": [
+                        {
+                            "id": 1,
+                            "authorRole": "READER",
+                            "body": str(body_map.get("description") or ""),
+                            "createdAt": "2026-12-31T08:00:00Z",
+                        }
+                    ],
+                }
+                self.tickets[ticket_no] = ticket
+                return self._json(201, dict(ticket))
+        if method == "GET" and path == "/api/me/tickets":
+            with self._lock:
+                items = []
+                for ticket in reversed(list(self.tickets.values())):
+                    items.append({key: value for key, value in ticket.items() if key != "messages"})
+                return self._json(200, {"items": items, "nextBeforeId": None})
+        if method == "GET" and path.startswith("/api/me/tickets/"):
+            ticket_no = path.rsplit("/", 1)[-1]
+            with self._lock:
+                ticket = self.tickets.get(ticket_no)
+                if ticket is None:
+                    return self._api_error(404, "NOT_FOUND", "工单不存在")
+                return self._json(200, dict(ticket))
+        if method == "POST" and path.startswith("/api/me/tickets/") and path.endswith("/messages"):
+            ticket_no = path.split("/")[4]
+            body_map = body if isinstance(body, dict) else {}
+            with self._lock:
+                ticket = self.tickets.get(ticket_no)
+                if ticket is None:
+                    return self._api_error(404, "NOT_FOUND", "工单不存在")
+                if ticket["status"] == "CLOSED":
+                    return self._api_error(409, "CONFLICT", "工单已结案，如需继续请新开工单")
+                ticket["messages"].append(
+                    {
+                        "id": len(ticket["messages"]) + 1,
+                        "authorRole": "READER",
+                        "body": str(body_map.get("body") or ""),
+                        "createdAt": "2026-12-31T08:30:00Z",
+                    }
+                )
+                if ticket["status"] == "RESOLVED":
+                    ticket["status"] = (
+                        "IN_PROGRESS" if ticket.get("assignedOpsId") is not None else "OPEN"
+                    )
+                    ticket["resolution"] = None
+                    ticket["resolutionNote"] = None
+                    ticket["resolvedAt"] = None
+                ticket["updatedAt"] = "2026-12-31T08:30:00Z"
+                return self._json(200, dict(ticket))
         if method == "GET" and path == "/api/me":
             with self._lock:
                 return self._json(200, dict(self.user))

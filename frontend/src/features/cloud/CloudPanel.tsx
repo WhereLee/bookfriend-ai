@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Spinner } from "@/components/ui/Spinner";
 import { cn } from "@/lib/cn";
+import { CloudTickets } from "@/features/cloud/CloudTickets";
 import { cloudReaderUrl, safeExternalUrl } from "@/lib/cloudLinks";
 import { formatDateTime } from "@/lib/format";
 
@@ -69,7 +70,9 @@ export function CloudPanel({ health }: CloudPanelProps) {
   const [usageDetail, setUsageDetail] = useState<CloudUsageDetail | null>(null);
   const [usageDetailRequest, setUsageDetailRequest] = useState<string | null>(null);
   const [copiedRequestId, setCopiedRequestId] = useState<string | null>(null);
+  const [ticketDraft, setTicketDraft] = useState<string | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
+  const consumeTicketDraft = useCallback(() => setTicketDraft(null), []);
   const [sessions, setSessions] = useState<CloudSessionItem[] | null>(null);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
   const [sessionBusy, setSessionBusy] = useState<string | null>(null);
@@ -834,6 +837,15 @@ export function CloudPanel({ health }: CloudPanelProps) {
                                 已复制，可发给运营核对
                               </span>
                             ) : null}
+                            {usageDetail.requestId ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setTicketDraft(usageDetail.requestId as string)}
+                              >
+                                为此笔提交工单
+                              </Button>
+                            ) : null}
                             {copyError ? (
                               <span role="alert" className="text-warning text-xs">
                                 {copyError}
@@ -849,6 +861,10 @@ export function CloudPanel({ health }: CloudPanelProps) {
                     </div>
                   ) : null}
                 </section>
+              ) : null}
+
+              {status.capabilities.tickets ? (
+                <CloudTickets draftRequestId={ticketDraft} onDraftConsumed={consumeTicketDraft} />
               ) : null}
 
               {status.capabilities.account ? (
