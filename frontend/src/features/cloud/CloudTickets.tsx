@@ -227,6 +227,19 @@ export function CloudTickets({ draftRequestId, onDraftConsumed }: CloudTicketsPr
     }
   }
 
+  async function handlePreview(attachment: CloudTicketAttachment) {
+    if (!detail) return;
+    setError(null);
+    try {
+      const blob = await cloudApi.downloadTicketAttachment(detail.ticketNo, attachment.id);
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener");
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (caught) {
+      setError(toApiError(caught).message);
+    }
+  }
+
   async function handleDownload(attachment: CloudTicketAttachment) {
     if (!detail) return;
     setError(null);
@@ -502,6 +515,16 @@ export function CloudTickets({ draftRequestId, onDraftConsumed }: CloudTicketsPr
                     >
                       下载 {attachment.fileName}
                     </Button>
+                    {attachment.contentType.startsWith("image/") ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void handlePreview(attachment)}
+                      >
+                        预览 {attachment.fileName}
+                      </Button>
+                    ) : null}
                   </li>
                 ))}
               </ul>

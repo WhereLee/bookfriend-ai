@@ -4,7 +4,7 @@
     "name": "project-knowledge",
     "version": 1
   },
-  "sourceFingerprint": "6d7e90215f996ba81b520f07b801daf108e380bc84518813c9f00b81108d5688",
+  "sourceFingerprint": "f8341a45900f01e232dfd53d8f3e9655f22e046a88b5c38f5c898d1cfa3f3804",
   "inputs": {
     "count": 392
   },
@@ -13,7 +13,7 @@
     "frontendModules": 84,
     "modules": 256,
     "symbols": 3313,
-    "calls": 6259,
+    "calls": 6262,
     "routes": 65,
     "tools": 29,
     "tests": 117,
@@ -2575,7 +2575,7 @@
         "ts:frontend/src/api/types.ts",
         "ts:frontend/src/components/ui/Button.tsx"
       ],
-      "lineCount": 600
+      "lineCount": 623
     },
     {
       "id": "ts:frontend/src/features/cloud/MessageCost.tsx",
@@ -6042,7 +6042,7 @@
       "kind": "function",
       "path": "frontend/src/features/cloud/CloudTickets.tsx",
       "line": 63,
-      "endLine": 600
+      "endLine": 623
     },
     {
       "id": "ts:frontend/src/features/cloud/MessageCost.tsx:MessageCost",
@@ -68643,73 +68643,67 @@
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/api/client.ts:toApiError",
-      "line": 244,
+      "line": 239,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/api/client.ts:toApiError",
+      "line": 257,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 258,
+      "line": 271,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 268,
+      "line": 281,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 331,
+      "line": 344,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 339,
+      "line": 352,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 366,
+      "line": 379,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 374,
+      "line": 387,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 375,
+      "line": 388,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 383,
+      "line": 396,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 392,
-      "source": "typescript-lexical"
-    },
-    {
-      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
-      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 394,
-      "source": "typescript-lexical"
-    },
-    {
-      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
-      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 395,
+      "line": 405,
       "source": "typescript-lexical"
     },
     {
@@ -68720,92 +68714,116 @@
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 408,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 420,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/features/cloud/CloudTickets.tsx:statusLabel",
-      "line": 419,
+      "line": 432,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 421,
+      "line": 434,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 433,
+      "line": 446,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 466,
+      "line": 479,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 473,
+      "line": 486,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 474,
+      "line": 487,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 481,
+      "line": 494,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/features/cloud/CloudTickets.tsx:formatBytes",
-      "line": 495,
+      "line": 508,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 497,
+      "line": 510,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 504,
+      "line": 517,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 519,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 526,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/features/cloud/CloudTickets.tsx:formatTicketTime",
-      "line": 533,
+      "line": 556,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 550,
+      "line": 573,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 557,
+      "line": 580,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/features/cloud/CloudTickets.tsx:formatTicketTime",
-      "line": 582,
+      "line": 605,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudTickets.tsx:CloudTickets",
       "to": "ts:frontend/src/features/cloud/CloudTickets.tsx:statusLabel",
-      "line": 582,
+      "line": 605,
       "source": "typescript-lexical"
     },
     {
