@@ -547,7 +547,7 @@ describe("CloudPanel", () => {
       newPassword: "NewReader#Passw0rd",
     });
     expect((screen.getByLabelText("当前密码") as HTMLInputElement).value).toBe("");
-    expect(screen.getByText(/忘记密码时请联系运营协助重置/)).toBeInTheDocument();
+    expect(screen.getByText(/忘记密码时可在云端登录页用邮箱验证码自助重置/)).toBeInTheDocument();
   }, 15000);
 
   it("creates an advance renewal order and opens the cashier", async () => {

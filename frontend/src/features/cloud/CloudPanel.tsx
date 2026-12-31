@@ -967,7 +967,7 @@ export function CloudPanel({ health }: CloudPanelProps) {
                     ) : null}
                   </div>
                   <p className="text-fg-subtle text-xs leading-5">
-                    忘记密码时请联系运营协助重置（运营会生成一次性临时密码，并使全部已登录设备下线）。
+                    忘记密码时可在云端登录页用邮箱验证码自助重置（mock 邮件通道），或联系运营协助重置（运营会生成一次性临时密码，并使全部已登录设备下线）。
                   </p>
                 </section>
               ) : null}

@@ -2,7 +2,7 @@
 
 > 自动生成，请勿手改：运行 `python -m tools.project_knowledge update` 重建。 事实层为 `index.json`，意图层为 `docs/project/contracts.json` 与 `decisions.json`，更新协议见 `docs/project/README.md` §6。
 
-- 来源指纹：`2b2ebfcda00c080b2335e1987186327ce15fc4cbcdafb2d1a01288e0bbc1f8ec`（输入 391 个文件；换行归一、相对 POSIX 路径、无时间戳/绝对路径/提交号）
+- 来源指纹：`14e448f27bc59e5829ef9e2fdc6eff7694cf8b51833047ea6e50284cdd0f93c5`（输入 391 个文件；换行归一、相对 POSIX 路径、无时间戳/绝对路径/提交号）
 - 生成物：`index.json`（机器可读事实）、`repo-map.md`（本文件）、`manifest.json`（指纹与 SHA-256）
 
 ## 1. 规模
