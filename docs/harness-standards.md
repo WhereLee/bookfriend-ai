@@ -60,6 +60,14 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 - 生效：已加载空闲根会话立即更新 `Agent.set_route_plan`（busy 时抛 `AgentBusyError`）、重建 compaction engine、清上下文/视图缓存；运行中回合/子代理保持当前路由到结束，在 `_on_status("idle")` / 子代理下一次交付前同步；新会话直接使用当前 `route_plan`。子代理 `SubagentRuntime.set_route_plan` 只同步非 busy 成员。
 - `GET /api/health` 顶层 `provider/model/protocol` 返回活动路由，`routes` 列出全部配置路由。
 
+### 2.4 云端订阅接入默认值（`local/cloud.py`、`local/config.py`）
+
+- 配置与默认值：`BOOKFRIEND_CLOUD_BASE_URL`（默认空=功能休眠；非空必须是 http(s) URL）、`BOOKFRIEND_CLOUD_TIMEOUT_S=4.0`（>=0.1）、`BOOKFRIEND_CLOUD_DEVICE_POLL_MAX_S=900.0`（>=1.0）；常量 `DEFAULT_CLOUD_TIMEOUT_S` / `DEFAULT_CLOUD_DEVICE_POLL_MAX_S` 登记在 `local/config.py`。
+- 令牌刷新窗口：`TOKEN_REFRESH_MARGIN_S=300s`，实际取 `min(300s, 25% × expiresIn)`（短 TTL 不会抖动轮换）；`GET /api/*` 遇到 401 时强制刷新一次并重试；refresh 被拒（400/401/403）清空本地凭据并热移除云端路由。
+- 云端模型 provider 固定 `bookfriend-cloud`、协议 `chat_completions`、路由 id `bookfriend-cloud-chat`；`/api/cloud/*` 接口、状态字段、错误码（`CLOUD_*`）与前端契约见 [cloud.md](cloud.md)。
+- 有效模型包络（`compute_effective_profile`）由「本地已配置端点 + 云端可用端点」共同计算；模型选择持久化/读取规则与 §2.3 相同。
+- **回退只在同一供给内**：选中云端模型时 `RoutePlan` 只含云端路由（云端模型之间按顺序回退），选中本地路由时只含本地路由；订阅失败不回落 BYOK、本地失败不回落订阅。未配置云端时与 §2.3 完全一致。
+
 ## 3. LLM 运行时自保（`harness/standards.py`、`harness/llm/`）
 
 | 项 | 默认值 | 位置/说明 |

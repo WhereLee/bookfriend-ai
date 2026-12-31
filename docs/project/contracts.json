@@ -1704,6 +1704,45 @@
       "tests": [
         "tests/test_mcp_server_contracts.py"
       ]
+    },
+    {
+      "id": "LOCAL-CLOUD-SUPPLY-V1",
+      "title": "云端订阅接入：设备码/服务令牌、动态令牌路由、双供给隔离与 /api/cloud/* 契约",
+      "owner": "本地运行时",
+      "doc": "docs/cloud.md",
+      "heading": "3. 本地 API 契约（/api/cloud/*）",
+      "tags": [
+        "cloud",
+        "subscription",
+        "BYOK",
+        "device-code",
+        "service-token",
+        "api/cloud",
+        "bookfriend-cloud",
+        "订阅",
+        "设备码",
+        "供给隔离",
+        "路由"
+      ],
+      "code": [
+        "src/bookfriend/local/cloud.py",
+        "src/bookfriend/local/config.py",
+        "src/bookfriend/local/runtime.py",
+        "src/bookfriend/local/runtime_routing.py",
+        "src/bookfriend/local/runtime_support.py",
+        "src/bookfriend/local/server.py",
+        "src/bookfriend/local/errors.py",
+        "frontend/src/features/cloud/CloudPanel.tsx",
+        "frontend/src/api/cloud.ts",
+        "frontend/src/lib/errorGuidance.ts"
+      ],
+      "tests": [
+        "tests/test_local_cloud_contracts.py",
+        "frontend/tests/features/CloudPanel.test.tsx",
+        "frontend/tests/api/cloud.test.ts",
+        "frontend/tests/lib/errorGuidance.test.ts",
+        "frontend/tests/features/ModelSelect.test.tsx"
+      ]
     }
   ]
 }

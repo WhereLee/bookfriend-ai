@@ -1559,6 +1559,56 @@
       ],
       "supersedes": [],
       "supersededBy": null
+    },
+    {
+      "id": "DEC-037",
+      "title": "BookFriend 接入云端订阅（Phase 1）：双供给路由、设备码/服务令牌、动态令牌适配与供给隔离",
+      "status": "accepted",
+      "recordedOn": "2026-12-31",
+      "context": "网关侧 M0–M6（含 R1 边界修复）已完成；用户要求补齐 BookFriend 客户端侧接入，使「不订阅可用自己的模型密钥，订阅可用套餐」成为同一套体验：设备码登录、动态云端模型、余额/用量面板、错误可行动提示，且不改 harness 内核与既有默认行为。",
+      "decision": "①新增 local/cloud.py（纯 stdlib + local.errors）：CloudAuthStore 原子写 data/cloud-auth.json、CloudClient（设备码 start/token、refresh/logout、me/wallet/subscription/usage/models）、CloudService（后台设备码轮询、服务令牌校验、令牌刷新 min(300s,25% TTL) 与 401 强制刷新一次、模型缓存、状态聚合）；config.py 新增 cloud_base_url/cloud_timeout_s/cloud_device_poll_max_s 并把有效 profile 计算抽为 compute_effective_profile。②runtime_routing 合并本地与云端端点/路由（provider=bookfriend-cloud、route id=bookfriend-cloud-chat），_CloudChatAdapter 按调用解析令牌与模型并重建内部 OpenAI 适配器；RoutePlan 按供给分组回退（订阅失败不回落 BYOK、本地失败不回落订阅）；reload_cloud_routes 在连接/断开/刷新时热重载路由、选择、有效 profile 并为未配置时期创建的会话补建 Agent；断开回退本地默认路由并持久化。③server 新增 GET /api/cloud/status、POST connect/start、connect/poll、token、disconnect、refresh；health 增量 cloud{configured,connected,modelCount} 与云端路由 cloud:true。④前端新增 CloudPanel（顶栏「云端」入口）、api/cloud.ts、ModelSelect 云端标记、errorGuidance 云端上下文文案。⑤errors.py 新增 CLOUD_NOT_CONFIGURED/UNREACHABLE/AUTH_FAILED/DEVICE_PENDING/DEVICE_EXPIRED/CONNECT_FAILED。⑥新增 tests/support/cloud_stub.py 与 tests/test_local_cloud_contracts.py 11 例及前端单测。",
+      "consequences": [
+        "默认行为零变化：未配置 BOOKFRIEND_CLOUD_BASE_URL 时 cloud 为 None，无额外线程/网络请求，/api/cloud/status 返回 configured=false，既有 health 路由对象与测试不变。",
+        "令牌只在本地服务内存与 data/cloud-auth.json 中，任何本地 API 响应、事件与日志不返回令牌；服务令牌模式显式声明无法读取钱包/账单。",
+        "云端登录使用设备码 + refresh 轮换；refresh 被拒时显式清空凭据并通过 lastError 与热移除路由暴露，不静默回落 BYOK。",
+        "不修改 harness/ 适配器与内核协议、不实现本地计费；会话历史与供给解耦，切换模型/供给不改既有事件。",
+        "未做/边界：逐条回答费用对齐（仅余额 + 最近消费列表）、记忆抽取请求的 X-BF-Client-Feature 来源标注、设备会话管理/改密码（网关侧）、提前续费 UI；云端模型缺失 context_window/max_output_tokens 时忽略并计入 ignoredModels。"
+      ],
+      "contracts": [
+        "LOCAL-CLOUD-SUPPLY-V1"
+      ],
+      "code": [
+        "src/bookfriend/local/cloud.py",
+        "src/bookfriend/local/config.py",
+        "src/bookfriend/local/runtime.py",
+        "src/bookfriend/local/runtime_routing.py",
+        "src/bookfriend/local/runtime_support.py",
+        "src/bookfriend/local/server.py",
+        "src/bookfriend/local/errors.py",
+        "frontend/src/features/cloud/CloudPanel.tsx",
+        "frontend/src/api/cloud.ts",
+        "frontend/src/api/types.ts",
+        "frontend/src/lib/errorGuidance.ts",
+        "frontend/src/features/runtime/ModelSelect.tsx"
+      ],
+      "tests": [
+        "tests/test_local_cloud_contracts.py",
+        "frontend/tests/features/CloudPanel.test.tsx",
+        "frontend/tests/api/cloud.test.ts",
+        "frontend/tests/lib/errorGuidance.test.ts"
+      ],
+      "tags": [
+        "cloud",
+        "subscription",
+        "BYOK",
+        "device-code",
+        "service-token",
+        "supply-isolation",
+        "local",
+        "routing"
+      ],
+      "supersedes": [],
+      "supersededBy": null
     }
   ]
 }

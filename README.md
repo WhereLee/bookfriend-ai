@@ -23,6 +23,7 @@
 - **人工兜底与本地安全边界**：工具审批（允许一次 / 拒绝）、只读工具免审批、写工具与只读工具分离；仅监听 loopback；`Host` / `Origin` / `Sec-Fetch-Site` 校验；请求体上限；统一错误信封；关闭 `/docs`、`/redoc`、`/openapi.json`。
 - **可靠的 Agent 内核**：append-only JSONL 会话 + 纯 fold 读模型、SSE 双水位、会话 lease/LRU、流式/重试/回退/熔断、上下文压缩（暖前缀摘要 + 证据 + 工具结果裁剪）、工具 schema 校验与输出预算、通用 jobs / subagent 内核、可观测的 `/api/memory/extract/jobs` 与状态接口。
 - **只读 MCP server**：纯标准库实现的 stdio JSON-RPC 服务，暴露 4 个原著只读工具 + 4 个记忆只读工具（`read_wiki_page` / `search_conversation` / `search_wiki` / `search_memory_points`），**不暴露写入工具、不需要 LLM 配置**。
+- **双供给模型：BYOK 或云端订阅**：不订阅时填自己的 `HARNESS_*` 模型密钥；也可以连接 bookfriend-gateway 订阅（顶栏「云端」面板设备码配对或粘贴服务令牌），自动拉取套餐内云端模型并入模型选择器，展示账号/余额/最近消费；切换供给不改会话历史，订阅额度不足/鉴权失败显式提示且**不会静默回落到自己的 API Key**。未配置 `BOOKFRIEND_CLOUD_BASE_URL` 时功能完全休眠（详见 [docs/cloud.md](docs/cloud.md)）。
 
 ## 架构
 
@@ -108,6 +109,8 @@ bookfriend --host 127.0.0.1 --port 8000
 
 打开 <http://127.0.0.1:8000>；书架头部「记忆」进入记忆管理员工作区 <http://127.0.0.1:8000/?memory=1>。只允许绑定 loopback；缺少模型 Key 时仍可启动（页面提示配置模型，发送/压缩返回 `503 MODEL_NOT_CONFIGURED`）。长期记忆默认开启，存储为单文件 `<HARNESS_DATA_DIR>/memory.sqlite3`（SQLite Schema v8，首次启动幂等建表，无外部服务）；可设 `BOOKFRIEND_MEMORY_ENABLED=false` 显式关闭记忆集成。
 
+**云端订阅（可选）**：在 `.env` 设置 `BOOKFRIEND_CLOUD_BASE_URL`（如 `http://127.0.0.1:8080`）后重启本地服务，顶栏出现「云端」入口：点「使用设备码连接」后在网关页面输入配对码，或粘贴 `sk-bf-…` 服务令牌。连接后云端模型出现在模型选择器中（带「云端」标记）并可查看账户、余额、套餐与最近消费；断开即回退本地模型。此模式下本地服务仍只监听 loopback、令牌仅存 `data/cloud-auth.json`；不配 `.env` 也可以只连云端（本地无需任何模型密钥）。
+
 网页使用仓库中已提交的构建产物 `src/bookfriend/local/web/`，运行时不需要 Node；修改前端源码时才需要：
 
 ```bash
@@ -136,7 +139,7 @@ pnpm e2e        # 8 spec / 14 例，含 axe serious/critical=0；默认系统 Ch
 ```
 
 - 后端自动测试不调用真实付费 LLM、不访问外网（scripted/fake adapter、回环假 provider、E2E fixture server）；SQLite 契约测试使用临时库。
-- 最近一次测试/构建规模与结果只维护在 [docs/verification.md](docs/verification.md) §0（当前：后端 959 例、前端 36 文件 / 187 例、Playwright 14 例、CI 5 个 job 全绿）。
+- 最近一次测试/构建规模与结果只维护在 [docs/verification.md](docs/verification.md) §0。
 - CI（`.github/workflows/python-ci.yml`）：`backend`（Linux 3.12，ruff / pytest+覆盖率门禁 / compileall）、`backend-windows`（Windows 3.13）、`knowledge`（认知漂移门禁）、`frontend`（lint / typecheck / test / format / build + 产物新鲜度检查）、`e2e`（Chromium + Playwright 报告）。
 
 ## 手工评测与运维
@@ -153,11 +156,11 @@ python -m bookfriend.backup restore <archive.zip> --target <dir> [--force]
 
 ## 文档地图
 
-[作品说明与设计取舍](docs/portfolio.md) · [MCP server](docs/mcp-server.md) · [架构与工程地图](docs/architecture.md) · [书友域契约](docs/novel.md) · [数字与策略标准](docs/harness-standards.md) · [验证快照与已知边界](docs/verification.md) · [项目认知与账本](docs/project/README.md) · [记忆系统设计](docs/memory-system-design.md) · [SQLite 迁移记录](docs/memory-sqlite-migration.md) · [记忆管理员 Agent](docs/memory-admin-architecture.md) · [AI 编码审查报告](docs/ai-coding-review.md) · [前端说明](frontend/README.md) · [开发指南 AGENTS.md](AGENTS.md)
+[作品说明与设计取舍](docs/portfolio.md) · [MCP server](docs/mcp-server.md) · [云端订阅接入](docs/cloud.md) · [架构与工程地图](docs/architecture.md) · [书友域契约](docs/novel.md) · [数字与策略标准](docs/harness-standards.md) · [验证快照与已知边界](docs/verification.md) · [项目认知与账本](docs/project/README.md) · [记忆系统设计](docs/memory-system-design.md) · [SQLite 迁移记录](docs/memory-sqlite-migration.md) · [记忆管理员 Agent](docs/memory-admin-architecture.md) · [AI 编码审查报告](docs/ai-coding-review.md) · [前端说明](frontend/README.md) · [开发指南 AGENTS.md](AGENTS.md)
 
 ## 明确不做（边界）
 
-- 仅本地单用户 loopback，不做账号/多租户/云同步/计费/遥测；不提供 Docker/远程部署（安全边界要求仅监听 loopback）。
+- 仅本地单用户 loopback，不做本地账号/多租户/云同步/计费/遥测；不提供 Docker/远程部署（安全边界要求仅监听 loopback）。云端订阅是可选的**客户端接入**（账号、套餐与计费都在外部 bookfriend-gateway，令牌只存本机），未配置时完全休眠。
 - 不做向量检索 / FTS5 关键词检索（走结构化翻阅 + 模型理解 + 证据链）；不索引原著正文/人物百科进入记忆；记忆遗忘仅可恢复退休、无物理删除。
 - 书友不做多会话混读（单本绑定）、不做角色扮演/亲密度；通用 jobs/subagent 内核存在于 harness，但不在书友会话暴露。
 - 不提供 shell/PTY/代码执行、IDE/插件市场、skills/connectors 市场；管理员 Agent 不暴露原著正文工具。
