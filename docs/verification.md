@@ -7,7 +7,7 @@
 快照日期：2027-01-01 凌晨（**第十二轮：智能工单 L1/L2 + D 组全部落地**；本地客户端 + 配套 `bookfriend-gateway` V16/V17）。
 
 - **后端**：`BOOKFRIEND_MEMORY_ENABLED=false python -m pytest tests -q` → **985 用例全部通过**（新增 `test_kb_self_service_and_ticket_satisfaction`：知识库检索/反馈、工单满意度、服务令牌三端点 409；`test_project_knowledge_contracts.py` 在 `tools.project_knowledge update` 后 76 passed 复核通过）。
-- **前端**：**41 文件 / 213 passed**（`CloudTickets.test.tsx` 5 例，新增「知识库检索反馈 + 已解决工单满意度评价」）；`tsc --noEmit`、eslint（0 warning）、`vite build` 通过；产物 `index-BUlr6I9-.css`（55.71 kB）、`index-BUlr6I9-.js`（994.04 kB）。
+- **前端**：**41 文件 / 213 passed**（`CloudTickets.test.tsx` 5 例，新增「知识库检索反馈 + 已解决工单满意度评价」）；`tsc --noEmit`、eslint（0 warning）、`vite build` 通过；产物 `index-DEgjpNFV.css`（55.71 kB）、`index-BUlr6I9-.js`（994.04 kB）。
 - **Playwright E2E**：`E2E_CLOUD=1 PLAYWRIGHT_BROWSER=chromium npx playwright test` → **15 passed**（云端 1 例扩为 设备码 SSE 登录 → 建工单 → 附件上传/下载 → 回复 → 切云端模型对话 → 费用明细（实扣 + 请求编号）→ 购买额度包 → `/__e2e/cloud/pay-order` 桩支付 → 轮询 PAID；`quality.spec.ts` 12 次 axe 在慢机上放宽到 120s 超时后稳定通过）。
 - **项目认知**：`tools.project_knowledge update`/`check` → 0 错误；**53 契约 / 37 决策 / 16/16 基准 case / 256 模块 / 65 路由 / 29 工具 / 117 测试文件 / 946 用例**；`indexFresh=true`、`generatedFresh=true`。
 - **本轮变更**：客户端 `cloud.py`/`server.py` 增 `GET /api/cloud/kb?q=`、`POST /api/cloud/kb/{id}/feedback`、`POST /api/cloud/tickets/{ticketNo}/satisfaction`（均设备码专属，服务令牌 409）；`CloudTickets` 增建单前知识库检索与投票、随工单附证据文件、「处理人：工作人员（显示名）/待工作人员认领」、已解决/已结案满意度评价；`cloud_stub` 支持知识库/评价/聊天写入用量明细（供 MessageCost 明细）；网关侧 L1/L2 能力与测试见 `bookfriend-gateway/README.md` 第十二轮补充与仓库外 `智能工单系统设计.md` §10。
