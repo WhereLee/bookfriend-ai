@@ -4,7 +4,7 @@
     "name": "project-knowledge",
     "version": 1
   },
-  "sourceFingerprint": "0e9cb5cb7372c363e38124958e7511c4bb91a4bbb514948d76c8e141a91a8562",
+  "sourceFingerprint": "d2c88842d0d1d8f0b350bfb1ee58cc130ed90d65d9ae62097ef8fce282c03e03",
   "inputs": {
     "count": 392
   },
@@ -17,7 +17,7 @@
     "routes": 65,
     "tools": 29,
     "tests": 117,
-    "testCases": 946,
+    "testCases": 948,
     "contracts": 53,
     "decisions": 37,
     "benchmarkCases": 16
@@ -1899,7 +1899,7 @@
         "py:bookfriend.novel_app.memory.repo",
         "py:bookfriend.novel_app.memory.validation"
       ],
-      "lineCount": 733
+      "lineCount": 738
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade",
@@ -2085,7 +2085,7 @@
         "py:bookfriend.novel_app.memory.constants",
         "py:bookfriend.novel_app.memory.repo"
       ],
-      "lineCount": 904
+      "lineCount": 928
     },
     {
       "id": "py:bookfriend.novel_app.memory.wiki_search",
@@ -31442,7 +31442,7 @@
       "kind": "class",
       "path": "src/bookfriend/novel_app/memory/extractor.py",
       "line": 140,
-      "endLine": 725
+      "endLine": 730
     },
     {
       "id": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor.__init__",
@@ -31552,7 +31552,7 @@
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/extractor.py",
       "line": 474,
-      "endLine": 591
+      "endLine": 594
     },
     {
       "id": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._selection_failure_report",
@@ -31561,8 +31561,8 @@
       "module": "py:bookfriend.novel_app.memory.extractor",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/extractor.py",
-      "line": 593,
-      "endLine": 610
+      "line": 596,
+      "endLine": 613
     },
     {
       "id": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._obtain_validated",
@@ -31571,8 +31571,8 @@
       "module": "py:bookfriend.novel_app.memory.extractor",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/extractor.py",
-      "line": 612,
-      "endLine": 664
+      "line": 615,
+      "endLine": 669
     },
     {
       "id": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._extraction_failure_report",
@@ -31581,8 +31581,8 @@
       "module": "py:bookfriend.novel_app.memory.extractor",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/extractor.py",
-      "line": 666,
-      "endLine": 691
+      "line": 671,
+      "endLine": 696
     },
     {
       "id": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._catalog_pages",
@@ -31591,8 +31591,8 @@
       "module": "py:bookfriend.novel_app.memory.extractor",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/extractor.py",
-      "line": 693,
-      "endLine": 701
+      "line": 698,
+      "endLine": 706
     },
     {
       "id": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._build_point_catalog",
@@ -31601,8 +31601,8 @@
       "module": "py:bookfriend.novel_app.memory.extractor",
       "kind": "method",
       "path": "src/bookfriend/novel_app/memory/extractor.py",
-      "line": 703,
-      "endLine": 725
+      "line": 708,
+      "endLine": 730
     },
     {
       "id": "py:bookfriend.novel_app.memory.facade:_page_summary_payload",
@@ -35132,7 +35132,7 @@
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/validation.py",
       "line": 90,
-      "endLine": 135
+      "endLine": 144
     },
     {
       "id": "py:bookfriend.novel_app.memory.validation:_parse_importance",
@@ -35141,8 +35141,8 @@
       "module": "py:bookfriend.novel_app.memory.validation",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/validation.py",
-      "line": 138,
-      "endLine": 150
+      "line": 147,
+      "endLine": 159
     },
     {
       "id": "py:bookfriend.novel_app.memory.validation:validate_extraction_output",
@@ -35151,8 +35151,8 @@
       "module": "py:bookfriend.novel_app.memory.validation",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/validation.py",
-      "line": 153,
-      "endLine": 231
+      "line": 162,
+      "endLine": 245
     },
     {
       "id": "py:bookfriend.novel_app.memory.validation:_validate_wiki_operation",
@@ -35161,8 +35161,8 @@
       "module": "py:bookfriend.novel_app.memory.validation",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/validation.py",
-      "line": 234,
-      "endLine": 319
+      "line": 248,
+      "endLine": 334
     },
     {
       "id": "py:bookfriend.novel_app.memory.validation:_validate_create_wiki_operation",
@@ -35171,8 +35171,8 @@
       "module": "py:bookfriend.novel_app.memory.validation",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/validation.py",
-      "line": 322,
-      "endLine": 373
+      "line": 337,
+      "endLine": 388
     },
     {
       "id": "py:bookfriend.novel_app.memory.validation:_validate_revision_wiki_operation",
@@ -35181,8 +35181,8 @@
       "module": "py:bookfriend.novel_app.memory.validation",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/validation.py",
-      "line": 376,
-      "endLine": 463
+      "line": 391,
+      "endLine": 478
     },
     {
       "id": "py:bookfriend.novel_app.memory.validation:_validate_memory_points",
@@ -35191,8 +35191,8 @@
       "module": "py:bookfriend.novel_app.memory.validation",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/validation.py",
-      "line": 466,
-      "endLine": 498
+      "line": 481,
+      "endLine": 515
     },
     {
       "id": "py:bookfriend.novel_app.memory.validation:_validate_memory_point_entry",
@@ -35201,8 +35201,8 @@
       "module": "py:bookfriend.novel_app.memory.validation",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/validation.py",
-      "line": 501,
-      "endLine": 580
+      "line": 518,
+      "endLine": 598
     },
     {
       "id": "py:bookfriend.novel_app.memory.validation:_append_memory_point_create",
@@ -35211,8 +35211,8 @@
       "module": "py:bookfriend.novel_app.memory.validation",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/validation.py",
-      "line": 583,
-      "endLine": 617
+      "line": 601,
+      "endLine": 635
     },
     {
       "id": "py:bookfriend.novel_app.memory.validation:_validate_memory_point_revision",
@@ -35221,8 +35221,8 @@
       "module": "py:bookfriend.novel_app.memory.validation",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/validation.py",
-      "line": 620,
-      "endLine": 685
+      "line": 638,
+      "endLine": 703
     },
     {
       "id": "py:bookfriend.novel_app.memory.validation:_validate_profile_updates",
@@ -35231,8 +35231,8 @@
       "module": "py:bookfriend.novel_app.memory.validation",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/validation.py",
-      "line": 688,
-      "endLine": 802
+      "line": 706,
+      "endLine": 822
     },
     {
       "id": "py:bookfriend.novel_app.memory.validation:_validate_prompt_feedback",
@@ -35241,8 +35241,8 @@
       "module": "py:bookfriend.novel_app.memory.validation",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/validation.py",
-      "line": 805,
-      "endLine": 874
+      "line": 825,
+      "endLine": 896
     },
     {
       "id": "py:bookfriend.novel_app.memory.validation:validate_batch_output",
@@ -35251,8 +35251,8 @@
       "module": "py:bookfriend.novel_app.memory.validation",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/validation.py",
-      "line": 877,
-      "endLine": 896
+      "line": 899,
+      "endLine": 920
     },
     {
       "id": "py:bookfriend.novel_app.memory.wiki_search:WikiBrowseOutcome",
@@ -60591,37 +60591,37 @@
     {
       "from": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._extraction_failure_report",
       "to": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._now_ms",
-      "line": 674,
+      "line": 679,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._extraction_failure_report",
       "to": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._failure_summary",
-      "line": 676,
+      "line": 681,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._extraction_failure_report",
       "to": "py:bookfriend.novel_app.memory.extractor:ExtractRunReport",
-      "line": 685,
+      "line": 690,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._obtain_validated",
       "to": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._retry_feedback",
-      "line": 629,
+      "line": 633,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._obtain_validated",
       "to": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._call_llm",
-      "line": 632,
+      "line": 636,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._obtain_validated",
       "to": "py:bookfriend.novel_app.memory.validation:validate_extraction_output",
-      "line": 643,
+      "line": 647,
       "source": "python-ast"
     },
     {
@@ -60783,13 +60783,13 @@
     {
       "from": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._selection_failure_report",
       "to": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._now_ms",
-      "line": 600,
+      "line": 603,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._selection_failure_report",
       "to": "py:bookfriend.novel_app.memory.extractor:ExtractRunReport",
-      "line": 604,
+      "line": 607,
       "source": "python-ast"
     },
     {
@@ -60867,19 +60867,19 @@
     {
       "from": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor.run_once",
       "to": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._extraction_failure_report",
-      "line": 554,
+      "line": 557,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor.run_once",
       "to": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor._now_ms",
-      "line": 567,
+      "line": 570,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.extractor:MemoryExtractor.run_once",
       "to": "py:bookfriend.novel_app.memory.extractor:ExtractRunReport",
-      "line": 581,
+      "line": 584,
       "source": "python-ast"
     },
     {
@@ -65127,127 +65127,121 @@
     {
       "from": "py:bookfriend.novel_app.memory.validation:_append_memory_point_create",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryPointOperationInput",
-      "line": 607,
+      "line": 625,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_append_memory_point_create",
       "to": "py:bookfriend.novel_app.memory.validation:_optional_text",
-      "line": 613,
+      "line": 631,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_create_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.validation:_check_required_text",
-      "line": 342,
+      "line": 357,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_create_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.validation:_check_required_text",
-      "line": 345,
+      "line": 360,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_create_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.validation:_check_required_text",
-      "line": 348,
+      "line": 363,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_create_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryOperationInput",
-      "line": 361,
+      "line": 376,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_create_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.validation:_optional_text",
-      "line": 369,
+      "line": 384,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_memory_point_entry",
       "to": "py:bookfriend.novel_app.memory.validation:_normalized_book_id",
-      "line": 537,
+      "line": 555,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_memory_point_entry",
       "to": "py:bookfriend.novel_app.memory.validation:_parse_evidence_message_ids",
-      "line": 538,
+      "line": 556,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_memory_point_entry",
       "to": "py:bookfriend.novel_app.memory.validation:_parse_importance",
-      "line": 541,
+      "line": 559,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_memory_point_entry",
       "to": "py:bookfriend.novel_app.memory.validation:_append_memory_point_create",
-      "line": 551,
+      "line": 569,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_memory_point_entry",
       "to": "py:bookfriend.novel_app.memory.validation:_validate_memory_point_revision",
-      "line": 565,
+      "line": 583,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_memory_point_revision",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryPointOperationInput",
-      "line": 656,
+      "line": 674,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_memory_point_revision",
       "to": "py:bookfriend.novel_app.memory.validation:_optional_text",
-      "line": 662,
+      "line": 680,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_memory_point_revision",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryPointOperationInput",
-      "line": 675,
+      "line": 693,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_memory_points",
       "to": "py:bookfriend.novel_app.memory.validation:_validate_memory_point_entry",
-      "line": 487,
+      "line": 503,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_profile_updates",
       "to": "py:bookfriend.novel_app.memory.validation:_parse_evidence_message_ids",
-      "line": 734,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.validation:_validate_profile_updates",
-      "to": "py:bookfriend.novel_app.memory.repo:ProfileUpdateInput",
       "line": 753,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_profile_updates",
       "to": "py:bookfriend.novel_app.memory.repo:ProfileUpdateInput",
-      "line": 791,
+      "line": 773,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.validation:_validate_profile_updates",
+      "to": "py:bookfriend.novel_app.memory.repo:ProfileUpdateInput",
+      "line": 811,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_prompt_feedback",
       "to": "py:bookfriend.novel_app.memory.validation:_parse_evidence_message_ids",
-      "line": 833,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.validation:_validate_prompt_feedback",
-      "to": "py:bookfriend.novel_app.memory.repo:PromptFeedbackInput",
-      "line": 845,
+      "line": 854,
       "source": "python-ast"
     },
     {
@@ -65257,87 +65251,93 @@
       "source": "python-ast"
     },
     {
-      "from": "py:bookfriend.novel_app.memory.validation:_validate_revision_wiki_operation",
-      "to": "py:bookfriend.novel_app.memory.validation:_check_required_text",
-      "line": 415,
+      "from": "py:bookfriend.novel_app.memory.validation:_validate_prompt_feedback",
+      "to": "py:bookfriend.novel_app.memory.repo:PromptFeedbackInput",
+      "line": 889,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_revision_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.validation:_check_required_text",
-      "line": 418,
+      "line": 430,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_revision_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.validation:_check_required_text",
-      "line": 421,
+      "line": 433,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.validation:_validate_revision_wiki_operation",
+      "to": "py:bookfriend.novel_app.memory.validation:_check_required_text",
+      "line": 436,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_revision_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryOperationInput",
-      "line": 426,
+      "line": 441,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_revision_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.validation:_optional_text",
-      "line": 434,
+      "line": 449,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_revision_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryOperationInput",
-      "line": 451,
+      "line": 466,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_revision_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.validation:_optional_text",
-      "line": 456,
+      "line": 471,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_revision_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.validation:_optional_text",
-      "line": 457,
+      "line": 472,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_revision_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.validation:_optional_text",
-      "line": 458,
+      "line": 473,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.validation:_normalized_book_id",
-      "line": 279,
+      "line": 294,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.validation:_parse_evidence_message_ids",
-      "line": 280,
+      "line": 295,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.validation:_parse_importance",
-      "line": 283,
+      "line": 298,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.validation:_validate_create_wiki_operation",
-      "line": 286,
+      "line": 301,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:_validate_wiki_operation",
       "to": "py:bookfriend.novel_app.memory.validation:_validate_revision_wiki_operation",
-      "line": 302,
+      "line": 317,
       "source": "python-ast"
     },
     {
@@ -65355,19 +65355,13 @@
     {
       "from": "py:bookfriend.novel_app.memory.validation:validate_batch_output",
       "to": "py:bookfriend.novel_app.memory.validation:validate_extraction_output",
-      "line": 888,
+      "line": 911,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:validate_extraction_output",
       "to": "py:bookfriend.novel_app.memory.validation:parse_json_payload",
-      "line": 167,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.validation:validate_extraction_output",
-      "to": "py:bookfriend.novel_app.memory.repo:MemoryValidationError",
-      "line": 169,
+      "line": 177,
       "source": "python-ast"
     },
     {
@@ -65378,38 +65372,44 @@
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:validate_extraction_output",
+      "to": "py:bookfriend.novel_app.memory.repo:MemoryValidationError",
+      "line": 189,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.validation:validate_extraction_output",
       "to": "py:bookfriend.novel_app.memory.validation:_validate_wiki_operation",
-      "line": 186,
+      "line": 196,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:validate_extraction_output",
       "to": "py:bookfriend.novel_app.memory.validation:_validate_memory_points",
-      "line": 201,
+      "line": 212,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:validate_extraction_output",
       "to": "py:bookfriend.novel_app.memory.validation:_validate_profile_updates",
-      "line": 208,
+      "line": 220,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:validate_extraction_output",
       "to": "py:bookfriend.novel_app.memory.validation:_validate_prompt_feedback",
-      "line": 216,
+      "line": 229,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:validate_extraction_output",
       "to": "py:bookfriend.novel_app.memory.repo:MemoryValidationError",
-      "line": 225,
+      "line": 239,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.validation:validate_extraction_output",
       "to": "py:bookfriend.novel_app.memory.validation:ValidatedExtraction",
-      "line": 226,
+      "line": 240,
       "source": "python-ast"
     },
     {
@@ -75583,7 +75583,9 @@
         "test_worker_manual_extract_stops_on_cooldown_started",
         "test_worker_startup_catchup_once_without_periodic_polling",
         "test_worker_reconcile_exception_is_recorded_without_crash",
-        "test_worker_status_snapshot_exposes_cooldown_from_extractor_store"
+        "test_worker_status_snapshot_exposes_cooldown_from_extractor_store",
+        "test_evidence_must_reference_reader_messages_only",
+        "test_extractor_retries_with_feedback_when_evidence_cites_assistant"
       ]
     },
     {

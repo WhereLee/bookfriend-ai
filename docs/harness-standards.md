@@ -194,7 +194,7 @@ P      = prune_max_tokens 或 min(O_eff, max(1, floor(M * 0.125)))
 | `B_FAILURE_COOLDOWN_S` | `300.0` | 达到最大尝试仍失败后的冷却期秒数 |
 | `B_REQUEST_TIMEOUT_S` | `60.0` | `GenerateOptions.request_timeout_s` |
 | `B_STREAM_IDLE_TIMEOUT_S` | `30.0` | `GenerateOptions.stream_idle_timeout_s` |
-| `MEMORY_PROMPT_VERSION` | `"memory-b-v0.6"` | B 提示词版本标识（含独立记忆点输出；反哺去时间门槛、原因必填） |
+| `MEMORY_PROMPT_VERSION` | `"memory-b-v0.7"` | B 提示词版本标识（v0.7 起证据只允许读者原话 msg_id、书友消息不得作证；含独立记忆点输出；反哺去时间门槛、原因必填） |
 | `MEMORY_POINT_CONTENT_MAX_CHARS` | `600` | 单条记忆点 content 最大字符数（B 输出与管理员修改共用） |
 | `B_POINT_UPDATES_MAX` | `20` | 单次抽取 `memory_points` 最多条数 |
 | `B_POINT_CATALOG_MAX_POINTS` | `200` | 送入 B 的现有记忆点目录最大条数 |

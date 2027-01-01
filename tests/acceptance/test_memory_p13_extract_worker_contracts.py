@@ -824,9 +824,13 @@ def test_prompt_system_prompt_is_static_rules_text() -> None:
     assert "证据规则与 wiki 相同" not in prompt
     assert "importance 与 wiki 页同义" not in prompt
     assert "create 时：target_page_id 必须为 null" not in prompt
+    # v0.7：证据只能是读者原话（书友消息不再作为辅助证据），校验器同步硬约束
+    assert "只能取 <dialogue_batch> 中标记为 [读者原话] 的 msg_id" in prompt
+    assert "严禁引用书友消息" in prompt
+    assert "只在用户明确认可其结论时作为辅助证据" not in prompt
     from bookfriend.novel_app.memory.constants import MEMORY_PROMPT_VERSION
 
-    assert MEMORY_PROMPT_VERSION == "memory-b-v0.6"
+    assert MEMORY_PROMPT_VERSION == "memory-b-v0.7"
 
 
 def test_prompt_renders_batch_meta_and_section_order() -> None:
@@ -1871,3 +1875,133 @@ def test_worker_status_snapshot_exposes_cooldown_from_extractor_store() -> None:
         "last_error": "上一次失败原因",
     }
     assert snapshot["alive"] is False
+
+
+def test_evidence_must_reference_reader_messages_only() -> None:
+    """锚点：V3 §4.2 + 提示词 v0.7（evidence_message_ids 只允许读者原话 msg_id；书友消息即使在同一批也拒绝）。"""
+    from bookfriend.novel_app.memory.repo import MemoryValidationError
+
+    # 只引用读者原话：通过
+    result = _validate(
+        _create_json(evidence_message_ids=[101]),
+        batch_message_ids={101, 102},
+        reader_message_ids={101},
+    )
+    assert len(result) == 1
+    assert result[0].evidence_message_ids == (101,)
+
+    # 引用本批的书友消息：拒绝，并给出可回传给模型重试的中文原因
+    reasons = _expect_validation_error(
+        _create_json(evidence_message_ids=[102]),
+        batch_message_ids={101, 102},
+        reader_message_ids={101},
+    )
+    assert any("只能引用读者原话" in reason and "102" in reason for reason in reasons)
+
+    # 读者原话 + 书友消息混合引用：整体拒绝，不做静默丢弃
+    mixed = _expect_validation_error(
+        _create_json(evidence_message_ids=[101, 102]),
+        batch_message_ids={101, 102},
+        reader_message_ids={101},
+    )
+    assert any("只能引用读者原话" in reason for reason in mixed)
+
+    # 记忆点、画像、书本提示词反哺走同一 guard（逐节传参不漏）
+    from bookfriend.novel_app.memory.validation import validate_extraction_output
+
+    base = dict(
+        current_book_id="book-A",
+        allowed_update_targets={},
+        summary_max_chars=120,
+        body_max_chars=6000,
+        title_max_chars=40,
+        batch_message_ids={101, 102},
+        reader_message_ids={101},
+        allowed_point_targets={},
+        allowed_profile_items={},
+    )
+    points_raw = json.dumps(
+        {
+            "schema_version": 1,
+            "operations": [],
+            "memory_points": [
+                {
+                    "action": "create",
+                    "target_point_id": None,
+                    "scope": "book",
+                    "book_id": "book-A",
+                    "content": "读者认为周伯通大理旧事不妥",
+                    "importance": 3,
+                    "reason": "读者明确表态",
+                    "evidence_message_ids": [102],
+                }
+            ],
+        },
+        ensure_ascii=False,
+    )
+    with pytest.raises(MemoryValidationError) as point_exc:
+        validate_extraction_output(points_raw, **base)
+    assert any("只能引用读者原话" in r for r in point_exc.value.reasons)
+
+    feedback_raw = json.dumps(
+        {
+            "schema_version": 1,
+            "operations": [],
+            "prompt_feedback": {
+                "should_update": False,
+                "new_prompt": None,
+                "reason": "本批没有需要改写的长期脉络",
+                "evidence_message_ids": [102],
+            },
+        },
+        ensure_ascii=False,
+    )
+    with pytest.raises(MemoryValidationError) as feedback_exc:
+        validate_extraction_output(feedback_raw, **base)
+    assert any("只能引用读者原话" in r for r in feedback_exc.value.reasons)
+
+
+def test_extractor_retries_with_feedback_when_evidence_cites_assistant() -> None:
+    """锚点：Spec §8.3 重试反馈 + 提示词 v0.7：书友消息当证据 → 校验拒绝 → 带着原因重试 → 改用读者原话成功入库。"""
+    repo = _new_repo()
+    _seed_book_turns(
+        repo,
+        book_id="book-A",
+        session_id="sess-a",
+        user_texts=["读者明确表态：周伯通跑进大理后宫这事做得不妥，桃花岛十五年也值得讨论。"],
+        reply_texts=["书友回复：周伯通确实有失分寸，不过也有天真的一面。"],
+    )
+    batch = repo.fetch_unprocessed_batch(
+        book_id="book-A",
+        max_messages=80,
+        max_dialogue_chars=48000,
+        context_per_message_chars=6000,
+    )
+    user_id = next(message.id for message in batch if message.role == "user")
+    assistant_id = next(message.id for message in batch if message.role == "assistant")
+    assert user_id != assistant_id
+
+    llm = _ScriptedLLMRunner(
+        [
+            _create_json(evidence_message_ids=[assistant_id]),
+            _create_json(evidence_message_ids=[user_id]),
+        ]
+    )
+    extractor = _make_extractor(
+        repo,
+        llm_runner=llm,
+        cooldown_store=_FakeCooldownStore(),
+        clock=_FakeClock(1_700_002_000_000),
+        settings=_make_settings(turn_threshold=1),
+    )
+
+    report = extractor.run_once(manual=False)
+    assert report.status == "ok"
+    assert report.applied_operations == 1
+    assert len(llm.calls) == 2
+    assert "只能引用读者原话" in llm.calls[1][1]
+    pages, total = _wiki_pages(repo)
+    assert total == 1
+    assert pages[0].title == "周伯通的态度"
+    evidence = repo.list_page_evidence(page_id=pages[0].id, version=pages[0].version)
+    assert [item.message_id for item in evidence] == [user_id]

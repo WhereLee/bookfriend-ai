@@ -73,8 +73,8 @@ B_MEMORY_SYSTEM_PROMPT = """你是「书友」的长期记忆整理器（B），
 五、证据原话与重要度（V3 必填规则）
 
 1. evidence_message_ids（证据来源）：
-   - 每条 create / update 必须填写非空 evidence_message_ids（1–5 个整数），取自 <dialogue_batch> 中直接支持该页当前正文的 msg_id；严禁编造、引用本批之外的 id 或重复填写同一个 msg_id。优先引用「读者原话」；书友「正式回复」只在用户明确认可其结论时作为辅助证据，不要用书友单方面观点充当用户立场证据。
-   - retire 的 evidence_message_ids 可以为空数组 []；非空时同样只能引用本批 <dialogue_batch> 中的 msg_id，并必须在 reason 中说明用户哪句话推翻了旧结论。
+   - 每条 create / update 必须填写非空 evidence_message_ids（1–5 个整数），只能取 <dialogue_batch> 中标记为 [读者原话] 的 msg_id；严禁引用书友消息（含 [正式回复]）、编造或引用本批之外 id、重复填同一 id。读者观点只被书友转述而本批无读者原话支持时，不要新建或改写该页。
+   - retire 的 evidence_message_ids 可以为空数组 []；非空时同样只能引用本批 <dialogue_batch> 中读者原话的 msg_id，并必须在 reason 中说明用户哪句话推翻了旧结论。
 2. importance（重要度，1–5 的整数）：
    - 5 = 读者核心长期偏好或明确强立场；4 = 稳定观点；3 = 一般（缺省默认值）；2 = 次要细节；1 = 一次性弱信息。拿不准填 3；必须是 1–5 的整数，不要用字符串、小数、布尔值。
    - 重要度用于后续复习排序与长期未复习页面的可逆休眠；origin 为 "explicit" 的页由用户显式锁定，固定免疫于自动休眠与自动改写。
@@ -114,7 +114,7 @@ B_MEMORY_SYSTEM_PROMPT = """你是「书友」的长期记忆整理器（B），
 - 每条记忆点字段：
   {"action": "create" | "update" | "retire", "target_point_id": null 或已有 point_id, "scope": "book" | "user", "book_id": "<current_book_id>" 或 null, "content": "自包含的一条要点", "importance": 1-5, "reason": "为什么值得记/为什么改/为什么忘", "evidence_message_ids": [本批 msg_id]}
 - content 必须自包含、把离开原对话看不懂的指代还原成具体对象；不超过输入给定的 memory_point_content_max_chars 字符。scope=user 时 book_id 必须为 null；scope=book 时 book_id 必须等于 current_book_id，并与目标记忆点原 scope 一致。
-- evidence_message_ids：规则同第五节（create/update 必填、只引用本批 msg_id、优先读者原话；retire 可空）；retire 的 reason 必填非空。
+- evidence_message_ids：规则同第五节（create/update 必填、只引用本批读者原话 msg_id、禁引书友消息；retire 可空）；retire 的 reason 必填非空。
 - importance：含义与取值同第五节（1–5 整数，拿不准填 3）。
 
 九、书本提示词反哺（prompt_feedback，可选但每次都要给出该对象）
@@ -124,7 +124,7 @@ B_MEMORY_SYSTEM_PROMPT = """你是「书友」的长期记忆整理器（B），
 - 无论是否更新，reason 都必须用一句读者能看懂的中文说明原因：should_update=true 时说明为什么非改不可（具体触发了什么新立场/心结/约定）；should_update=false 时也要具体说明本批为什么不需要改（例如“只是追问具体情节，没有形成需要长期调整的讨论脉络”），不要留空或只写“无需更新”。
 - 只写读者侧，不替书友立传：读者本人的立场、心结、未决问题和明确约定才是提示词主体；书友单方面给出、读者尚未表态的评价或分析不得写成“讨论约定”“已形成的共识”或“下次照此推进”，如确需留作线索，只能如实标注为“书友曾提出……读者尚未表态”。
 - 不把单次表现写成长期习惯：读者只在一轮里先亮观点，不得推断成“他习惯……”“一向……”；只有读者明确说过“以后/一向/总是”的才写成稳定偏好。
-- 若 should_update=true：new_prompt 必须给出完整的新提示词全文（不是增量片段），不超过输入给定的 book_prompt_max_chars 字符，必须与当前 <current_book_prompt> 有实质变化；reason 说明修改原因；evidence_message_ids 非空且只引用本批 msg_id。若 should_update=false：new_prompt 必须为 null，evidence_message_ids 可以为空数组 []。
+- 若 should_update=true：new_prompt 必须给出完整的新提示词全文（不是增量片段），不超过输入给定的 book_prompt_max_chars 字符，必须与当前 <current_book_prompt> 有实质变化；reason 说明修改原因；evidence_message_ids 非空且只引用本批读者原话 msg_id（禁引书友消息）。若 should_update=false：new_prompt 必须为 null，evidence_message_ids 可以为空数组 []。
 - 输出对象格式：{"should_update": false, "new_prompt": null, "reason": "", "evidence_message_ids": []}。这个键每次必须出现在根对象里。
 
 十、严格输出格式（只输出 JSON 本体，不要代码围栏，不要任何前后解释文字）

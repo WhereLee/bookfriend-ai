@@ -93,6 +93,7 @@ def _parse_evidence_message_ids(
     operation: dict[str, Any],
     action: str,
     batch_message_ids: set[int] | None,
+    reader_message_ids: set[int] | None = None,
 ) -> tuple[int, ...] | None:
     """校验 V3 `evidence_message_ids`；返回保序去重后的 tuple，出错返回 None。"""
     raw = operation.get("evidence_message_ids", [])
@@ -132,6 +133,14 @@ def _parse_evidence_message_ids(
                 f"{label}：evidence_message_ids 含本批对话之外的 msg_id"
             )
             return None
+    if reader_message_ids is not None:
+        non_reader = [msg_id for msg_id in ids if msg_id not in reader_message_ids]
+        if non_reader:
+            errors.append(
+                f"{label}：evidence_message_ids 只能引用读者原话"
+                f"（msg_id {non_reader[0]} 是书友消息，不作为证据）"
+            )
+            return None
     return tuple(ids)
 
 
@@ -159,6 +168,7 @@ def validate_extraction_output(
     body_max_chars: int,
     title_max_chars: int,
     batch_message_ids: set[int] | None = None,
+    reader_message_ids: set[int] | None = None,
     allowed_profile_items: dict[int, ProfileItem] | None = None,
     allowed_point_targets: dict[str, MemoryPoint] | None = None,
     current_book_prompt: BookPrompt | None = None,
@@ -191,6 +201,7 @@ def validate_extraction_output(
             current_book_id=current_book_id,
             allowed_update_targets=allowed_update_targets,
             batch_message_ids=batch_message_ids,
+            reader_message_ids=reader_message_ids,
             title_max_chars=title_max_chars,
             summary_max_chars=summary_max_chars,
             body_max_chars=body_max_chars,
@@ -204,6 +215,7 @@ def validate_extraction_output(
         allowed_point_targets if allowed_point_targets is not None else {},
         current_book_id=current_book_id,
         batch_message_ids=batch_message_ids,
+        reader_message_ids=reader_message_ids,
     )
     profile_results = _validate_profile_updates(
         errors,
@@ -212,6 +224,7 @@ def validate_extraction_output(
         if allowed_profile_items is not None
         else {},
         batch_message_ids,
+        reader_message_ids,
     )
     feedback = _validate_prompt_feedback(
         errors,
@@ -219,6 +232,7 @@ def validate_extraction_output(
         current_book_id=current_book_id,
         current_book_prompt=current_book_prompt,
         batch_message_ids=batch_message_ids,
+        reader_message_ids=reader_message_ids,
     )
 
     if errors:
@@ -240,6 +254,7 @@ def _validate_wiki_operation(
     current_book_id: str | None,
     allowed_update_targets: dict[str, WikiPage],
     batch_message_ids: set[int] | None,
+    reader_message_ids: set[int] | None,
     title_max_chars: int,
     summary_max_chars: int,
     body_max_chars: int,
@@ -278,7 +293,7 @@ def _validate_wiki_operation(
 
     book_id = _normalized_book_id(scope, raw_book_id)
     evidence_ids = _parse_evidence_message_ids(
-        errors, label, operation, action, batch_message_ids
+        errors, label, operation, action, batch_message_ids, reader_message_ids
     )
     importance = _parse_importance(errors, label, operation)
 
@@ -470,6 +485,7 @@ def _validate_memory_points(
     *,
     current_book_id: str | None,
     batch_message_ids: set[int] | None,
+    reader_message_ids: set[int] | None,
 ) -> list[MemoryPointOperationInput]:
     raw_points = root.get("memory_points", [])
     if raw_points is None:
@@ -492,6 +508,7 @@ def _validate_memory_points(
             allowed_point_targets=allowed_point_targets,
             current_book_id=current_book_id,
             batch_message_ids=batch_message_ids,
+            reader_message_ids=reader_message_ids,
             seen_targets=seen_targets,
             seen_creates=seen_creates,
         )
@@ -507,6 +524,7 @@ def _validate_memory_point_entry(
     allowed_point_targets: dict[str, MemoryPoint],
     current_book_id: str | None,
     batch_message_ids: set[int] | None,
+    reader_message_ids: set[int] | None,
     seen_targets: set[str],
     seen_creates: set[tuple[str, str | None, str]],
 ) -> None:
@@ -536,7 +554,7 @@ def _validate_memory_point_entry(
             errors.append(f"{label}：scope=book 时 book_id 必须等于 current_book_id")
     book_id = _normalized_book_id(scope, raw_book_id)
     evidence_ids = _parse_evidence_message_ids(
-        errors, label, raw, action, batch_message_ids
+        errors, label, raw, action, batch_message_ids, reader_message_ids
     )
     importance = _parse_importance(errors, label, raw)
     content = raw.get("content")
@@ -690,6 +708,7 @@ def _validate_profile_updates(
     root: dict[str, Any],
     allowed_profile_items: dict[int, ProfileItem],
     batch_message_ids: set[int] | None,
+    reader_message_ids: set[int] | None = None,
 ) -> list[ProfileUpdateInput]:
     raw_updates = root.get("profile_updates", [])
     if raw_updates is None:
@@ -737,6 +756,7 @@ def _validate_profile_updates(
             {**raw, "evidence_message_ids": raw.get("evidence_message_ids", [])},
             "create" if action == "upsert" else "retire",
             batch_message_ids,
+            reader_message_ids,
         )
         reason = raw.get("reason")
         if reason is not None and not isinstance(reason, str):
@@ -809,6 +829,7 @@ def _validate_prompt_feedback(
     current_book_id: str | None,
     current_book_prompt: BookPrompt | None,
     batch_message_ids: set[int] | None,
+    reader_message_ids: set[int] | None = None,
 ) -> PromptFeedbackInput | None:
     raw = root.get("prompt_feedback")
     if raw is None:
@@ -838,6 +859,7 @@ def _validate_prompt_feedback(
         },
         "create" if should_update else "retire",
         batch_message_ids,
+        reader_message_ids,
     )
     if not should_update:
         if new_prompt not in (None, ""):
@@ -883,6 +905,7 @@ def validate_batch_output(
     body_max_chars: int,
     title_max_chars: int,
     batch_message_ids: set[int] | None = None,
+    reader_message_ids: set[int] | None = None,
 ) -> list[MemoryOperationInput]:
     """兼容入口：仅返回 wiki 操作列表。"""
     return validate_extraction_output(
@@ -893,6 +916,7 @@ def validate_batch_output(
         body_max_chars=body_max_chars,
         title_max_chars=title_max_chars,
         batch_message_ids=batch_message_ids,
+        reader_message_ids=reader_message_ids,
     ).operations
 
 

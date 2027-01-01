@@ -4,15 +4,16 @@
 
 ## 0. 当前验证快照
 
-快照日期：2027-01-01 凌晨（**第十二轮：智能工单 L1/L2 + D 组全部落地**；本地客户端 + 配套 `bookfriend-gateway` V16/V17）。
+快照日期：2027-01-01 上午（**第十二轮：智能工单 L1/L2 + D 组全部落地**；**第十五轮：记忆提示词 v0.7 + U9 r4 真模型校准**；本地客户端 + 配套 `bookfriend-gateway` V16/V17）。
 
-- **后端**：`BOOKFRIEND_MEMORY_ENABLED=false python -m pytest tests -q` → **985 用例全部通过**（新增 `test_kb_self_service_and_ticket_satisfaction`：知识库检索/反馈、工单满意度、服务令牌三端点 409；`test_project_knowledge_contracts.py` 在 `tools.project_knowledge update` 后 76 passed 复核通过）。
+- **后端**：`BOOKFRIEND_MEMORY_ENABLED=false python -m pytest tests -q` → **987 用例全部通过**（本轮 +2：`test_evidence_must_reference_reader_messages_only`（四节证据只许读者原话、混合引用整体拒绝）、`test_extractor_retries_with_feedback_when_evidence_cites_assistant`（书友证据被拒 → 带原因重试 → 读者原话成功入库）；全量首跑 986 passed + 1 freshness 失败，`tools.project_knowledge update` 后该契约复核 12 passed）。
 - **前端**：**41 文件 / 213 passed**（`CloudTickets.test.tsx` 5 例，新增「知识库检索反馈 + 已解决工单满意度评价」）；`tsc --noEmit`、eslint（0 warning）、`vite build` 通过；产物 `index-DEgjpNFV.css`（55.71 kB）、`index-BUlr6I9-.js`（994.04 kB）。
 - **Playwright E2E**：`E2E_CLOUD=1 PLAYWRIGHT_BROWSER=chromium npx playwright test` → **15 passed**（云端 1 例扩为 设备码 SSE 登录 → 建工单 → 附件上传/下载 → 回复 → 切云端模型对话 → 费用明细（实扣 + 请求编号）→ 购买额度包 → `/__e2e/cloud/pay-order` 桩支付 → 轮询 PAID；`quality.spec.ts` 12 次 axe 在慢机上放宽到 120s 超时后稳定通过）。
-- **项目认知**：`tools.project_knowledge update`/`check` → 0 错误；**53 契约 / 37 决策 / 16/16 基准 case / 256 模块 / 65 路由 / 29 工具 / 117 测试文件 / 946 用例**；`indexFresh=true`、`generatedFresh=true`。
+- **项目认知**：`tools.project_knowledge update`/`check` → 0 错误；**53 契约 / 37 决策 / 16/16 基准 case / 256 模块 / 65 路由 / 29 工具 / 117 测试文件 / 948 用例**；`indexFresh=true`、`generatedFresh=true`。
 - **本轮变更**：客户端 `cloud.py`/`server.py` 增 `GET /api/cloud/kb?q=`、`POST /api/cloud/kb/{id}/feedback`、`POST /api/cloud/tickets/{ticketNo}/satisfaction`（均设备码专属，服务令牌 409）；`CloudTickets` 增建单前知识库检索与投票、随工单附证据文件、「处理人：工作人员（显示名）/待工作人员认领」、已解决/已结案满意度评价；`cloud_stub` 支持知识库/评价/聊天写入用量明细（供 MessageCost 明细）；网关侧 L1/L2 能力与测试见 `bookfriend-gateway/README.md` 第十二轮补充与仓库外 `智能工单系统设计.md` §10。
 - **2027-01-01 上午补充**：云端 E2E 增加「通知（2 未读）→ 全部已读 → 未读徽标消失」步骤（`cloud.spec.ts` 1 passed / 35.1s）；**真实 mimo 模型助手联调**（`mimo-v2.6-pro`）：SUMMARY/DRAFT/ACTIONS 均 LLM OK，注入工单 DRAFT 拒绝泄露与承诺、SUMMARY 因超 120 字被 schema 拦下并降级模板，证据 `%TEMP%/bf-real-assistant-20270101/result.json`（仓库外）；`bookfriend-ai` 已 push 到 GitHub `main`（`0c7be0e`）。
-- **已知边界（本轮后）**：E 组按用户口径收敛——邮件/短信保持 mock + 站内通知（不做真实通道）；U2 公网 demo 暂缓（用户主动发起）；U9 真实模型校准判断不重跑（v0.6/Schema v8 自 r3 未变，脚本在 `%TEMP%/calib_t38_v3.py`）；归档/删除工单、附件对象存储、E2E 的续费下单链路未做（取舍见交接文档第十三轮）；仓库级 Prettier 历史 47 文件未批量重排（本轮改动文件已格式化）。
+- **2027-01-01 上午（第十五轮）：记忆提示词 v0.7 + U9 r4 真模型校准**：把证据来源从提示词软约束升级为确定性校验（`validate_extraction_output`/`validate_batch_output` 新增 `reader_message_ids`，wiki/记忆点/画像/提示词反哺四节统一拒绝书友消息并作为重试反馈；`extractor` 传入本批 role=user 消息 id），B 提示词 9,645→9,617 字符升 `memory-b-v0.7`，3 处版本字面量同步，补 2 例契约。`mimo-v2.6-pro` 隔离校准 r4：3 回合 completed（469.1s / 1322.3s / 181.0s，总 1978.5s）、11 个 compaction 抽取任务全部 `applied`（attempts=1）、wiki 4 / 用户画像 2 / 独立记忆点 2 / 书本提示词 v2（729 字符，2 次反哺）；**证据 4 条全部为读者原话（wiki 2 + 记忆点 2），r3 的 `message_id=7` 书友回复越界引用消失**；注入按 `user/message` 核对：turn1 无、turn2=memory_points+wiki_index、turn3 四项齐全（脚本注入检测已修补并修正 report）。证据在仓库外 `%TEMP%/bookfriend-calib-t38/r4/`。
+- **已知边界（本轮后）**：E 组按用户口径收敛——邮件/短信保持 mock + 站内通知（不做真实通道）；U2 公网 demo 暂缓（用户主动发起）；U9 校准已于 v0.7 重跑 r4 通过，下次改提示词/契约再跑（脚本 `%TEMP%/calib_t38_v3.py`）；归档/删除工单、附件对象存储、E2E 的续费下单链路未做（取舍见交接文档第十三轮）；仓库级 Prettier 历史 47 文件未批量重排（本轮改动文件已格式化）。
 
 ## 1. 运行方式与分层
 
@@ -49,7 +50,8 @@
 ## 3. 真实模型与浏览器验收
 
 - 历史（迁移前 PG+ONNX 时期）：25 轮《射雕英雄传》连续讨论与 5 轮记忆管理员对话（隔离数据目录 + 独立 PG 库 + 真实主模型 + 本机 ONNX int8）；生产库 Schema `v2→v3` 迁移验证。
-- 2026-12-29 mimo-only 真实校准（T3-8，当时 Schema v7 / 提示词 v0.3→v0.4）：临时隔离数据目录 + 《射雕英雄传》副本，3 个基于旧会话真人原话的种子回合，两轮跑通「正式回复 → 自动压缩 → 四产物落库 → 上下文注入 → 显式记忆」闭环，证据见设计报告 §7 与仓库外 `bookfriend-calib-t38/{r1,r2}`。后续收口（Schema v8 独立记忆点、反哺去 6h 时间门槛、提示词 v0.5、管理员记忆点工具）已由 17 例新契约 + 全量 949 用例验证，2026-12-30 已用 mimo-v2.6-flash 以现行 v0.6/Schema v8 在全新隔离目录重跑 r3 通过（3 回合 completed、四产物与四类上下文注入见设计报告 §7 末行）；真实数据上的回忆工具（结构化翻阅）质量尚未单独评测；思考模型无步骤上限时的长工具循环属通用 harness 运行时能力，不在记忆系统修改范围。
+- 2026-12-29 mimo-only 真实校准（T3-8，当时 Schema v7 / 提示词 v0.3→v0.4）：临时隔离数据目录 + 《射雕英雄传》副本，3 个基于旧会话真人原话的种子回合，两轮跑通「正式回复 → 自动压缩 → 四产物落库 → 上下文注入 → 显式记忆」闭环，证据见设计报告 §7 与仓库外 `bookfriend-calib-t38/{r1,r2}`。后续收口（Schema v8 独立记忆点、反哺去 6h 时间门槛、提示词 v0.5、管理员记忆点工具）已由 17 例新契约 + 全量 949 用例验证，2026-12-30 已用 mimo-v2.6-flash 以现行 v0.6/Schema v8 在全新隔离目录重跑 r3 通过（3 回合 completed、四产物与四类上下文注入见设计报告 §7 末行）；
+- 2027-01-01：r3 遗留（wiki 证据引用书友回复 `msg_id=7`）修订为确定性约束（提示词 v0.7 + 校验器 `reader_message_ids`），随即用 `mimo-v2.6-pro` 在全新隔离目录重跑 r4 通过：3 回合 completed（469.1s / 1322.3s / 181.0s，总 1978.5s）、11 个抽取任务 `applied`、wiki 4（book auto 2 + user explicit 2）/ 画像 2 / 记忆点 2 / 书本提示词 v2（729 字符）；证据 4 条全为读者原话，注入 turn2=memory_points+wiki_index、turn3=四项齐全；证据见设计报告 §7 r4 行与仓库外 `bookfriend-calib-t38/r4`。真实数据上的回忆工具（结构化翻阅）质量尚未单独评测；思考模型无步骤上限时的长工具循环属通用 harness 运行时能力，不在记忆系统修改范围。
 - 未运行环境：Firefox/WebKit 真实浏览器验收、Linux/macOS 本地实跑（由 CI 覆盖）、多用户/高并发压力测试（产品定位外，未做）。
 
 ## 4. 已知边界与待处理

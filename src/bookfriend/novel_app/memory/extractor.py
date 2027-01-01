@@ -549,6 +549,9 @@ class MemoryExtractor:
             allowed_point_targets=allowed_point_targets,
             current_prompt=current_prompt,
             batch_message_ids={message.id for message in batch},
+            reader_message_ids={
+                message.id for message in batch if message.role == "user"
+            },
         )
         if validated is None:
             return self._extraction_failure_report(
@@ -619,6 +622,7 @@ class MemoryExtractor:
         allowed_point_targets: dict[str, MemoryPoint],
         current_prompt: BookPrompt | None,
         batch_message_ids: set[int],
+        reader_message_ids: set[int],
     ) -> tuple[ValidatedExtraction | None, list[str], str | None]:
         validation_errors: list[str] = []
         llm_failure: str | None = None
@@ -648,6 +652,7 @@ class MemoryExtractor:
                     body_max_chars=constants.B_BODY_MAX_CHARS,
                     title_max_chars=constants.B_TITLE_MAX_CHARS,
                     batch_message_ids=batch_message_ids,
+                    reader_message_ids=reader_message_ids,
                     allowed_profile_items=allowed_profile_items,
                     allowed_point_targets=allowed_point_targets,
                     current_book_prompt=current_prompt,

@@ -2,7 +2,7 @@
 
 > 自动生成，请勿手改：运行 `python -m tools.project_knowledge update` 重建。 事实层为 `index.json`，意图层为 `docs/project/contracts.json` 与 `decisions.json`，更新协议见 `docs/project/README.md` §6。
 
-- 来源指纹：`0e9cb5cb7372c363e38124958e7511c4bb91a4bbb514948d76c8e141a91a8562`（输入 392 个文件；换行归一、相对 POSIX 路径、无时间戳/绝对路径/提交号）
+- 来源指纹：`d2c88842d0d1d8f0b350bfb1ee58cc130ed90d65d9ae62097ef8fce282c03e03`（输入 392 个文件；换行归一、相对 POSIX 路径、无时间戳/绝对路径/提交号）
 - 生成物：`index.json`（机器可读事实）、`repo-map.md`（本文件）、`manifest.json`（指纹与 SHA-256）
 
 ## 1. 规模
@@ -17,7 +17,7 @@
 | HTTP 路由 | 65 |
 | 工具定义 | 29 |
 | 测试文件 | 117 |
-| 测试用例/标题 | 946 |
+| 测试用例/标题 | 948 |
 | 契约 | 53 |
 | 决策 | 37 |
 | 理解基准 case | 16 |
@@ -493,11 +493,11 @@
 
 ## 5. 测试概览
 
-共 117 个测试文件、946 个用例/标题；映射仅来自测试文件直接导入的索引内模块（`index.testTargets`）与契约的 `tests` 锚点。
+共 117 个测试文件、948 个用例/标题；映射仅来自测试文件直接导入的索引内模块（`index.testTargets`）与契约的 `tests` 锚点。
 
 | 语言 | 类型 | 文件数 | 用例数 |
 |---|---|---:|---:|
-| python | acceptance | 27 | 475 |
+| python | acceptance | 27 | 477 |
 | python | e2e | 1 | 0 |
 | python | unit | 39 | 243 |
 | typescript | e2e | 9 | 15 |
@@ -568,7 +568,7 @@
 | `tests/acceptance/test_memory_event_driven_ingest_contracts.py` | python / acceptance | 9 | `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.db`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.ingest`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.sqlite_repo`, `bookfriend.novel_app.memory.worker` |
 | `tests/acceptance/test_memory_p11_foundation_contracts.py` | python / acceptance | 43 | `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.ingest`, `bookfriend.novel_app.memory.repo` |
 | `tests/acceptance/test_memory_p12_wiki_contracts.py` | python / acceptance | 14 | `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.wiki_store` |
-| `tests/acceptance/test_memory_p13_extract_worker_contracts.py` | python / acceptance | 64 | `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.prompts`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.validation`, `bookfriend.novel_app.memory.wiki_store`, `bookfriend.novel_app.memory.worker` |
+| `tests/acceptance/test_memory_p13_extract_worker_contracts.py` | python / acceptance | 66 | `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.prompts`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.validation`, `bookfriend.novel_app.memory.wiki_store`, `bookfriend.novel_app.memory.worker` |
 | `tests/acceptance/test_memory_p14_retrieval_contracts.py` | python / acceptance | 7 | `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.db`, `bookfriend.novel_app.memory.facade`, `bookfriend.novel_app.memory.lifecycle`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.retrieval`, `bookfriend.novel_app.memory.sqlite_repo`, `bookfriend.novel_app.memory.tools`, `bookfriend.novel_app.memory.wiki_search` |
 | `tests/acceptance/test_memory_p15_surface_contracts.py` | python / acceptance | 48 | `bookfriend.harness.context`, `bookfriend.harness.llm`, `bookfriend.harness.tools`, `bookfriend.local.errors`, `bookfriend.novel.errors`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.context`, `bookfriend.novel_app.memory.http`, `bookfriend.novel_app.memory.lifecycle`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.retrieval`, `bookfriend.novel_app.memory.tools`, `bookfriend.novel_app.policy` |
 | `tests/acceptance/test_memory_points_and_feedback_contracts.py` | python / acceptance | 16 | `bookfriend.harness.tools`, `bookfriend.novel_app.memory`, `bookfriend.novel_app.memory.config`, `bookfriend.novel_app.memory.constants`, `bookfriend.novel_app.memory.context`, `bookfriend.novel_app.memory.db`, `bookfriend.novel_app.memory.extractor`, `bookfriend.novel_app.memory.facade`, `bookfriend.novel_app.memory.lifecycle`, `bookfriend.novel_app.memory.repo`, `bookfriend.novel_app.memory.review`, `bookfriend.novel_app.memory.sqlite_repo`, `bookfriend.novel_app.memory.tools`, `bookfriend.novel_app.memory.validation`, `bookfriend.novel_app.memory.wiki_store`, `bookfriend.novel_app.memory.worker`, `bookfriend.novel_app.memory_admin.tools` |
