@@ -31,7 +31,7 @@
 
 ## 4. 提示词与产物
 
-- B 提示词 `memory-b-v0.7`（静态 system + 动态 user 分离以利前缀缓存；v0.7 收紧证据口径：evidence 只能引用读者原话 msg_id、书友消息拒收）：输出 `schema_version=1` JSON，含 `operations`（wiki create/update/retire）、`profile_updates`（四类画像 upsert/retire）、`memory_points`（独立记忆点 create/update/retire，每条 content≤600 字、importance 1–5、必带本批证据；输入 `<existing_memory_points>` 供去重合并，最多 20 条/批、目录上限 200 条/12000 字）、`prompt_feedback`（`should_update` 默认 false，由模型判断；`reason` 无论真假必填且≤300 字，true 时 new_prompt 非空≤4000 字且与当前有实质变化、evidence 非空）。
+- B 提示词 `memory-b-v0.8`（静态 system + 动态 user 分离以利前缀缓存；v0.7 收紧证据口径：evidence 只能引用读者原话 msg_id、书友消息拒收；v0.8 判据化改写：把堆叠的「必须/严禁」改成「条件 + 判据 + 理由」，删去代码已强校验的重复威慑，9,617→6,896 字符）：输出 `schema_version=1` JSON，含 `operations`（wiki create/update/retire）、`profile_updates`（四类画像 upsert/retire）、`memory_points`（独立记忆点 create/update/retire，每条 content≤600 字、importance 1–5、必带本批证据；输入 `<existing_memory_points>` 供去重合并，最多 20 条/批、目录上限 200 条/12000 字）、`prompt_feedback`（`should_update` 默认 false，由模型判断；`reason` 无论真假必填且≤300 字，true 时 new_prompt 非空≤4000 字且与当前有实质变化、evidence 非空）。
 - 候选页选择：独立模型调用基于结构化活跃页目录选择要 update/retire 的 wiki 页，再读取所选页全文；未选页不塞正文；explicit 页在目录中标注且禁止选择；不使用词重叠启发式。
 - 证据链：每个 wiki 页/记忆点/画像更新带本批 `evidence_message_ids`（只取读者原话、原话快照 ≤200 字；校验器按 role=user 硬约束）；书本提示词修订记录证据 id；页与记忆点各自保留修订历史快照。
 - 注入预算：画像最多 20 条/4000 字；记忆点最多 20 条/3000 字；wiki 目录 20 user/30 book/6000 字；书本提示词 ≤4000 字；超限均显式标注省略数量；管理员与子代理不注入。

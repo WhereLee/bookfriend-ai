@@ -819,18 +819,21 @@ def test_prompt_system_prompt_is_static_rules_text() -> None:
         assert marker in prompt
     for marker in ("memory_points", "existing_memory_points", "默认 should_update=false"):
         assert marker in prompt
-    assert len(prompt) <= 9700
+    assert 5200 <= len(prompt) <= 7200
     assert "证据与重要度规则同第五节" in prompt
     assert "证据规则与 wiki 相同" not in prompt
     assert "importance 与 wiki 页同义" not in prompt
     assert "create 时：target_page_id 必须为 null" not in prompt
-    # v0.7：证据只能是读者原话（书友消息不再作为辅助证据），校验器同步硬约束
-    assert "只能取 <dialogue_batch> 中标记为 [读者原话] 的 msg_id" in prompt
-    assert "严禁引用书友消息" in prompt
+    # v0.7：证据只能是读者原话；v0.8：判据化改写（条件 + 判据 + 理由，去掉堆叠威慑）
+    assert "书友消息（含 [正式回复]）不作证据" in prompt
     assert "只在用户明确认可其结论时作为辅助证据" not in prompt
+    assert "判据" in prompt
+    for word in ("严禁", "禁止", "不得", "绝不"):
+        assert word not in prompt
+    assert prompt.count("必须") <= 8
     from bookfriend.novel_app.memory.constants import MEMORY_PROMPT_VERSION
 
-    assert MEMORY_PROMPT_VERSION == "memory-b-v0.7"
+    assert MEMORY_PROMPT_VERSION == "memory-b-v0.8"
 
 
 def test_prompt_renders_batch_meta_and_section_order() -> None:

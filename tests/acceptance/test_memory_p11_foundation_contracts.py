@@ -293,7 +293,7 @@ def test_constants_table_matches_spec_literals_exactly() -> None:
         "B_FAILURE_COOLDOWN_S": 300.0,
         "B_REQUEST_TIMEOUT_S": 60.0,
         "B_STREAM_IDLE_TIMEOUT_S": 30.0,
-        "MEMORY_PROMPT_VERSION": "memory-b-v0.7",
+        "MEMORY_PROMPT_VERSION": "memory-b-v0.8",
         "WIKI_INDEX_MAX_USER_ITEMS": 20,
         "WIKI_INDEX_MAX_BOOK_ITEMS": 30,
         "WIKI_INDEX_MAX_CHARS": 6000,

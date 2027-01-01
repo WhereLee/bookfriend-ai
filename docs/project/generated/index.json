@@ -4,7 +4,7 @@
     "name": "project-knowledge",
     "version": 1
   },
-  "sourceFingerprint": "d2c88842d0d1d8f0b350bfb1ee58cc130ed90d65d9ae62097ef8fce282c03e03",
+  "sourceFingerprint": "996e5e243f748eeb06ae69763e3e015a5986e3272477a0307defdabea3466be0",
   "inputs": {
     "count": 392
   },
@@ -1993,7 +1993,7 @@
         "py:bookfriend.novel_app.memory.constants",
         "py:bookfriend.novel_app.memory.repo"
       ],
-      "lineCount": 467
+      "lineCount": 422
     },
     {
       "id": "py:bookfriend.novel_app.memory.read_service",
@@ -32581,8 +32581,8 @@
       "module": "py:bookfriend.novel_app.memory.prompts",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/prompts.py",
-      "line": 204,
-      "endLine": 244
+      "line": 159,
+      "endLine": 199
     },
     {
       "id": "py:bookfriend.novel_app.memory.prompts:_nullable_text",
@@ -32591,8 +32591,8 @@
       "module": "py:bookfriend.novel_app.memory.prompts",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/prompts.py",
-      "line": 247,
-      "endLine": 250
+      "line": 202,
+      "endLine": 205
     },
     {
       "id": "py:bookfriend.novel_app.memory.prompts:_one_line",
@@ -32601,8 +32601,8 @@
       "module": "py:bookfriend.novel_app.memory.prompts",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/prompts.py",
-      "line": 253,
-      "endLine": 254
+      "line": 208,
+      "endLine": 209
     },
     {
       "id": "py:bookfriend.novel_app.memory.prompts:_index_lines",
@@ -32611,8 +32611,8 @@
       "module": "py:bookfriend.novel_app.memory.prompts",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/prompts.py",
-      "line": 257,
-      "endLine": 262
+      "line": 212,
+      "endLine": 217
     },
     {
       "id": "py:bookfriend.novel_app.memory.prompts:_message_label_and_speaker",
@@ -32621,8 +32621,8 @@
       "module": "py:bookfriend.novel_app.memory.prompts",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/prompts.py",
-      "line": 265,
-      "endLine": 274
+      "line": 220,
+      "endLine": 229
     },
     {
       "id": "py:bookfriend.novel_app.memory.prompts:_render_dialogue_line",
@@ -32631,8 +32631,8 @@
       "module": "py:bookfriend.novel_app.memory.prompts",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/prompts.py",
-      "line": 277,
-      "endLine": 284
+      "line": 232,
+      "endLine": 239
     },
     {
       "id": "py:bookfriend.novel_app.memory.prompts:_render_candidate_page",
@@ -32641,8 +32641,8 @@
       "module": "py:bookfriend.novel_app.memory.prompts",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/prompts.py",
-      "line": 287,
-      "endLine": 297
+      "line": 242,
+      "endLine": 252
     },
     {
       "id": "py:bookfriend.novel_app.memory.prompts:render_batch_user_prompt",
@@ -32651,8 +32651,8 @@
       "module": "py:bookfriend.novel_app.memory.prompts",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/prompts.py",
-      "line": 300,
-      "endLine": 323
+      "line": 255,
+      "endLine": 278
     },
     {
       "id": "py:bookfriend.novel_app.memory.prompts:_batch_meta_lines",
@@ -32661,8 +32661,8 @@
       "module": "py:bookfriend.novel_app.memory.prompts",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/prompts.py",
-      "line": 326,
-      "endLine": 345
+      "line": 281,
+      "endLine": 300
     },
     {
       "id": "py:bookfriend.novel_app.memory.prompts:_wiki_index_section",
@@ -32671,8 +32671,8 @@
       "module": "py:bookfriend.novel_app.memory.prompts",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/prompts.py",
-      "line": 348,
-      "endLine": 371
+      "line": 303,
+      "endLine": 326
     },
     {
       "id": "py:bookfriend.novel_app.memory.prompts:_candidate_pages_section",
@@ -32681,8 +32681,8 @@
       "module": "py:bookfriend.novel_app.memory.prompts",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/prompts.py",
-      "line": 374,
-      "endLine": 387
+      "line": 329,
+      "endLine": 342
     },
     {
       "id": "py:bookfriend.novel_app.memory.prompts:_profile_section",
@@ -32691,8 +32691,8 @@
       "module": "py:bookfriend.novel_app.memory.prompts",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/prompts.py",
-      "line": 390,
-      "endLine": 406
+      "line": 345,
+      "endLine": 361
     },
     {
       "id": "py:bookfriend.novel_app.memory.prompts:_memory_points_section",
@@ -32701,8 +32701,8 @@
       "module": "py:bookfriend.novel_app.memory.prompts",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/prompts.py",
-      "line": 409,
-      "endLine": 433
+      "line": 364,
+      "endLine": 388
     },
     {
       "id": "py:bookfriend.novel_app.memory.prompts:_current_book_prompt_section",
@@ -32711,8 +32711,8 @@
       "module": "py:bookfriend.novel_app.memory.prompts",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/prompts.py",
-      "line": 436,
-      "endLine": 445
+      "line": 391,
+      "endLine": 400
     },
     {
       "id": "py:bookfriend.novel_app.memory.prompts:_dialogue_batch_section",
@@ -32721,8 +32721,8 @@
       "module": "py:bookfriend.novel_app.memory.prompts",
       "kind": "function",
       "path": "src/bookfriend/novel_app/memory/prompts.py",
-      "line": 448,
-      "endLine": 459
+      "line": 403,
+      "endLine": 414
     },
     {
       "id": "py:bookfriend.novel_app.memory.read_service:MemoryReadService",
@@ -62589,157 +62589,157 @@
     {
       "from": "py:bookfriend.novel_app.memory.prompts:_batch_meta_lines",
       "to": "py:bookfriend.novel_app.memory.prompts:_nullable_text",
-      "line": 333,
+      "line": 288,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:_batch_meta_lines",
       "to": "py:bookfriend.novel_app.memory.prompts:_nullable_text",
-      "line": 334,
+      "line": 289,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:_candidate_pages_section",
       "to": "py:bookfriend.novel_app.memory.prompts:_render_candidate_page",
-      "line": 378,
+      "line": 333,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:_dialogue_batch_section",
       "to": "py:bookfriend.novel_app.memory.prompts:_render_dialogue_line",
-      "line": 456,
+      "line": 411,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:_index_lines",
       "to": "py:bookfriend.novel_app.memory.prompts:_one_line",
-      "line": 259,
+      "line": 214,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:_index_lines",
       "to": "py:bookfriend.novel_app.memory.prompts:_one_line",
-      "line": 260,
+      "line": 215,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:_memory_points_section",
       "to": "py:bookfriend.novel_app.memory.prompts:_nullable_text",
-      "line": 417,
+      "line": 372,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:_memory_points_section",
       "to": "py:bookfriend.novel_app.memory.prompts:_one_line",
-      "line": 418,
+      "line": 373,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:_profile_section",
       "to": "py:bookfriend.novel_app.memory.prompts:_one_line",
-      "line": 398,
+      "line": 353,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:_render_candidate_page",
       "to": "py:bookfriend.novel_app.memory.prompts:_nullable_text",
-      "line": 291,
+      "line": 246,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:_render_dialogue_line",
       "to": "py:bookfriend.novel_app.memory.prompts:_message_label_and_speaker",
-      "line": 278,
+      "line": 233,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:_wiki_index_section",
       "to": "py:bookfriend.novel_app.memory.prompts:_index_lines",
-      "line": 356,
+      "line": 311,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:_wiki_index_section",
       "to": "py:bookfriend.novel_app.memory.prompts:_index_lines",
-      "line": 361,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.prompts:render_batch_user_prompt",
-      "to": "py:bookfriend.novel_app.memory.prompts:_batch_meta_lines",
-      "line": 315,
-      "source": "python-ast"
-    },
-    {
-      "from": "py:bookfriend.novel_app.memory.prompts:render_batch_user_prompt",
-      "to": "py:bookfriend.novel_app.memory.prompts:_wiki_index_section",
       "line": 316,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:render_batch_user_prompt",
+      "to": "py:bookfriend.novel_app.memory.prompts:_batch_meta_lines",
+      "line": 270,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.prompts:render_batch_user_prompt",
+      "to": "py:bookfriend.novel_app.memory.prompts:_wiki_index_section",
+      "line": 271,
+      "source": "python-ast"
+    },
+    {
+      "from": "py:bookfriend.novel_app.memory.prompts:render_batch_user_prompt",
       "to": "py:bookfriend.novel_app.memory.prompts:_candidate_pages_section",
-      "line": 317,
+      "line": 272,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:render_batch_user_prompt",
       "to": "py:bookfriend.novel_app.memory.prompts:_profile_section",
-      "line": 318,
+      "line": 273,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:render_batch_user_prompt",
       "to": "py:bookfriend.novel_app.memory.prompts:_memory_points_section",
-      "line": 319,
+      "line": 274,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:render_batch_user_prompt",
       "to": "py:bookfriend.novel_app.memory.prompts:_current_book_prompt_section",
-      "line": 320,
+      "line": 275,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:render_batch_user_prompt",
       "to": "py:bookfriend.novel_app.memory.prompts:_dialogue_batch_section",
-      "line": 321,
+      "line": 276,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:render_page_selection_user_prompt",
       "to": "py:bookfriend.novel_app.memory.prompts:_nullable_text",
-      "line": 215,
+      "line": 170,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:render_page_selection_user_prompt",
       "to": "py:bookfriend.novel_app.memory.prompts:_nullable_text",
-      "line": 216,
+      "line": 171,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:render_page_selection_user_prompt",
       "to": "py:bookfriend.novel_app.memory.prompts:_render_dialogue_line",
-      "line": 222,
+      "line": 177,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:render_page_selection_user_prompt",
       "to": "py:bookfriend.novel_app.memory.prompts:_nullable_text",
-      "line": 229,
+      "line": 184,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:render_page_selection_user_prompt",
       "to": "py:bookfriend.novel_app.memory.prompts:_one_line",
-      "line": 230,
+      "line": 185,
       "source": "python-ast"
     },
     {
       "from": "py:bookfriend.novel_app.memory.prompts:render_page_selection_user_prompt",
       "to": "py:bookfriend.novel_app.memory.prompts:_one_line",
-      "line": 231,
+      "line": 186,
       "source": "python-ast"
     },
     {

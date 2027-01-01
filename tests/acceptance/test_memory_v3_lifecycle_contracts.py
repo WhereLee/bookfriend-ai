@@ -534,7 +534,7 @@ def test_v3_schema_version_prompt_version_and_fourteen_new_constants() -> None:
 
     assert constants.MEMORY_SCHEMA_VERSION == 8
     assert type(constants.MEMORY_SCHEMA_VERSION) is int
-    assert constants.MEMORY_PROMPT_VERSION == "memory-b-v0.7"
+    assert constants.MEMORY_PROMPT_VERSION == "memory-b-v0.8"
     assert type(constants.MEMORY_PROMPT_VERSION) is str
 
     assert len(_V3_NEW_CONSTANTS) == 14
