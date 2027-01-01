@@ -11,7 +11,8 @@
 - **Playwright E2E**：`E2E_CLOUD=1 PLAYWRIGHT_BROWSER=chromium npx playwright test` → **15 passed**（云端 1 例扩为 设备码 SSE 登录 → 建工单 → 附件上传/下载 → 回复 → 切云端模型对话 → 费用明细（实扣 + 请求编号）→ 购买额度包 → `/__e2e/cloud/pay-order` 桩支付 → 轮询 PAID；`quality.spec.ts` 12 次 axe 在慢机上放宽到 120s 超时后稳定通过）。
 - **项目认知**：`tools.project_knowledge update`/`check` → 0 错误；**53 契约 / 37 决策 / 16/16 基准 case / 256 模块 / 65 路由 / 29 工具 / 117 测试文件 / 946 用例**；`indexFresh=true`、`generatedFresh=true`。
 - **本轮变更**：客户端 `cloud.py`/`server.py` 增 `GET /api/cloud/kb?q=`、`POST /api/cloud/kb/{id}/feedback`、`POST /api/cloud/tickets/{ticketNo}/satisfaction`（均设备码专属，服务令牌 409）；`CloudTickets` 增建单前知识库检索与投票、随工单附证据文件、「处理人：工作人员（显示名）/待工作人员认领」、已解决/已结案满意度评价；`cloud_stub` 支持知识库/评价/聊天写入用量明细（供 MessageCost 明细）；网关侧 L1/L2 能力与测试见 `bookfriend-gateway/README.md` 第十二轮补充与仓库外 `智能工单系统设计.md` §10。
-- **已知边界（本轮后）**：E 组待授权（U8/U9 真实上游校准与真实邮件/短信、U2 公网 demo、`git push`）；归档/删除工单、附件对象存储、E2E 的续费下单与通知已读链路未做；真实 LLM Key 的助手回归未跑（以回环 LLM 桩验证成功/非法 JSON/非法动作/超时/HTTP 500 五类路径）；仓库级 Prettier 历史 47 文件未批量重排（本轮改动文件已格式化）。
+- **2027-01-01 上午补充**：云端 E2E 增加「通知（2 未读）→ 全部已读 → 未读徽标消失」步骤（`cloud.spec.ts` 1 passed / 35.1s）；**真实 mimo 模型助手联调**（`mimo-v2.6-pro`）：SUMMARY/DRAFT/ACTIONS 均 LLM OK，注入工单 DRAFT 拒绝泄露与承诺、SUMMARY 因超 120 字被 schema 拦下并降级模板，证据 `%TEMP%/bf-real-assistant-20270101/result.json`（仓库外）；`bookfriend-ai` 已 push 到 GitHub `main`（`0c7be0e`）。
+- **已知边界（本轮后）**：E 组按用户口径收敛——邮件/短信保持 mock + 站内通知（不做真实通道）；U2 公网 demo 暂缓（用户主动发起）；U9 真实模型校准判断不重跑（v0.6/Schema v8 自 r3 未变，脚本在 `%TEMP%/calib_t38_v3.py`）；归档/删除工单、附件对象存储、E2E 的续费下单链路未做（取舍见交接文档第十三轮）；仓库级 Prettier 历史 47 文件未批量重排（本轮改动文件已格式化）。
 
 ## 1. 运行方式与分层
 

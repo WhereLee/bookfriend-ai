@@ -57,6 +57,13 @@ test.describe("cloud panel against the loopback gateway stub", () => {
     await expect(dialog.getByText("设备码登录")).toBeVisible();
     await expect(dialog.getByText("可用模型 2 个")).toBeVisible();
 
+    // 1b. Notices: the stub starts with two unread notices; marking all read clears badge + heading.
+    await expect(dialog.getByText(/通知（2 未读）/)).toBeVisible();
+    await expect(page.getByLabel("未读通知 2 条")).toBeVisible();
+    await dialog.getByRole("button", { name: "全部已读" }).click();
+    await expect(page.getByLabel("未读通知 2 条")).toHaveCount(0);
+    await expect(dialog.getByText(/通知（2 未读）/)).toHaveCount(0);
+
     // 2. Dispute ticket: create from the panel, then append a reply in the same thread.
     const tickets = dialog.getByTestId("cloud-tickets");
     await expect(tickets).toBeVisible();
