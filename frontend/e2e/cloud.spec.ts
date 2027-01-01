@@ -4,14 +4,17 @@ import { expect, test } from "@playwright/test";
 
 import { sendMessage, watchPageErrors } from "./helpers";
 
+// A dedicated fixture (different bytes from shediao-mode.txt) so this spec owns a private book
+// id: book ids are slug(title)+sha8 and every spec that imports the same bytes shares one book,
+// which would make later specs open this spec's cloud chat session instead of the welcome view.
 const SAMPLE_BOOK = "云端面板测试";
-const SAMPLE_FILE = new URL("./fixtures/shediao-mode.txt", import.meta.url);
+const SAMPLE_FILE = new URL("./fixtures/cloud-panel.txt", import.meta.url);
 
 async function openSampleBook(
   page: import("@playwright/test").Page,
   request: import("@playwright/test").APIRequestContext,
 ) {
-  const params = new URLSearchParams({ filename: "shediao-mode.txt", title: SAMPLE_BOOK });
+  const params = new URLSearchParams({ filename: "cloud-panel.txt", title: SAMPLE_BOOK });
   const imported = await request.post(`/api/novel/import?${params.toString()}`, {
     data: readFileSync(SAMPLE_FILE),
     headers: { "Content-Type": "application/octet-stream" },
@@ -124,6 +127,25 @@ test.describe("cloud panel against the loopback gateway stub", () => {
     const paid = await request.post(`/__e2e/cloud/pay-order/${orderNo}`);
     expect(paid.ok()).toBe(true);
     await expect(orderState).toContainText("PAID", { timeout: 25_000 });
+
+    // 6. Leave the shared E2E server the way this spec found it: the cloud model selection and
+    //    the stub connection are global runtime state, and later specs expect the local fixture
+    //    model and no cloud account.
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await page
+      .getByRole("button", { name: /^选择模型，当前 bookfriend-cloud \/ cloud-flash/ })
+      .click();
+    await page.getByRole("radio", { name: "切换模型到 fixture / fixture-markdown" }).click();
+    await expect(
+      page.getByRole("button", { name: /选择模型，当前 fixture \/ fixture-markdown/ }),
+    ).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "打开云端服务面板" }).click();
+    const closingPanel = page.getByRole("dialog");
+    await closingPanel.getByRole("button", { name: "断开连接" }).click();
+    await expect(closingPanel.getByRole("button", { name: "使用设备码连接" })).toBeVisible({
+      timeout: 15_000,
+    });
 
     expect(errors).toEqual([]);
   });

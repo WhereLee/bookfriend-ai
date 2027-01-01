@@ -4,7 +4,7 @@
     "name": "project-knowledge",
     "version": 1
   },
-  "sourceFingerprint": "f8341a45900f01e232dfd53d8f3e9655f22e046a88b5c38f5c898d1cfa3f3804",
+  "sourceFingerprint": "0e9cb5cb7372c363e38124958e7511c4bb91a4bbb514948d76c8e141a91a8562",
   "inputs": {
     "count": 392
   },
@@ -2550,7 +2550,7 @@
         "ts:frontend/src/lib/cn.ts",
         "ts:frontend/src/lib/format.ts"
       ],
-      "lineCount": 1078
+      "lineCount": 1079
     },
     {
       "id": "ts:frontend/src/features/cloud/CloudQuotaActions.tsx",
@@ -5932,7 +5932,7 @@
       "kind": "function",
       "path": "frontend/src/features/cloud/CloudPanel.tsx",
       "line": 58,
-      "endLine": 1078
+      "endLine": 1079
     },
     {
       "id": "ts:frontend/src/features/cloud/CloudQuotaActions.tsx:formatCloudTime",
@@ -68487,19 +68487,13 @@
     {
       "from": "ts:frontend/src/features/cloud/CloudPanel.tsx:CloudPanel",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 976,
+      "line": 977,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudPanel.tsx:CloudPanel",
       "to": "ts:frontend/src/lib/cn.ts:cn",
-      "line": 984,
-      "source": "typescript-lexical"
-    },
-    {
-      "from": "ts:frontend/src/features/cloud/CloudPanel.tsx:CloudPanel",
-      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 987,
+      "line": 985,
       "source": "typescript-lexical"
     },
     {
@@ -68511,55 +68505,61 @@
     {
       "from": "ts:frontend/src/features/cloud/CloudPanel.tsx:CloudPanel",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 996,
+      "line": 989,
+      "source": "typescript-lexical"
+    },
+    {
+      "from": "ts:frontend/src/features/cloud/CloudPanel.tsx:CloudPanel",
+      "to": "ts:frontend/src/components/ui/Button.tsx:Button",
+      "line": 997,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudPanel.tsx:CloudPanel",
       "to": "ts:frontend/src/components/ui/Spinner.tsx:Spinner",
-      "line": 1021,
+      "line": 1022,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudPanel.tsx:CloudPanel",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 1033,
+      "line": 1034,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudPanel.tsx:CloudPanel",
       "to": "ts:frontend/src/components/ui/Spinner.tsx:Spinner",
-      "line": 1039,
+      "line": 1040,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudPanel.tsx:CloudPanel",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 1041,
+      "line": 1042,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudPanel.tsx:CloudPanel",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 1054,
+      "line": 1055,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudPanel.tsx:CloudPanel",
       "to": "ts:frontend/src/components/ui/Spinner.tsx:Spinner",
-      "line": 1060,
+      "line": 1061,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudPanel.tsx:CloudPanel",
       "to": "ts:frontend/src/components/ui/Button.tsx:Button",
-      "line": 1062,
+      "line": 1063,
       "source": "typescript-lexical"
     },
     {
       "from": "ts:frontend/src/features/cloud/CloudPanel.tsx:CloudPanel",
       "to": "ts:frontend/src/components/ui/Dialog.tsx:Dialog",
-      "line": 1075,
+      "line": 1076,
       "source": "typescript-lexical"
     },
     {
