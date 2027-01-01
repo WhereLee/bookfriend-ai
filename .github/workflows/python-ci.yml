@@ -125,6 +125,8 @@ jobs:
       - name: Run E2E
         env:
           PLAYWRIGHT_CHANNEL: chromium
+          # Starts the loopback gateway stub inside fixture_server so e2e/cloud.spec.ts runs too.
+          E2E_CLOUD: "1"
         run: pnpm e2e
       - name: Upload Playwright report
         if: always()

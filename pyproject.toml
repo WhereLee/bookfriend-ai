@@ -6,6 +6,8 @@ requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.110",
     "uvicorn>=0.29",
+    # FastAPI needs this for multipart/form-data (ticket attachment upload routes).
+    "python-multipart>=0.0.9",
 ]
 
 [project.optional-dependencies]
